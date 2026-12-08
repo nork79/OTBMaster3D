@@ -282,7 +282,8 @@ class BoardRendering:
         if not self.show_move_indicator:
             return
         # Occupied destinations are represented by their pieces, never dots.
-        targets = [sq for sq in self.legal_targets() if self.display_board.piece_at(sq) is None]
+        board = getattr(self, "display_board", self.board)
+        targets = [sq for sq in self.legal_targets() if board.piece_at(sq) is None]
         if not targets:
             return
         glDisable(GL_DEPTH_TEST)

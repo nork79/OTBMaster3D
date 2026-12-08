@@ -155,7 +155,7 @@ class BoardInput:
             if self.set_premove(self.selected, sq):
                 self.selected = None
                 return
-        board = self.display_board
+        board = getattr(self, "display_board", self.board)
         p = board.piece_at(sq) if sq is not None else None
         if self.human_can_premove() and getattr(self, "premove", None) is not None and sq == self.premove[1] and self.selected is None:
             origin_sq = self.premove[0]
