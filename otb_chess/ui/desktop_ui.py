@@ -37,7 +37,7 @@ from otb_chess.graphics.board_colors import BOARD_COLOR_THEMES
 from otb_chess.ui.licenses_dialog import show_licenses, show_about
 from otb_chess.ui.chess_symbols import promotion_icon, flag_icon, clock_engine_label, engine_icon, reset_icon
 from otb_chess.ui.variation_preview import VariationPreview
-from otb_chess.ui.engine_analysis import EngineAnalysisWindow
+from otb_chess.ui.engine_analysis import EngineAnalysisWindow, MoveVariationsDialog
 from otb_chess.services.position_evaluation import GameReviewEvaluator, PositionEvaluator
 
 
@@ -57,23 +57,27 @@ QPushButton, QToolButton { background: #2b3543; border: 1px solid #3b4759;
     border-radius: 6px; padding: 8px 12px; }
 QPushButton:hover, QToolButton:hover { background: #39475b; }
 QPushButton:disabled { color: #748095; }
-QPushButton#moveNavigation, QPushButton#humanGameAction { background: transparent; border: none;
+QPushButton#humanGameAction { background: transparent; border: none;
     border-radius: 3px; padding: 2px; font-size: 12px; }
-QPushButton#moveNavigation:hover, QPushButton#humanGameAction:hover { background: #39475b; }
+QPushButton#humanGameAction:hover { background: #39475b; }
+QPushButton#moveNavigation { background: #2b3543; border: 1px solid #3b4759;
+    border-radius: 4px; padding: 1px 4px; font-size: 12px; font-weight: 600; }
+QPushButton#moveNavigation:hover { background: #39475b; }
+QPushButton#moveNavigation:disabled { color: #748095; background: #202834; border: 1px solid #303a49; }
 QPushButton#primary { background: #d5944a; color: #161a20; border: none; font-weight: 600; }
 QPushButton#primary:hover { background: #e5a65c; }
 QPushButton#clock { background: #252e3a; border: 2px solid #364152; padding: 8px; }
 QPushButton#clock[active="true"] { background: #333127; border: 2px solid #e5a65c; }
 QPushButton#clock[waiting="true"] { border: 2px solid #80bfab; }
-QLabel#clockDigits { font-family: 'Consolas'; font-size: 39px; font-weight: 600; }
+QLabel#clockDigits { font-family: 'Consolas'; font-size: 26px; font-weight: 600; }
 QTableWidget { background: #1b212b; alternate-background-color: #202834;
     border: none; selection-background-color: #364253; gridline-color: #303a49; }
 QTreeWidget { background: #1b212b; border: none; selection-background-color: #364253; }
 QTreeWidget::item { padding: 4px 0px; }
 QTreeWidget::item:selected { background: #364253; color: #e8eaf0; }
-QTableWidget::item { padding: 6px; }
+QTableWidget::item { padding: 3px 5px; }
 QHeaderView::section { background: #1b212b; color: #a3afc1; border: none;
-    padding: 9px 4px; font-size: 11px; font-weight: 600; }
+    padding: 6px 4px; font-size: 11px; font-weight: 600; }
 QSplitter::handle { background: #303a49; width: 4px; }
 QStatusBar { background: #1e242e; color: #a3afc1; }
 QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox, QPlainTextEdit, QTextEdit, QTextBrowser {
@@ -83,6 +87,10 @@ QComboBox QAbstractItemView { background: #242c38; selection-background-color: #
 QScrollBar:vertical { background: #1b212b; width: 10px; }
 QScrollBar::handle:vertical { background: #4a5668; min-height: 24px; border-radius: 4px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+QTableWidget#moveList QScrollBar:vertical { background: #111720; width: 10px; }
+QTableWidget#moveList QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
+QTableWidget#moveList QScrollBar::add-page:vertical, QTableWidget#moveList QScrollBar::sub-page:vertical { background: #111720; }
+QTableWidget#moveList QScrollBar::add-line:vertical, QTableWidget#moveList QScrollBar::sub-line:vertical { height: 0px; }
 """
 
 
@@ -120,6 +128,8 @@ class DesktopGame(VariationPreview, Chess3D):
         self.analysis_busy = False
         self.analysis_enabled = bool(self.cfg.get("analysis_enabled", False))
         self.analysis_stamp = 0
+        self._move_variations_seq = 0
+        self._move_variations_result = None
         self.closed = False
         self.position_evaluator = PositionEvaluator()
         self.game_review_evaluator = GameReviewEvaluator()
@@ -232,6 +242,42 @@ class DesktopGame(VariationPreview, Chess3D):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def request_move_variations(self):
+        if (self.closed or (self.online_session is not None and self.online_session.active)
+                or self.owner.new_game_pending or self.owner.pending_difficulty is not None):
+            return
+        self._move_variations_seq += 1
+        seq = self._move_variations_seq
+        self._move_variations_result = None
+        if self.analysis_engine is not None:
+            self.analysis_engine.stop_search()
+        board = self.position.history()
+        token = self.analysis_position_token()
+        options = dict(self.cfg.get("analysis_options", {}))
+        options["multipv"] = max(3, int(options.get("multipv", 3)))
+
+        def worker():
+            try:
+                with self.analysis_lock:
+                    if self.closed or seq != self._move_variations_seq:
+                        return
+                    if self.analysis_engine is None:
+                        from otb_chess.chess_backend import uci
+                        path = next(iter(sorted(ENGINE_DIR.rglob("stockfish*.exe"))), None)
+                        if path is None:
+                            raise RuntimeError("Stockfish is unavailable in the engines folder.")
+                        self.analysis_engine = uci.Engine.open(str(path))
+                    if self.closed or seq != self._move_variations_seq:
+                        return
+                    info = self.analysis_engine.analyse_variations(board, **options)
+                    if not self.closed and seq == self._move_variations_seq:
+                        self._move_variations_result = (seq, board.final_fen, token, info, None)
+            except Exception as exc:
+                if not self.closed and seq == self._move_variations_seq:
+                    self._move_variations_result = (seq, board.final_fen, token, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def load_engine_path(self, path):
         if getattr(self.owner, "bookmark_pending", None) is not None:
             return
@@ -319,8 +365,9 @@ class BoardWidget(QOpenGLWidget):
             g.hit_clock()
         elif event.button() == Qt.MouseButton.RightButton or (
                 event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
-            g.right_drag = True
-            g.last_mouse = pos
+            if not getattr(g, "fix_orientation", False):
+                g.right_drag = True
+                g.last_mouse = pos
         elif event.button() == Qt.MouseButton.LeftButton:
             g.left_press(pos)
         self.update()
@@ -333,7 +380,7 @@ class BoardWidget(QOpenGLWidget):
         pos = (event.position().x(), event.position().y())
         g.hover_square = g.square_at_mouse(pos)
         if g.right_drag:
-            if g.board_mode == "3D":
+            if g.board_mode == "3D" and not getattr(g, "fix_orientation", False):
                 g.yaw += (pos[0]-g.last_mouse[0])*.009
                 g.pitch = max(math.radians(14),min(math.radians(72),g.pitch+(pos[1]-g.last_mouse[1])*.007))
                 g.mark_camera_dirty()
@@ -375,11 +422,12 @@ class ClockCard(QPushButton):
     def __init__(self, name, color, owner):
         super().__init__()
         self.setObjectName("clock")
-        self.setMinimumHeight(106)
+        self.setMinimumHeight(76)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.color = color
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 5, 12, 5)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(2)
         row = QHBoxLayout()
         self.name = QLabel(name.upper())
         self.name.setObjectName("section")
@@ -397,7 +445,7 @@ class ClockCard(QPushButton):
         time_row.addWidget(self.digits)
         self.fallen_flag = QLabel()
         self.fallen_flag.setObjectName("fallenFlag")
-        self.fallen_flag.setPixmap(flag_icon().pixmap(28, 28))
+        self.fallen_flag.setPixmap(flag_icon().pixmap(22, 22))
         self.fallen_flag.setAccessibleName("Time expired")
         self.fallen_flag.setToolTip("Time expired")
         self.fallen_flag.hide()
@@ -419,7 +467,7 @@ class ClockCard(QPushButton):
         background = self.palette().color(self.backgroundRole())
         if getattr(self, "_flag_background", None) != background.name():
             self._flag_background = background.name()
-            self.fallen_flag.setPixmap(flag_icon(background).pixmap(28, 28))
+            self.fallen_flag.setPixmap(flag_icon(background).pixmap(22, 22))
         self.fallen_flag.setVisible(not game.clocks_disabled and game.game_over and remaining <= 0)
         active = not game.clocks_disabled and game.game_started and not game.game_over and game.active_clock_color == self.color
         waiting = active and game.awaiting_clock_press
@@ -468,6 +516,7 @@ class MainWindow(DocumentActions, QMainWindow):
         self._stockfish_scores_version = 0
         self._game_review_signature = None
         self._game_review_error = None
+        self.move_variations_dialog = None
         self.interface_theme = cfg.get("interface_theme","Dark")
         if self.interface_theme not in THEMES:
             self.interface_theme = "Dark"
@@ -538,16 +587,13 @@ class MainWindow(DocumentActions, QMainWindow):
 
     def build_sidebar(self):
         layout = QVBoxLayout(self.sidebar)
-        layout.setContentsMargins(16,16,16,12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12,10,12,10)
+        layout.setSpacing(6)
         self.preview_status = QLabel()
         self.preview_status.setWordWrap(True)
         self.preview_status.setStyleSheet('font-weight: bold; color: #d5944a;')
         self.preview_status.hide()
-        label = QLabel("GAME CLOCK")
-        label.setObjectName("section")
         clock_heading = QHBoxLayout()
-        clock_heading.addWidget(label)
         self.game_status = QLabel()
         self.game_status.setObjectName("gameStatus")
         self.game_status.setWordWrap(True)
@@ -557,8 +603,13 @@ class MainWindow(DocumentActions, QMainWindow):
         layout.addWidget(self.preview_status)
         self.black_clock = ClockCard("Black",chess.BLACK,self)
         self.white_clock = ClockCard("White",chess.WHITE,self)
-        layout.addWidget(self.white_clock)
-        layout.addWidget(self.black_clock)
+        self.clocks_row = QWidget()
+        clocks_layout = QHBoxLayout(self.clocks_row)
+        clocks_layout.setContentsMargins(0, 0, 0, 0)
+        clocks_layout.setSpacing(6)
+        clocks_layout.addWidget(self.white_clock, 1)
+        clocks_layout.addWidget(self.black_clock, 1)
+        layout.addWidget(self.clocks_row)
         from otb_chess.ui.material import CapturedPieces
         self.captured_white = CapturedPieces()
         self.captured_black = CapturedPieces()
@@ -626,23 +677,25 @@ class MainWindow(DocumentActions, QMainWindow):
         self.refresh_game_actions()
         self.clock_summary = QLabel("")
         self.clock_summary.setObjectName("hint")
+        self.clock_summary.setWordWrap(True)
         layout.addWidget(self.clock_summary)
         self.play_button = QPushButton("Start game")
         self.play_button.setObjectName("primary")
         self.play_button.clicked.connect(self.play_pause)
-        layout.insertWidget(layout.indexOf(self.black_clock) + 1, self.play_button)
+        layout.insertWidget(layout.indexOf(self.clocks_row) + 1, self.play_button)
         self.moves_panel = QWidget()
         moves_layout = QVBoxLayout(self.moves_panel)
-        moves_layout.setContentsMargins(0,10,0,0)
+        moves_layout.setContentsMargins(0,4,0,0)
+        moves_layout.setSpacing(4)
         navigation = QHBoxLayout()
-        navigation.setSpacing(3)
+        navigation.setSpacing(4)
         self.move_navigation = {}
         for symbol,description in (("<<","Go to the beginning of the game"),
                                    ("<","Move back"),(">","Move forward"),
                                    (">>","Go to the end of the game")):
             button = QPushButton(symbol)
             button.setObjectName("moveNavigation")
-            button.setFixedSize(28,24)
+            button.setFixedSize(34,24)
             button.setToolTip(description + " (pause the clock first)")
             button.setAccessibleName(description)
             button.clicked.connect(lambda checked=False,step=symbol:self.navigate_history(step))
@@ -654,19 +707,17 @@ class MainWindow(DocumentActions, QMainWindow):
         self.opening_name.setObjectName("hint")
         self.opening_name.setWordWrap(True)
         self.opening_name.setToolTip("Opening detected from the displayed move history.")
-        moves_layout.addWidget(self.opening_name)
         self._opening_position = None
-        label = QLabel("MOVE LIST")
-        label.setObjectName("section")
         move_heading = QHBoxLayout()
-        move_heading.addWidget(label)
+        move_heading.addWidget(self.opening_name, 1)
         self.move_list_evaluation = QLabel()
         self.move_list_evaluation.setObjectName("moveListEvaluation")
         self.move_list_evaluation.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.move_list_evaluation.setWordWrap(True)
-        move_heading.addWidget(self.move_list_evaluation, 1)
+        move_heading.addWidget(self.move_list_evaluation)
         moves_layout.addLayout(move_heading)
         self.moves = QTableWidget(0,3)
+        self.moves.setObjectName("moveList")
         self.moves.setHorizontalHeaderLabels(["#","WHITE","BLACK"])
         self.moves.verticalHeader().hide()
         self.moves.horizontalHeader().setSectionResizeMode(0,QHeaderView.ResizeMode.ResizeToContents)
@@ -674,11 +725,14 @@ class MainWindow(DocumentActions, QMainWindow):
         self.moves.horizontalHeader().setSectionResizeMode(2,QHeaderView.ResizeMode.Stretch)
         self.moves.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.moves.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.moves.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.moves.cellClicked.connect(self.navigate_move)
-        self.moves.setToolTip("Pause the clock, then click a move to review its position.")
+        self.moves.cellDoubleClicked.connect(self.open_move_variations)
+        self.moves.setToolTip("Click a move to review its position; double-click for best engine moves and variations.")
         self.moves.setAlternatingRowColors(True)
         self.moves.setShowGrid(False)
         self.moves.setMinimumHeight(90)
+        self.moves.verticalHeader().setDefaultSectionSize(25)
         moves_layout.addWidget(self.moves,1)
         layout.addWidget(self.moves_panel,1)
         self.static_evaluation = QLabel()
@@ -797,8 +851,12 @@ class MainWindow(DocumentActions, QMainWindow):
             checkable=True, checked=g.blindfold_remove_squares,
         )
         view.addSeparator()
-        self.action(view,"Flip board",g.flip_board,"Ctrl+F")
+        self.flip_board_action = self.action(view,"Flip board",g.flip_board,"Ctrl+F")
         self.action(view,"Reset view",g.reset_view,"Ctrl+R")
+        self.fix_orientation_action = self.action(
+            view, "Fix Orientation", self.toggle_fix_orientation,
+            checkable=True, checked=g.fix_orientation,
+        )
         self.action(view,"Coordinates",lambda v:self.set_option("show_coordinates",v),checkable=True,checked=g.show_coordinates)
         self.action(view,"Move indicator",lambda v:self.set_option("show_move_indicator",v),checkable=True,checked=g.show_move_indicator)
         self.energetic_overlay_action = self.action(
@@ -942,6 +1000,8 @@ class MainWindow(DocumentActions, QMainWindow):
         self.interface_theme_actions[self.interface_theme].setChecked(True)
         self.game.cfg["interface_theme"] = self.interface_theme
         self.game.persist()
+        if hasattr(self, "moves"):
+            self.refresh_moves()
 
     def set_mode(self, mode):
         self.game.board_mode_var.set(mode)
@@ -956,6 +1016,13 @@ class MainWindow(DocumentActions, QMainWindow):
     def set_option(self, name, value):
         setattr(self.game,name,value)
         self.game.persist()
+
+    def toggle_fix_orientation(self, enabled):
+        g = self.game
+        g.fix_orientation = bool(enabled)
+        if g.fix_orientation:
+            g.right_drag = g.ctrl_left_rotate = g.board_pan_drag = False
+        g.persist()
 
     def apply_visibility(self, *_):
         if not hasattr(self,"focus_action"):
@@ -1025,6 +1092,40 @@ class MainWindow(DocumentActions, QMainWindow):
         self.refresh_position_evaluation()
         self.refresh_navigation()
         self.board_widget.update()
+
+    def open_move_variations(self, row, column):
+        if column not in (1, 2):
+            return
+        item = self.moves.item(row, column)
+        ply = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if ply is None:
+            return
+        g = self.game
+        if g.online_session is not None and g.online_session.active:
+            g.result_text = "Engine analysis is disabled during live Lichess play."
+            return
+        target_ply = max(0, ply - 1)
+        if not g.navigate_to_ply(target_ply):
+            self.statusBar().showMessage("Pause the clock to inspect move variations.")
+            return
+        history = g.history_position()
+        pos_before = history.at_ply(ply - 1)
+        san_text = notation.san(pos_before.legacy_board.fen(), chess.owned_move(history.moves[ply - 1]))
+        move_label = (f"{pos_before.fullmove_number}. {san_text}" if pos_before.turn
+                      else f"{pos_before.fullmove_number}... {san_text}")
+        self.refresh_position_evaluation()
+        self.refresh_navigation()
+        self.board_widget.update()
+        if self.move_variations_dialog is None:
+            self.move_variations_dialog = MoveVariationsDialog(self)
+        was_visible = self.move_variations_dialog.isVisible()
+        self.move_variations_dialog.open_for_move(ply, move_label, mode="before")
+        if not was_visible:
+            self.move_variations_dialog.position_to_right()
+        self.move_variations_dialog.show()
+        self.move_variations_dialog.raise_()
+        self.move_variations_dialog.activateWindow()
+        g.request_move_variations()
 
     def refresh_navigation(self):
         g = self.game
@@ -1200,20 +1301,42 @@ class MainWindow(DocumentActions, QMainWindow):
         history = self.game.history_board()
         root_fen = history.root().fen()
         pos = ChessPosition(root_fen)
+        cur_moves = self.game.position.moves
+        hist_moves = self.game.history_position().moves
+        diverged = self.game._review_live is not None and (
+            len(cur_moves) > len(hist_moves) or hist_moves[:len(cur_moves)] != cur_moves
+        )
+        active_ply = None if diverged else len(cur_moves)
+        palette = THEMES.get(self.interface_theme, THEMES["Blue"])
         online_active = self.game.online_session is not None and self.game.online_session.active
         annotate = bool(self.game.game_over and not online_active)
         fallback = bool(self._game_review_error)
-        self.moves.setRowCount(0)
+        starts_black = bool(history.move_stack) and pos.legacy_board.turn == chess.BLACK
+        needed_rows = ((len(history.move_stack) + (2 if starts_black else 1)) // 2) if history.move_stack else 0
+        if self.moves.rowCount() != needed_rows:
+            self.moves.setRowCount(needed_rows)
         current = None
+        active_row = None
+        last_column = None
         row = -1
         for ply,move in enumerate(history.move_stack,1):
             board = pos.legacy_board
             mover = board.turn
             if row < 0 or mover == chess.WHITE:
                 row += 1
-                self.moves.insertRow(row)
-                self.moves.setItem(row,0,QTableWidgetItem(str(board.fullmove_number)))
+                num_item = self.moves.item(row,0)
+                if num_item is None:
+                    num_item = QTableWidgetItem()
+                    self.moves.setItem(row,0,num_item)
+                num_item.setText(str(board.fullmove_number))
+                num_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                num_item.setData(Qt.ItemDataRole.BackgroundRole, None)
+                num_item.setForeground(QColor(palette["muted"]))
+                num_font = num_item.font()
+                num_font.setBold(False)
+                num_item.setFont(num_font)
             column = 1 if mover == chess.WHITE else 2
+            last_column = column
             owned_mv = chess.owned_move(move)
             san_text = notation.san(board.fen(), owned_mv)
             classification = None
@@ -1245,7 +1368,11 @@ class MainWindow(DocumentActions, QMainWindow):
             else:
                 pos.apply(owned_mv)
             label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
-            item = QTableWidgetItem(label_text)
+            item = self.moves.item(row,column)
+            if item is None:
+                item = QTableWidgetItem()
+                self.moves.setItem(row,column,item)
+            item.setText(label_text)
             item.setData(Qt.ItemDataRole.UserRole,ply)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             if classification is not None:
@@ -1254,12 +1381,27 @@ class MainWindow(DocumentActions, QMainWindow):
                 if best_san:
                     tip += f" · Best: {best_san}"
                 item.setToolTip(tip)
-            if ply == len(self.game.board.move_stack):
-                font = item.font()
-                font.setBold(True)
-                item.setFont(font)
+            else:
+                item.setData(Qt.ItemDataRole.ForegroundRole, None)
+                item.setToolTip("")
+            is_active = active_ply is not None and ply == active_ply
+            font = item.font()
+            font.setBold(is_active)
+            item.setFont(font)
+            if is_active:
+                active_row = row
                 current = item
-            self.moves.setItem(row,column,item)
+        if starts_black and self.moves.item(0, 1) is not None:
+            self.moves.takeItem(0, 1)
+        if needed_rows and last_column == 1 and self.moves.item(row, 2) is not None:
+            self.moves.takeItem(row, 2)
+        if active_row is not None:
+            num_item = self.moves.item(active_row, 0)
+            if num_item is not None:
+                num_font = num_item.font()
+                num_font.setBold(True)
+                num_item.setFont(num_font)
+                num_item.setForeground(QColor("#ffffff"))
         if current:
             self.moves.scrollToItem(current)
 
@@ -2942,6 +3084,8 @@ class MainWindow(DocumentActions, QMainWindow):
         g = self.game
         online_active = g.online_session is not None and g.online_session.active
         self.engine_panel.refresh_preview()
+        if self.move_variations_dialog is not None and self.move_variations_dialog.isVisible():
+            self.move_variations_dialog.refresh_preview()
         g.update_clock()
         self.engine_enabled_button.blockSignals(True)
         self.engine_enabled_button.setChecked(g.engine_enabled)
@@ -3011,6 +3155,12 @@ class MainWindow(DocumentActions, QMainWindow):
             self.last_fen = fen
         if g.analysis_enabled and not online_active and time.perf_counter()-g.analysis_stamp > .75:
             g.request_analysis()
+        mv_result = g._move_variations_result
+        if mv_result is not None:
+            g._move_variations_result = None
+            seq, source, token, mv_evals, mv_error = mv_result
+            if seq == g._move_variations_seq and self.move_variations_dialog is not None:
+                self.move_variations_dialog.present(source, mv_evals, token, error=mv_error)
         output = g.engine_output
         if output is not None and output is not self.last_output:
             self.last_output = output
@@ -3043,6 +3193,8 @@ class MainWindow(DocumentActions, QMainWindow):
         g.end_variation(resume=False)
         self.engine_panel.remember_geometry()
         self.engine_panel.hide()
+        if self.move_variations_dialog is not None:
+            self.move_variations_dialog.close()
         g.closed = True
         g.position_evaluator.close()
         g.game_review_evaluator.close()

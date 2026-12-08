@@ -1,6 +1,6 @@
 # OTBMaster3D
 
-**Current project version: 1.9.0**
+**Current project version: 1.9.1**
 
 OTBMaster3D is an open-source Windows chess application for playing, analysing,
 and organizing chess positions. It combines a Qt desktop interface, interactive
@@ -18,19 +18,25 @@ online play through Lichess.
 ## Features
 
 - Interactive 3D and flat 2D boards, multiple piece sets, board materials,
-  themes, colors, sound profiles, camera controls, move animations, and **View →
-  Blindfold Modes** (Blindfold, Half-Blindfold Black/White, Pawns, Major & Minor
-  Pieces, plus an independent **Remove Squares** toggle) across 2D and 3D sets.
+  themes, colors, sound profiles, camera controls (including **View → Fix
+  Orientation** to lock rotation and panning while preserving zoom and **Flip
+  board**), move animations, and **View → Blindfold Modes** (Blindfold,
+  Half-Blindfold Black/White, Pawns, Major & Minor Pieces, plus an independent
+  **Remove Squares** toggle) across 2D and 3D sets.
 - Play against UCI engines, including Stockfish, Fairy-Stockfish, and Rodent IV.
   Engine difficulty and style controls are approximate and vary by engine.
-- Engine analysis, move previews, Stockfish-backed **Evaluation Graph**, vertical
-  **Evaluation Bar** next to the chessboard (mirrored from the move-list score and
-  hidden during live Lichess games), post-game colored move annotations
-  (`??`, `?`, `!?`, `!!`, `!`), move-list review scores, captured material,
-  and offline opening recognition.
-- Automatic and over-the-board clocks, PGN/FEN import and export, free two-sided
-  analysis moves while paused or after game over, per-ply historical clock replay
-  during review, session recovery, and nested position bookmarks.
+- Engine analysis, move previews, double-click **Move Variations** popup for
+  Stockfish alternative lines with interactive on-board experimentation,
+  Stockfish-backed **Evaluation Graph**, vertical **Evaluation Bar** next to
+  the chessboard (mirrored from the move-list score and hidden during live
+  Lichess games), post-game colored move annotations (`??`, `?`, `!?`, `!!`,
+  `!`), move-list review scores, captured material, and offline opening
+  recognition.
+- Compact side-by-side White/Black clocks and expanded 13+ row move list with
+  the opening name header, clickable white-highlighted move numbers, high-contrast
+  scrollbar, PGN/FEN import and export, free two-sided analysis moves while
+  paused or after game over, per-ply historical clock replay during review,
+  session recovery, and nested position bookmarks.
 - **Puzzle Trainer** (`Puzzles > Puzzle Trainer…`, `Ctrl+Shift+P`) with 500
   verified local tactical puzzles (100 each across **Mate in 1**, **Mate in 2**,
   **Mate in 3**, **Combinations & Exchanges**, and **Endgame Studies**) stored in
@@ -56,7 +62,7 @@ For a prebuilt application, use the [GitHub Releases page](https://github.com/no
 Choose an installer and its matching source, dependency-source, and checksum
 files from the same release. Check the version shown in **Help > About** against
 the version in the release assets. The source and packaging metadata in this
-checkout identify version 1.9.0.
+checkout identify version 1.9.1.
 
 The packaged application includes Python, Qt, assets, opening books, and the
 supported engine resources. Setup requires Microsoft Visual C++ x64

@@ -167,6 +167,7 @@ class AppearanceSettings:
                 "board_mode": self.board_mode,
                 "board_type": self.board_type,
                 "two_d_flipped": self.two_d_flipped,
+                "fix_orientation": self.fix_orientation,
                 "three_d_facing": self._three_d_facing,
                 "engine_enabled": self.engine_enabled,
                 "engine_analysis_geometry": self.cfg.get("engine_analysis_geometry"),

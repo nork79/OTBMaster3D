@@ -92,8 +92,10 @@ colours. See [board material sources and licences](../assets/boards/README.md).
 Use **View → 3D board / 2D board** to change views instantly.
 The 2D board initially fits the window and supports clicking, dragging and flipping.
 Scroll up to zoom in or down to zoom out in either view. Left-drag an empty area
-to reposition the board. Each view remembers its own zoom and pan; Reset View
-restores the current view's defaults without changing the game.
+to reposition the board. Enable **View → Fix Orientation** to lock drag-rotation
+and panning while keeping zoom in/out, **Flip board** (`Ctrl+F`), and zoom-only
+reset via **Reset view** (`Ctrl+R`) working. Each view remembers its own zoom and
+pan; Reset View restores the current view's defaults without changing the game.
 Switching back restores your 3D camera. View, piece set and appearance preferences
 are saved locally in `config.json`.
 
@@ -161,6 +163,7 @@ move timing remain unchanged.
 | Pan the board (2D or 3D) | Left-drag an empty area; dragging a movable piece moves that piece. |
 | Zoom the board (2D or 3D) | Mouse wheel up to zoom in; down to zoom out. |
 | Flip the board | View → Flip board or Ctrl + F. |
+| Fix board orientation | View → Fix Orientation (locks rotation and pan; keeps zoom and flip). |
 | Switch playing sides | Game → Switch sides or → beside Take Back; clocks pause. |
 | Manage bookmarks | Bookmarks → Manage Bookmarks or Ctrl + Shift + B. |
 | Take back a move | Game → Take back or U. |
@@ -173,12 +176,18 @@ move timing remain unchanged.
 
 ## Sidebar and opening recognition
 
-The opening name and ECO code appear directly below the move navigation icons,
-above **MOVE LIST**. Detection uses the bundled Lichess opening lines and works
-offline. It follows the displayed move history, including move review and takeback,
-and retains the most specific matched line as play continues. The label stays blank
-when no line matches. Recognition uses the recorded move order from the normal
-starting position; a standalone FEN does not supply opening history.
+White and Black clocks sit side-by-side above the move list without a separate
+`GAME CLOCK` heading. Directly below the move navigation icons, the matched
+opening name and ECO code replace the old `MOVE LIST` heading beside the
+position evaluation indicator, allowing 13+ move rows to stay visible with a
+high-contrast white scrollbar handle. Clicking a move or its move number
+navigates to that ply and highlights the active move number in bold white (with
+no background box or border). Detection uses the bundled Lichess opening lines
+and works offline. It follows the displayed move history, including move review
+and takeback, and retains the most specific matched line as play continues. The
+label stays blank when no line matches. Recognition uses the recorded move order
+from the normal starting position; a standalone FEN does not supply opening
+history.
 
 Captured white piece symbols always appear on the left and captured black piece
 symbols on the right, regardless of board orientation. These show pieces lost by
@@ -229,13 +238,17 @@ moves and ignores results belonging to an older position.
 Stopping analysis lets the current short search finish and leaves engine moves enabled.
 The separate position evaluation label sits inside Engine Output and hides when it is collapsed
 unless **Engine → Always show position evaluation** is enabled, which moves it beside
-the **MOVE LIST** heading. This preference is remembered. You can also toggle the slim
+the opening header above the move list. This preference is remembered. Double-clicking
+any played move in the move list opens the modeless **Move Variations** popup to the right
+of the main window showing Stockfish alternative lines (`Alternatives to ...`) separated by
+blank lines; clicking any move or move number in a variation previews that board position and
+allows free two-sided experimentation moves directly on the 3D or 2D chessboard. You can also toggle the slim
 vertical evaluation bar beside the chessboard via **View → Show evaluation bar** (or
-in the **Engine** menu); it mirrors the **MOVE LIST** evaluation, flips with the board,
+in the **Engine** menu); it mirrors the move-list evaluation, flips with the board,
 and hides automatically during active Lichess games. Stockfish evaluates reviewed
 and end-of-game positions sequentially for **Engine → Open Evaluation Graph**, shares
-those scores with the **MOVE LIST** indicator so stepping through moves displays the
-matching Stockfish analysis, and labels/colors moves in **MOVE LIST** after a game
+those scores with the move-list indicator so stepping through moves displays the
+matching Stockfish analysis, and labels/colors moves in the move list after a game
 completes (`??` Blunder, `?` Mistake, `!?` Interesting, `!!` Brilliant, `!` Great
 move). Both scores use pawn units from White's perspective, with
 positive values favouring White and negative values favouring Black.

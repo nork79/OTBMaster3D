@@ -68,6 +68,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         if self.board_mode not in ("2D", "3D"):
             self.board_mode = "3D"
         self.two_d_flipped = bool(self.cfg.get("two_d_flipped", False))
+        self.fix_orientation = bool(self.cfg.get("fix_orientation", False))
         self.two_d_scale = max(0.4, min(2.5, float(self.cfg.get("two_d_scale", 1.0))))
         self.two_d_pan_x = float(self.cfg.get("two_d_pan_x", 0.0))
         self.two_d_pan_z = float(self.cfg.get("two_d_pan_z", 0.0))

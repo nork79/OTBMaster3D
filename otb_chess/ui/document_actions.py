@@ -116,7 +116,12 @@ class DocumentActions:
             self.import_notation(text,"fen")
 
     def navigate_move(self, row, column):
-        item = self.moves.item(row,column)
+        if column == 0:
+            item = self.moves.item(row, 1)
+            if item is None or item.data(256) is None:
+                item = self.moves.item(row, 2)
+        else:
+            item = self.moves.item(row, column)
         ply = item.data(256) if item else None
         if ply is not None:
             self.game.navigate_to_ply(ply)

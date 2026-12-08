@@ -455,7 +455,7 @@ class EngineAnalysisTests(unittest.TestCase):
         before, board = self.state(), g.board
         panel.select_line(0)
         self.assertTrue(g.clock_paused)
-        self.assertFalse(g.human_can_move())
+        self.assertTrue(g.human_can_move())
         for mode in ('2D', '3D'):
             self.window.set_mode(mode)
             panel.step(1)
@@ -465,7 +465,11 @@ class EngineAnalysisTests(unittest.TestCase):
             self.widget.grabFramebuffer()
             self.assertEqual(self.state(), before)
         self.assertFalse(g.try_move(chess.E2, chess.E4))
-        self.assertFalse(g.try_move(chess.E2, chess.E4, is_engine=True))
+        self.assertFalse(g.try_move(chess.D2, chess.D4, is_engine=True))
+        self.assertTrue(g.try_move(chess.D2, chess.D4))
+        self.assertEqual(g.display_board.peek().uci(), 'd2d4')
+        self.assertIs(g.board, board)
+        self.assertEqual(self.state(), before)
         g.last_clock_tick = time.perf_counter() - 1000
         g.update_clock()
         g.hit_clock()
@@ -685,3 +689,185 @@ class EngineAnalysisTests(unittest.TestCase):
         self.window.tick()
         self.assertEqual(self.window.material_balance.text(), '0')
         self.assertEqual(self.window.captured_white.text(), '')
+
+    def test_double_click_move_opens_variations_popup_and_navigates(self):
+        w, g = self.window, self.game
+        for uci in ('e2e4', 'e7e5'):
+            g.board.push_uci(uci)
+        g.game_over = True
+        w.refresh_moves()
+        self.qt.processEvents()
+
+        after_fen = g.history_position().at_ply(1).legacy_board.fen()
+        before_fen = g.history_position().at_ply(0).legacy_board.fen()
+
+        def fake_analyse(history, **_kwargs):
+            fen = history.final_fen
+            if fen == after_fen:
+                return (
+                    EngineEvaluation(fen, EngineScore(centipawns=-45), 16,
+                                     pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('e7e5', 'g1f3', 'b8c6'))),
+                    EngineEvaluation(fen, EngineScore(centipawns=-25), 15,
+                                     pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('c7c5', 'g1f3'))),
+                )
+            return (
+                EngineEvaluation(fen, EngineScore(centipawns=30), 17,
+                                 pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('d2d4', 'd7d5', 'c2c4'))),
+            )
+
+        g.analysis_engine = Mock()
+        g.analysis_engine.analyse_variations.side_effect = fake_analyse
+
+        from PySide6.QtCore import QEvent
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QApplication
+
+        def dclick_cell(row, col):
+            pos = w.moves.visualItemRect(w.moves.item(row, col)).center()
+            gpos = w.moves.viewport().mapToGlobal(pos)
+            for etype, buttons in (
+                (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton),
+                (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
+                (QEvent.Type.MouseButtonDblClick, Qt.MouseButton.LeftButton),
+                (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
+            ):
+                QApplication.sendEvent(
+                    w.moves.viewport(),
+                    QMouseEvent(etype, pos, gpos, Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier),
+                )
+
+        # Double-clicking the move number column does not open the variations popup
+        dclick_cell(0, 0)
+        self.qt.processEvents()
+        self.assertIsNone(w.move_variations_dialog)
+
+        # Real mouse double-clicking on 1. e4 opens alternatives before 1. e4 by default
+        dclick_cell(0, 1)
+        deadline = time.monotonic() + 2
+        while g._move_variations_result is None and time.monotonic() < deadline:
+            QTest.qWait(10)
+        w.tick()
+
+        dlg = w.move_variations_dialog
+        self.assertIsNotNone(dlg)
+        self.assertTrue(dlg.isVisible())
+        board_center_x = w.board_widget.mapToGlobal(w.board_widget.rect().center()).x()
+        self.assertGreaterEqual(dlg.x(), board_center_x)
+        avail = w.screen().availableGeometry()
+        self.assertGreaterEqual(dlg.x(), avail.left())
+        self.assertLessEqual(dlg.x() + dlg.width(), avail.right() + 1)
+        self.assertIn('Alternatives to 1. e4', dlg.title_label.text())
+        self.assertEqual(g.board.fen(), before_fen)
+        self.assertEqual(len(dlg.lines), 1)
+        self.assertIn('1. d4', dlg.variation_view.toPlainText())
+
+        # Step through the alternative variation with >, >>, <, and return button
+        dlg.next_btn.click()
+        self.assertIsNotNone(g.variation_preview)
+        self.assertEqual(g.variation_preview['index'], 1)
+        self.assertEqual(g.preview_board.peek().uci(), 'd2d4')
+        dlg.last_btn.click()
+        self.assertEqual(g.variation_preview['index'], 3)
+        self.assertEqual(g.preview_board.peek().uci(), 'c2c4')
+        dlg.prev_btn.click()
+        self.assertEqual(g.variation_preview['index'], 2)
+        self.assertEqual(g.preview_board.peek().uci(), 'd7d5')
+        dlg.return_btn.click()
+        self.assertIsNone(g.variation_preview)
+
+        # Switching to After move analyses continuations after 1. e4
+        dlg.after_button.click()
+        deadline = time.monotonic() + 2
+        while g._move_variations_result is None and time.monotonic() < deadline:
+            QTest.qWait(10)
+        w.tick()
+        self.assertIn('Continuations after 1. e4', dlg.title_label.text())
+        self.assertEqual(g.board.fen(), after_fen)
+        self.assertEqual(len(dlg.lines), 2)
+        self.assertIn('\n\n', dlg.variation_view.toPlainText())
+        self.assertIn('1... e5', dlg.variation_view.toPlainText())
+        self.assertIn('1... c5', dlg.variation_view.toPlainText())
+
+        # Clicking directly on a move number inside a variation navigates to that move
+        num_start = dlg.variation_view.click_spans[0][1][0]
+        cursor = dlg.variation_view.textCursor()
+        cursor.setPosition(num_start + 1)
+        point = dlg.variation_view.cursorRect(cursor).center()
+        QTest.mouseClick(dlg.variation_view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        self.assertIsNotNone(g.variation_preview)
+        self.assertEqual(g.variation_preview['index'], 2)
+        self.assertEqual(g.preview_board.peek().uci(), 'g1f3')
+        dlg.close()
+
+        # Live Lichess games block opening the variations popup
+        g.online_session = Mock(active=True)
+        w.move_variations_dialog = None
+        w.open_move_variations(0, 1)
+        self.assertIsNone(w.move_variations_dialog)
+
+    def test_variation_preview_allows_board_experimentation_and_stepping(self):
+        w, g = self.window, self.game
+        g.board.push_uci('e2e4')
+        g.board.push_uci('e7e5')
+        g.game_started = True
+        g.clock_paused = True
+        w.refresh_moves()
+        g.white_time, g.black_time = 150, 140
+        before_fen = g.history_position().at_ply(0).legacy_board.fen()
+
+        g.analysis_engine = Mock()
+        g.analysis_engine.analyse_variations.return_value = (
+            EngineEvaluation(before_fen, EngineScore(centipawns=30), 17,
+                             pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('d2d4', 'd7d5', 'c2c4'))),
+        )
+        w.open_move_variations(0, 1)
+        deadline = time.monotonic() + 2
+        while g._move_variations_result is None and time.monotonic() < deadline:
+            QTest.qWait(10)
+        w.tick()
+
+        dlg = w.move_variations_dialog
+        dlg.next_btn.click()  # Preview after 1. d4 (Black to move)
+        self.assertEqual(g.display_board.peek().uci(), 'd2d4')
+        self.assertEqual(len(g.board.move_stack), 0)
+
+        # Click pieces directly on the 3D/2D board to make two-sided experimental moves (1... c5 2. Nf3)
+        self.widget.makeCurrent()
+        with patch.object(g, 'play_game_sound'):
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.C7))
+            self.assertEqual(g.selected, chess.C7)
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.C5))
+        self.assertEqual(g.display_board.peek().uci(), 'c7c5')
+
+        with patch.object(g, 'play_game_sound'):
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.G1))
+            self.assertEqual(g.selected, chess.G1)
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.F3))
+        self.assertEqual(g.display_board.peek().uci(), 'g1f3')
+        w.tick()
+
+        self.assertIn('Exploring (+2 moves)', g.preview_description)
+        self.assertEqual(len(g.board.move_stack), 0)
+        self.assertTrue(dlg.prev_btn.isEnabled())
+        self.assertFalse(dlg.next_btn.isEnabled())
+
+        # Step backwards and forwards through the experimental side-line, then back into the engine line
+        dlg.prev_btn.click()
+        self.assertEqual(g.display_board.peek().uci(), 'c7c5')
+        self.assertTrue(dlg.next_btn.isEnabled())
+        dlg.next_btn.click()
+        self.assertEqual(g.display_board.peek().uci(), 'g1f3')
+        dlg.prev_btn.click()
+        dlg.prev_btn.click()
+        self.assertEqual(g.display_board.peek().uci(), 'd2d4')
+        self.assertIn('Move 1/3', g.preview_description)
+        self.assertTrue(dlg.next_btn.isEnabled())
+        dlg.next_btn.click()
+        self.assertEqual(g.display_board.peek().uci(), 'd7d5')
+
+        # Returning to the move restores live board & clocks untouched
+        dlg.return_btn.click()
+        self.assertIsNone(g.variation_preview)
+        self.assertEqual(g.display_board.fen(), before_fen)
+        self.assertEqual((g.white_time, g.black_time), (150, 140))
+        dlg.close()

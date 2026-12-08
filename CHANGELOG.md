@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.9.1 - 2026-12-09
+
+- Compact sidebar layout (`otb_chess/ui/desktop_ui.py`): arranged White and
+  Black clocks side-by-side (`clocks_row`), removed the redundant `GAME CLOCK`
+  heading, replaced the `MOVE LIST` label with the live opening name beside the
+  evaluation score, expanded the move list to 13+ visible rows, sized navigation
+  buttons to `34×24`, and inverted the `#moveList` vertical scrollbar handle to
+  high-contrast white.
+- Clickable move numbers and white active highlight
+  (`otb_chess/ui/document_actions.py`, `otb_chess/ui/desktop_ui.py`): clicking a
+  move number navigates directly to that row, and the active move number is
+  highlighted in bold white (`#ffffff`) with muted inactive numbers and no cell
+  background or border.
+- Interactive alternative-move variations popup and sandboxed board
+  experimentation (`otb_chess/ui/engine_analysis.py`,
+  `otb_chess/ui/variation_preview.py`, `otb_chess/core/board_input.py`,
+  `otb_chess/graphics/rendering.py`): double-clicking a played move opens the
+  modeless `MoveVariationsDialog` positioned to the right of the main window,
+  showing Stockfish alternative lines (`Alternatives to ...`) separated by blank
+  lines with clickable moves and move numbers, plus free two-sided
+  experimentation moves directly on the 3D/2D board during variation preview.
+- **View → Fix Orientation** (`otb_chess/services/settings.py`,
+  `otb_chess/core/game.py`, `otb_chess/core/appearance.py`,
+  `otb_chess/core/board_input.py`, `otb_chess/ui/desktop_ui.py`): persists
+  `fix_orientation` to lock drag-rotation and board panning while keeping zoom
+  in/out, **Flip board** (`Ctrl+F`), and zoom-only reset in **Reset view**
+  (`Ctrl+R`) working.
+- Expand automated tests in `tests/test_desktop_ui.py`,
+  `tests/test_engine_analysis_ui.py`, `tests/test_clock_feedback.py`, and
+  `tests/test_pgn_details.py`.
+
 ## 1.9.0 - 2026-12-08
 
 - Move blindfold training options into a dedicated **View → Blindfold Modes**

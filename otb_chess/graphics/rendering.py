@@ -266,7 +266,7 @@ class BoardRendering:
                 sq == self.selected or sq in hint_squares,
             )
         if self.drag_piece is not None and self.was_drag and self.drag_world:
-            p = self.board.piece_at(self.drag_piece)
+            p = board.piece_at(self.drag_piece)
             if p:
                 x, _, z = self.drag_world
                 self.draw_game_piece(
@@ -282,7 +282,7 @@ class BoardRendering:
         if not self.show_move_indicator:
             return
         # Occupied destinations are represented by their pieces, never dots.
-        targets = [sq for sq in self.legal_targets() if self.board.piece_at(sq) is None]
+        targets = [sq for sq in self.legal_targets() if self.display_board.piece_at(sq) is None]
         if not targets:
             return
         glDisable(GL_DEPTH_TEST)

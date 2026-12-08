@@ -131,6 +131,7 @@ def default_config():
         "board_mode": "3D",
         "board_type": "tournament",
         "two_d_flipped": False,
+        "fix_orientation": False,
         "three_d_facing": None,
         "two_d_scale": 1.0,
         "two_d_pan_x": 0.0,

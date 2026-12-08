@@ -82,7 +82,7 @@ class DetailsTests(unittest.TestCase):
         import chess
         g, w = self.game, self.window
         layout = w.sidebar.layout()
-        self.assertEqual(layout.indexOf(w.play_button), layout.indexOf(w.black_clock) + 1)
+        self.assertEqual(layout.indexOf(w.play_button), layout.indexOf(w.clocks_row) + 1)
         g.time_control_var.set('Infinite (clocks disabled)')
         g.clock_mode_var.set('OTB')
         g.start_game()

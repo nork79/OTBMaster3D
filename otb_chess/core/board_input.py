@@ -60,6 +60,8 @@ class BoardInput:
                 return
         if b == glfw.MOUSE_BUTTON_LEFT:
             if a == glfw.PRESS and (m & glfw.MOD_CONTROL):
+                if getattr(s, "fix_orientation", False):
+                    return
                 s.ctrl_left_rotate = True
                 s.last_mouse = p
                 s.board_pan_drag = False
@@ -75,6 +77,8 @@ class BoardInput:
                 s.left_release(p)
         elif b == glfw.MOUSE_BUTTON_RIGHT:
             if a == glfw.PRESS:
+                if getattr(s, "fix_orientation", False):
+                    return
                 s.right_drag = True
                 s.last_mouse = p
             elif a == glfw.RELEASE:
@@ -85,7 +89,7 @@ class BoardInput:
     def _cursor(w, x, y):
         s = BoardInput._s(w)
         s.hover_square = s.square_at_mouse((x, y))
-        if s.right_drag or s.ctrl_left_rotate:
+        if (s.right_drag or s.ctrl_left_rotate) and not getattr(s, "fix_orientation", False):
             if s.board_mode == "2D":
                 return
             dx = x - s.last_mouse[0]
@@ -151,10 +155,11 @@ class BoardInput:
             if self.set_premove(self.selected, sq):
                 self.selected = None
                 return
-        p = self.board.piece_at(sq) if sq is not None else None
+        board = self.display_board
+        p = board.piece_at(sq) if sq is not None else None
         if self.human_can_premove() and getattr(self, "premove", None) is not None and sq == self.premove[1] and self.selected is None:
             origin_sq = self.premove[0]
-            origin_piece = self.board.piece_at(origin_sq)
+            origin_piece = board.piece_at(origin_sq)
             if origin_piece and origin_piece.color == self.human_premove_color():
                 self.premove = None
                 self.selected = origin_sq
@@ -162,7 +167,7 @@ class BoardInput:
                 self.drag_world = self.ray_to_board(*pos)
                 self.board_pan_drag = False
                 return
-        if self.human_can_move() and p and p.color == self.board.turn:
+        if self.human_can_move() and p and p.color == board.turn:
             self.selected = sq
             self.drag_piece = sq
             self.drag_world = self.ray_to_board(*pos)
@@ -174,9 +179,13 @@ class BoardInput:
             self.board_pan_drag = False
         else:
             self.selected = None
-            self.board_pan_drag = True
-            self.pan_start_world = self.ray_to_board(*pos)
-            self.pan_start_offset = self.view_pan()
+            if not getattr(self, "fix_orientation", False):
+                self.board_pan_drag = True
+                self.pan_start_world = self.ray_to_board(*pos)
+                self.pan_start_offset = self.view_pan()
+            else:
+                self.board_pan_drag = False
+                self.pan_start_world = None
 
     def left_motion(self, pos):
         if self.left_down_pos:
@@ -186,7 +195,7 @@ class BoardInput:
                 self.was_drag = True
         if self.drag_piece is not None:
             self.drag_world = self.ray_to_board(*pos)
-        elif self.board_pan_drag and self.was_drag:
+        elif self.board_pan_drag and self.was_drag and not getattr(self, "fix_orientation", False):
             cur = self.ray_to_board(*pos)
             if cur:
                 if self.pan_start_world is None:
@@ -215,7 +224,7 @@ class BoardInput:
                 else:
                     moved = self.try_move(src, dst)
                 self.selected = None if moved else src
-        elif self.board_pan_drag and self.was_drag:
+        elif self.board_pan_drag and self.was_drag and not getattr(self, "fix_orientation", False):
             self.mark_camera_dirty()
         self.drag_piece = self.drag_world = self.left_down_pos = None
         self.board_pan_drag = False
@@ -223,6 +232,15 @@ class BoardInput:
         self.was_drag = False
 
     def reset_view(self):
+        if getattr(self, "fix_orientation", False):
+            if self.board_mode == "2D":
+                self.two_d_scale = 1.0
+            else:
+                self.distance = 12.4
+            self.mark_camera_dirty()
+            self.persist()
+            self.result_text = "Zoom reset (orientation fixed)"
+            return
         if self.board_mode == "2D":
             self.two_d_flipped = False
             self.two_d_scale = 1.0

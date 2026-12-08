@@ -94,7 +94,8 @@ class DesktopTests(unittest.TestCase):
         self.assertIn('Ruy Lopez', w.opening_name.text())
         layout = w.moves_panel.layout()
         self.assertIs(layout.itemAt(0).layout().itemAt(0).widget(), w.move_navigation['<<'])
-        self.assertEqual(layout.indexOf(w.opening_name), 1)
+        self.assertIs(layout.itemAt(1).layout().itemAt(0).widget(), w.opening_name)
+        self.assertIs(layout.itemAt(1).layout().itemAt(1).widget(), w.move_list_evaluation)
 
     def screen(self,square):
         self.widget.makeCurrent()
@@ -304,7 +305,8 @@ class DesktopTests(unittest.TestCase):
             for _ in range(2):
                 self.game.flip_board()
                 self.qt.processEvents()
-                self.assertLess(self.window.white_clock.y(), self.window.black_clock.y())
+                self.assertLess(self.window.white_clock.x(), self.window.black_clock.x())
+                self.assertEqual(self.window.white_clock.y(), self.window.black_clock.y())
 
     def test_open_source_licences_dialog_and_notice_files(self):
         from otb_chess.services.settings import APP_DIR
@@ -616,6 +618,7 @@ class DesktopTests(unittest.TestCase):
             self.window.set_sound_profile(profile)
             for engine_side in (chess.WHITE, chess.BLACK):
                 g.load_document(chess.Board())
+                g.clock_paused = False
                 with patch.object(g, 'engine_enabled', True), patch('otb_chess.core.game.play_sound') as playback:
                     self.assertTrue(g.try_move(chess.E2, chess.E4, is_engine=engine_side == chess.WHITE))
                     self.assertTrue(g.try_move(chess.E7, chess.E5, is_engine=engine_side == chess.BLACK))
@@ -1475,6 +1478,141 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(self.game.blindfold_remove_squares)
         self.assertTrue(self.window.remove_squares_action.isChecked())
         self.assertEqual(self.game.blindfold_mode, 'half_blindfold_black')
+
+    def test_side_by_side_clocks_expand_move_list_without_shrinking_board(self):
+        w, g = self.window, self.game
+        self.assertIs(w.splitter.widget(0), w.board_pane)
+        self.assertIs(w.splitter.widget(1), w.sidebar)
+        self.assertEqual(w.splitter.count(), 2)
+        self.assertLess(w.white_clock.x(), w.black_clock.x())
+        self.assertEqual(w.white_clock.y(), w.black_clock.y())
+        self.assertEqual(w.sidebar.width(), 300)
+        self.assertGreater(self.widget.width(), w.sidebar.width() * 2)
+        self.assertGreaterEqual(w.moves.height(), 380)
+
+        # At least 13 move rows fit comfortably in the Move List viewport without scrolling
+        for idx in range(13):
+            g.board.push_san('Nf3' if idx % 2 == 0 else 'Ng1')
+            g.board.push_san('Nf6' if idx % 2 == 0 else 'Ng8')
+        w.refresh_moves()
+        self.qt.processEvents()
+        self.assertGreaterEqual(w.moves.viewport().height(), w.moves.rowHeight(0) * 13)
+
+        # Focus mode hides the Move List panel while keeping both clocks visible
+        w.focus_action.trigger()
+        self.qt.processEvents()
+        self.assertFalse(w.moves_panel.isVisible())
+        self.assertTrue(w.white_clock.isVisible())
+        self.assertTrue(w.black_clock.isVisible())
+
+    def test_move_list_highlights_active_move_number_and_enlarged_nav_buttons(self):
+        from otb_chess.ui.interface_themes import THEMES
+        w, g = self.window, self.game
+        for symbol, button in w.move_navigation.items():
+            self.assertEqual((button.width(), button.height()), (34, 24), msg=symbol)
+        self.assertIn('QPushButton#moveNavigation { background:', w.styleSheet())
+        self.assertIn('border: 1px solid', w.styleSheet())
+        self.assertEqual(w.moves.objectName(), 'moveList')
+        self.assertIn('QTableWidget#moveList QScrollBar::handle:vertical', w.styleSheet())
+
+        for uci in ('e2e4', 'e7e5', 'g1f3', 'b8c6'):
+            g.board.push_uci(uci)
+        w.refresh_moves()
+        self.qt.processEvents()
+        palette = THEMES[w.interface_theme]
+        active_fg = QColor('#ffffff')
+        muted_fg = QColor(palette['muted'])
+
+        # Active ply 4 highlights row 1 move number font in white (no background box/border); row 0 is muted
+        row0_num = w.moves.item(0, 0)
+        row1_num = w.moves.item(1, 0)
+        self.assertTrue(row1_num.font().bold())
+        self.assertIsNone(row1_num.data(Qt.ItemDataRole.BackgroundRole))
+        self.assertEqual(row1_num.foreground().color(), active_fg)
+        self.assertFalse(row0_num.font().bold())
+        self.assertEqual(row0_num.foreground().color(), muted_fg)
+
+        # Clicking move number (column 0) navigates to that row's move and highlights it in white
+        w.navigate_move(0, 0)
+        self.assertEqual(len(w.game.board.move_stack), 1)
+        row0_num = w.moves.item(0, 0)
+        row1_num = w.moves.item(1, 0)
+        self.assertTrue(row0_num.font().bold())
+        self.assertIsNone(row0_num.data(Qt.ItemDataRole.BackgroundRole))
+        self.assertEqual(row0_num.foreground().color(), active_fg)
+        self.assertFalse(row1_num.font().bold())
+        self.assertEqual(row1_num.foreground().color(), muted_fg)
+
+        # Navigating to ply 0 clears all move-number highlights
+        w.navigate_history('<<')
+        for row in range(2):
+            self.assertFalse(w.moves.item(row, 0).font().bold())
+            self.assertEqual(w.moves.item(row, 0).foreground().color(), muted_fg)
+        w.navigate_history('>>')
+        self.assertTrue(w.moves.item(1, 0).font().bold())
+        self.assertEqual(w.moves.item(1, 0).foreground().color(), active_fg)
+
+    def test_fix_orientation_locks_rotation_and_pan_but_allows_flip_and_zoom(self):
+        from PySide6.QtGui import QWheelEvent
+        w, g = self.window, self.game
+        self.assertEqual(w.fix_orientation_action.text(), 'Fix Orientation')
+        self.assertFalse(w.fix_orientation_action.isChecked())
+        self.assertFalse(g.fix_orientation)
+        self.assertTrue(w.flip_board_action.isEnabled())
+
+        # Enable Fix Orientation in 3D mode: mouse rotate & pan are blocked; flip view and zoom still work
+        g.board_mode = '3D'
+        yaw0, pitch0, dist0 = g.yaw, g.pitch, g.distance
+        w.fix_orientation_action.trigger()
+        self.assertTrue(g.fix_orientation)
+        self.assertTrue(settings.load_config()['fix_orientation'])
+        self.assertTrue(w.flip_board_action.isEnabled())
+
+        center = self.widget.rect().center()
+        QTest.mousePress(self.widget, Qt.MouseButton.RightButton, pos=center)
+        QTest.mouseMove(self.widget, pos=center + QPoint(80, 40))
+        QTest.mouseRelease(self.widget, Qt.MouseButton.RightButton, pos=center + QPoint(80, 40))
+        self.assertEqual(g.yaw, yaw0)
+        self.assertEqual(g.pitch, pitch0)
+
+        QTest.mousePress(self.widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, pos=center)
+        QTest.mouseMove(self.widget, pos=center + QPoint(60, 30))
+        QTest.mouseRelease(self.widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, pos=center + QPoint(60, 30))
+        self.assertEqual(g.yaw, yaw0)
+        self.assertEqual(g.pitch, pitch0)
+
+        g.flip_board()
+        self.assertEqual(g.board_facing, 'black')
+        g.set_board_facing('white')
+        self.assertEqual(g.board_facing, 'white')
+
+        wheel_in = QWheelEvent(QPoint(center), self.widget.mapToGlobal(center), QPoint(0, 0), QPoint(0, 120),
+                               Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+        self.widget.wheelEvent(wheel_in)
+        self.assertLess(g.distance, dist0)
+
+        # In 2D mode: flip view and zoom in/out both still work while Fix Orientation is enabled
+        g.board_mode = '2D'
+        scale0 = g.two_d_scale
+        g.flip_board()
+        self.assertTrue(g.two_d_flipped)
+        self.widget.wheelEvent(wheel_in)
+        self.assertLess(g.two_d_scale, scale0)
+
+        # reset_view preserves flipped orientation and resets zoom
+        g.reset_view()
+        self.assertTrue(g.two_d_flipped)
+        self.assertEqual(g.two_d_scale, 1.0)
+
+        # Persists across restart
+        self.window.close()
+        self.qt.processEvents()
+        self.window = MainWindow()
+        self.game = self.window.game
+        self.widget = self.window.board_widget
+        self.assertTrue(self.game.fix_orientation)
+        self.assertTrue(self.window.fix_orientation_action.isChecked())
+        self.assertTrue(self.window.flip_board_action.isEnabled())
 
     def test_analysis_uses_worker_and_rejects_stale_positions(self):
         w,g = self.window,self.game

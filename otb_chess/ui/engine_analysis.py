@@ -1,5 +1,5 @@
 """Non-modal presentation of engine results; no engine lifecycle ownership."""
-from PySide6.QtCore import Qt, Signal, QByteArray
+from PySide6.QtCore import Qt, Signal, QByteArray, QPoint
 from PySide6.QtGui import QShortcut, QKeySequence, QTextCursor, QColor
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit, QTextEdit, QFormLayout, QSpinBox, QDoubleSpinBox, QSplitter, QWidget
 from otb_chess.chess_backend.position import ChessPosition
@@ -8,12 +8,13 @@ from otb_chess.chess_backend.position import ChessPosition
 class VariationText(QPlainTextEdit):
     selected_move = Signal(int, int)
     move_spans = ()
+    click_spans = ()
 
     def mouseReleaseEvent(self, event):
         super().mouseReleaseEvent(event)
         if event.button() == Qt.MouseButton.LeftButton:
             position = self.cursorForPosition(event.position().toPoint()).position()
-            for line, spans in enumerate(self.move_spans):
+            for line, spans in enumerate(self.click_spans or self.move_spans):
                 for ply, (start, end) in enumerate(spans, 1):
                     if start <= position < end:
                         self.selected_move.emit(line, ply)
@@ -150,8 +151,8 @@ class EngineAnalysisWindow(QDialog):
             return (2, -mate) if mate > 0 else (0, -mate)
         return (1, side * score.centipawns)
 
-    def render_lines(self, view, source, evaluations, token):
-        lines, texts, all_spans = [], [], []
+    def render_lines(self, view, source, evaluations, token, separator='\n'):
+        lines, texts, all_spans, all_click_spans = [], [], [], []
         offset = 0
         for info in evaluations:
             if info.source_fen != source:
@@ -170,19 +171,27 @@ class EngineAnalysisWindow(QDialog):
             value = ('—' if score is None else f'Mate {score.mate:+d}' if score.mate is not None
                      else f'{score.centipawns / 100:+.2f}' if score.centipawns is not None else '—')
             text = f"{value}   Depth {info.depth if info.depth is not None else '-'}   "
-            spans = []
+            spans, click_spans = [], []
+            pending_prefix = None
             for word in san:
                 start = offset + len(text)
                 text += word + ' '
-                if not word.endswith('.'):
-                    spans.append((start, start + len(word)))
+                end = offset + len(text) - 1
+                if word.endswith('.'):
+                    pending_prefix = start
+                else:
+                    spans.append((start, end))
+                    click_spans.append((pending_prefix if pending_prefix is not None else start, end))
+                    pending_prefix = None
             text = text.rstrip()
             texts.append(text)
             all_spans.append(spans)
-            offset += len(text) + 1
+            all_click_spans.append(click_spans)
+            offset += len(text) + len(separator)
             lines.append((source, tuple(moves), token))
-        view.setPlainText('\n'.join(texts))
+        view.setPlainText(separator.join(texts))
         view.move_spans = all_spans
+        view.click_spans = all_click_spans
         return lines
 
     def select_move(self, index, ply, best=False):
@@ -239,8 +248,15 @@ class EngineAnalysisWindow(QDialog):
                     selections.append(selection)
             view.setExtraSelections(selections)
         self.context.setText(g.preview_description or 'Click a variation move to preview its position on the board.')
-        self.previous.setEnabled(state is not None and state['index'] > 0)
-        self.next.setEnabled(state is not None and state['index'] < len(state['positions'])-1)
+        exp = state.get('experiment') if state is not None else None
+        can_prev = state is not None and (
+            (state['experiment_index'] > 0 or state['index'] > 0) if exp else state['index'] > 0
+        )
+        can_next = state is not None and (
+            state['experiment_index'] < len(exp) - 1 if exp else state['index'] < len(state['positions']) - 1
+        )
+        self.previous.setEnabled(can_prev)
+        self.next.setEnabled(can_next)
         self.return_button.setEnabled(state is not None)
         if hasattr(self.owner, 'preview_status'):
             self.owner.preview_status.setText(g.preview_description)
@@ -262,3 +278,265 @@ class EngineAnalysisWindow(QDialog):
     def reject(self):
         # Escape returns to play without closing the analysis window.
         self.return_to_current()
+
+
+class MoveVariationsDialog(QDialog):
+    """Non-modal popup showing engine moves and interactive variations for a clicked move."""
+
+    def __init__(self, owner):
+        super().__init__(owner)
+        self.owner = owner
+        self.setWindowTitle('Move Variations')
+        self.setModal(False)
+        self.resize(440, 380)
+        self.setMinimumSize(360, 240)
+        self.ply = 0
+        self.move_label = ''
+        self.mode = 'before'
+        self.lines = []
+        self.selected_variation = None
+
+        layout = QVBoxLayout(self)
+        header = QHBoxLayout()
+        self.title_label = QLabel('Selected move')
+        self.title_label.setStyleSheet('font-weight: 600; font-size: 14px;')
+        header.addWidget(self.title_label, 1)
+        self.before_button = QPushButton('Before move (alternatives)')
+        self.after_button = QPushButton('After move (continuations)')
+        for btn, mode in ((self.before_button, 'before'), (self.after_button, 'after')):
+            btn.setCheckable(True)
+            btn.clicked.connect(lambda _checked=False, m=mode: self.set_mode(m))
+            header.addWidget(btn)
+        layout.addLayout(header)
+
+        self.status_label = QLabel('Select a move to analyse variations.')
+        self.status_label.setObjectName('hint')
+        self.status_label.setWordWrap(True)
+        layout.addWidget(self.status_label)
+
+        self.variation_view = VariationText()
+        self.variation_view.setMinimumHeight(140)
+        self.variation_view.setReadOnly(True)
+        self.variation_view.viewport().setCursor(Qt.CursorShape.ArrowCursor)
+        self.variation_view.setPlaceholderText(
+            'Stockfish best moves and variations will appear here. Click any move to preview and navigate.'
+        )
+        self.variation_view.selected_move.connect(self.select_move)
+        layout.addWidget(self.variation_view, 1)
+
+        self.context = QLabel('Click a variation move or use the controls below to step through variations.')
+        self.context.setWordWrap(True)
+        layout.addWidget(self.context)
+
+        nav = QHBoxLayout()
+        self.first_btn = QPushButton('<<')
+        self.prev_btn = QPushButton('<')
+        self.next_btn = QPushButton('>')
+        self.last_btn = QPushButton('>>')
+        self.return_btn = QPushButton('Return to Move')
+        for btn in (self.first_btn, self.prev_btn, self.next_btn, self.last_btn):
+            btn.setFixedWidth(44)
+        self.first_btn.clicked.connect(lambda: self.jump_edge(start=True))
+        self.prev_btn.clicked.connect(lambda: self.step(-1))
+        self.next_btn.clicked.connect(lambda: self.step(1))
+        self.last_btn.clicked.connect(lambda: self.jump_edge(start=False))
+        self.return_btn.clicked.connect(self.return_to_current)
+        for btn in (self.first_btn, self.prev_btn, self.next_btn, self.last_btn):
+            nav.addWidget(btn)
+        nav.addStretch()
+        nav.addWidget(self.return_btn)
+        layout.addLayout(nav)
+
+        for key, callback in (('Left', lambda: self.step(-1)), ('Right', lambda: self.step(1)),
+                              ('Home', lambda: self.jump_edge(start=True)),
+                              ('End', lambda: self.jump_edge(start=False)),
+                              ('Escape', self.return_to_current)):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(callback)
+        self.refresh_preview()
+
+    def open_for_move(self, ply, move_label, mode='before'):
+        self.ply = ply
+        self.move_label = move_label
+        self.mode = 'before' if (mode == 'before' and ply > 0) else 'after'
+        self.lines = []
+        self.selected_variation = None
+        self.variation_view.clear()
+        self.before_button.setEnabled(ply > 0)
+        self.before_button.blockSignals(True)
+        self.after_button.blockSignals(True)
+        self.before_button.setChecked(self.mode == 'before')
+        self.after_button.setChecked(self.mode == 'after')
+        self.before_button.blockSignals(False)
+        self.after_button.blockSignals(False)
+        heading = f"Alternatives to {move_label}" if self.mode == 'before' else f"Continuations after {move_label}"
+        self.title_label.setText(heading)
+        self.status_label.setText('Analysing top engine moves and variations…')
+        self.refresh_preview()
+
+    def position_to_right(self):
+        if self.owner is None:
+            return
+        owner_geo = self.owner.frameGeometry()
+        dlg_w = max(self.width(), self.minimumWidth())
+        dlg_h = max(self.height(), self.minimumHeight())
+        board_widget = getattr(self.owner, 'board_widget', None)
+        if board_widget is not None:
+            board_right = board_widget.mapToGlobal(QPoint(board_widget.width(), 0)).x()
+        else:
+            board_right = owner_geo.left() + owner_geo.width() // 2
+        target_x = owner_geo.right() + 8
+        target_y = owner_geo.top() + 40
+        screen = self.owner.screen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            if target_x + dlg_w > avail.right():
+                target_x = max(board_right + 8, avail.right() - dlg_w - 8)
+            target_x = max(avail.left(), min(target_x, avail.right() - dlg_w))
+            target_y = max(avail.top(), min(target_y, avail.bottom() - dlg_h))
+        self.move(target_x, target_y)
+
+    def set_mode(self, mode):
+        if mode == 'before' and self.ply <= 0:
+            mode = 'after'
+        target_ply = max(0, self.ply - 1) if mode == 'before' else self.ply
+        g = self.owner.game
+        g.end_variation(resume=False)
+        if not g.navigate_to_ply(target_ply):
+            self.before_button.setChecked(self.mode == 'before')
+            self.after_button.setChecked(self.mode == 'after')
+            return
+        self.open_for_move(self.ply, self.move_label, mode=mode)
+        self.owner.refresh_position_evaluation()
+        self.owner.refresh_navigation()
+        self.owner.board_widget.update()
+        self.owner.game.request_move_variations()
+
+    def present(self, source, evaluations, token, error=None):
+        g = self.owner.game
+        if error:
+            self.lines = []
+            self.variation_view.clear()
+            self.status_label.setText(error)
+            self.refresh_preview()
+            return
+        if token is not None and token != g.analysis_position_token():
+            return
+        position = ChessPosition(source)
+        sorted_evals = sorted(
+            [info for info in (evaluations or ())
+             if info.source_fen == source and info.pv and info.score is not None
+             and (info.score.mate is not None or info.score.centipawns is not None)],
+            key=lambda info: EngineAnalysisWindow.rank_score(info, position.turn),
+            reverse=True,
+        )
+        self.lines = self.owner.engine_panel.render_lines(self.variation_view, source, sorted_evals, token, separator='\n\n')
+        depth = max((info.depth or 0 for info in sorted_evals), default=0)
+        if sorted_evals:
+            self.status_label.setText(f"Top {len(sorted_evals)} variations · Depth {depth or '—'}")
+        else:
+            self.status_label.setText('No legal variations found for this position.')
+        self.refresh_preview()
+
+    def select_move(self, index, ply):
+        if self.select_line(index):
+            self.owner.game.step_variation(ply)
+            self.refresh_preview()
+
+    def select_line(self, index):
+        if 0 <= index < len(self.lines):
+            source, moves, token = self.lines[index]
+            if not self.owner.game.begin_variation(source, moves, token, index + 1):
+                self.context.setText('This variation is no longer current. Re-open or refresh the move.')
+                return False
+            self.selected_variation = self.lines[index]
+            self.refresh_preview()
+            return True
+        return False
+
+    def step(self, delta):
+        g = self.owner.game
+        if g.variation_preview is None and delta > 0 and self.lines:
+            if not self.select_line(0):
+                return
+        g.step_variation(delta)
+        self.refresh_preview()
+
+    def jump_edge(self, start=True):
+        g = self.owner.game
+        if g.variation_preview is None:
+            if start or not self.lines or not self.select_line(0):
+                return
+        state = g.variation_preview
+        if state is None:
+            return
+        exp = state.get('experiment')
+        if exp:
+            if start:
+                g.clear_variation_experiment()
+                g.step_variation(-state['index'])
+            else:
+                g.step_variation(len(exp) - 1 - state['experiment_index'])
+        else:
+            delta = -state['index'] if start else (len(state['positions']) - 1 - state['index'])
+            g.step_variation(delta)
+        self.refresh_preview()
+
+    def return_to_current(self):
+        self.owner.game.end_variation()
+        self.refresh_preview()
+
+    def refresh_preview(self):
+        g = self.owner.game
+        g.validate_variation()
+        if any(token is not None and token != g.analysis_position_token() for _, _, token in self.lines):
+            self.lines = []
+            self.selected_variation = None
+            self.variation_view.clear()
+        state = g.variation_preview
+        selections = []
+        if state is not None and self.selected_variation in self.lines:
+            line = self.lines.index(self.selected_variation)
+            ply = state['index']
+            if 0 < ply <= len(self.variation_view.move_spans[line]):
+                start, end = self.variation_view.move_spans[line][ply - 1]
+                selection = QTextEdit.ExtraSelection()
+                selection.cursor = QTextCursor(self.variation_view.document())
+                selection.cursor.setPosition(start)
+                selection.cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+                selection.format.setBackground(QColor('#d5944a'))
+                selection.format.setForeground(QColor('#161a20'))
+                selections.append(selection)
+        self.variation_view.setExtraSelections(selections)
+        self.context.setText(
+            g.preview_description or 'Click any variation move or press > to step through the top engine variation.'
+        )
+        can_start = bool(self.lines) and state is None
+        exp = state.get('experiment') if state is not None else None
+        can_prev = state is not None and (
+            (state['experiment_index'] > 0 or state['index'] > 0) if exp else state['index'] > 0
+        )
+        can_next = can_start or (
+            state is not None and (
+                state['experiment_index'] < len(exp) - 1 if exp else state['index'] < len(state['positions']) - 1
+            )
+        )
+        self.first_btn.setEnabled(can_prev)
+        self.prev_btn.setEnabled(can_prev)
+        self.next_btn.setEnabled(can_next)
+        self.last_btn.setEnabled(can_next)
+        self.return_btn.setEnabled(state is not None)
+        if hasattr(self.owner, 'preview_status'):
+            self.owner.preview_status.setText(g.preview_description)
+            self.owner.preview_status.setVisible(state is not None)
+        self.owner.board_widget.update()
+
+    def closeEvent(self, event):
+        self.return_to_current()
+        event.accept()
+
+    def reject(self):
+        if self.owner.game.variation_preview is not None:
+            self.return_to_current()
+        else:
+            self.close()
