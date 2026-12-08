@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.9 - 2026-12-08
+
+- Add post-game Stockfish-backed move classification and colored annotations in
+  **MOVE LIST** (`otb_chess/core/move_classification.py`,
+  `otb_chess/ui/desktop_ui.py`): `??` Blunder (red `#e53935`), `?` Mistake
+  (orange `#fb8c00`), `!?` Interesting (light blue `#64b5f6`), `!!` Brilliant
+  (light neon green `#76ff03`), and `!` Great move (dark blue `#1e60d5`),
+  styling move text and symbol colors without cell borders.
+- Add **Blindfold**, **Half-Blindfold Black**, and **Half-Blindfold White**
+  piece sets to both 3D (`otb_chess/graphics/piece_sets.py`) and 2D
+  (`otb_chess/graphics/board_2d.py`), keeping full board interaction and
+  visible promotion chooser icons (`otb_chess/ui/chess_symbols.py`).
+- Expand automated tests in `tests/test_move_classification.py`,
+  `tests/test_engine_analysis_ui.py`, and `tests/test_desktop_ui.py`.
+
 ## 1.8.8 - 2026-11-22
 
 - Allow free moves for both sides for personal analysis whenever the clock is

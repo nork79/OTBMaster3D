@@ -10,10 +10,24 @@ from otb_chess.services.settings import APP_DIR
 
 FLAT_SETS = {"classic":"Classic (match 3D colours)", "textbook":"Textbook (Cburnett)",
              "chessnut":"Chessnut", "firi":"Firi", "fantasy":"Fantasy",
-             "celtic":"Celtic", "spatial":"Spatial", "skulls":"Skulls", "eyes":"Eyes"}
+             "celtic":"Celtic", "spatial":"Spatial", "skulls":"Skulls", "eyes":"Eyes",
+             "blindfold":"Blindfold", "half_blindfold_black":"Half-Blindfold Black",
+             "half_blindfold_white":"Half-Blindfold White"}
+
+BLINDFOLD_FLAT_SETS = ("blindfold", "half_blindfold_black", "half_blindfold_white")
+
+
+def flat_piece_hidden(style, white):
+    return (style == "blindfold"
+            or (style == "half_blindfold_black" and not white)
+            or (style == "half_blindfold_white" and white))
 
 
 def flat_piece_image(style, piece_type, color, white, tint=False):
+    if flat_piece_hidden(style, white):
+        return Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    if style in ("half_blindfold_black", "half_blindfold_white"):
+        style = "textbook"
     if style == "classic":
         return piece_image(piece_type,color,white)
     filename = ('w' if white else 'b') + ' pnbrqk'[piece_type] + '.png'
@@ -130,10 +144,13 @@ class FlatPieceRenderer:
         self.textures = {}
 
     def draw(self, spec, piece, x, z, yaw, lifted=False, style="classic", tint=False):
+        if flat_piece_hidden(style, piece.color):
+            return
+        render_style = "textbook" if style in ("half_blindfold_black", "half_blindfold_white") else style
         color = spec.white if piece.color else spec.black
-        key = (style,color if style == "classic" or tint else None,piece.color,piece.piece_type)
+        key = (render_style,color if render_style == "classic" or tint else None,piece.color,piece.piece_type)
         if key not in self.textures:
-            image = flat_piece_image(style,piece.piece_type,color,piece.color,tint=tint)
+            image = flat_piece_image(render_style,piece.piece_type,color,piece.color,tint=tint)
             texture = gl.glGenTextures(1)
             gl.glBindTexture(gl.GL_TEXTURE_2D,texture)
             gl.glTexParameteri(gl.GL_TEXTURE_2D,gl.GL_TEXTURE_MIN_FILTER,gl.GL_LINEAR)

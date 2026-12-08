@@ -374,7 +374,7 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNone(g.background_texture)
 
     def test_additional_piece_sets_render_and_remember_independent_choices(self):
-        from otb_chess.graphics.board_2d import FLAT_SETS, flat_piece_image
+        from otb_chess.graphics.board_2d import FLAT_SETS, flat_piece_hidden, flat_piece_image
         w,g = self.window,self.game
         original = g.board.fen()
         w.set_actions['external:scifi'].trigger()
@@ -390,9 +390,15 @@ class DesktopTests(unittest.TestCase):
                 for piece in range(1,7):
                     image = flat_piece_image(key,piece,(.8,.8,.8),colour)
                     self.assertEqual(image.size,(256,256))
-                    self.assertIsNotNone(image.getbbox())
+                    if flat_piece_hidden(key, colour):
+                        self.assertIsNone(image.getbbox())
+                    else:
+                        self.assertIsNotNone(image.getbbox())
                     self.assertEqual(image.getpixel((0,0))[3],0)
-            signatures.add(flat_piece_image(key,2,(.8,.8,.8),True).tobytes())
+            signatures.add((
+                flat_piece_image(key,2,(.8,.8,.8),True).tobytes(),
+                flat_piece_image(key,2,(.8,.8,.8),False).tobytes(),
+            ))
             self.widget.grabFramebuffer()
             self.assertEqual(glGetError(),GL_NO_ERROR)
             self.assertEqual(settings.load_config()['flat_piece_set'],key)
@@ -402,7 +408,7 @@ class DesktopTests(unittest.TestCase):
         self.window.close()
         self.qt.processEvents()
         self.window = MainWindow()
-        self.assertEqual(self.window.game.flat_piece_set,'eyes')
+        self.assertEqual(self.window.game.flat_piece_set, list(FLAT_SETS)[-1])
         self.assertEqual(self.window.game.piece_set,'external:scifi')
 
     def test_right_click_cancels_selection_and_active_piece_drag(self):
@@ -1320,14 +1326,116 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(settings.load_config()['show_energetic_overlay'])
 
     def test_custom_2d_colours_preserve_piece_shapes_and_transparency(self):
-        from otb_chess.graphics.board_2d import FLAT_SETS, flat_piece_image
+        from otb_chess.graphics.board_2d import FLAT_SETS, flat_piece_hidden, flat_piece_image
         for style in FLAT_SETS:
             for white in (False, True):
                 original = flat_piece_image(style, chess.KNIGHT, (.8, .8, .8), white)
                 colored = flat_piece_image(style, chess.KNIGHT, (.8, .1, .2), white, tint=True)
                 self.assertEqual(original.size, colored.size)
                 self.assertEqual(original.getchannel('A').tobytes(), colored.getchannel('A').tobytes())
-                self.assertNotEqual(original.tobytes(), colored.tobytes())
+                if flat_piece_hidden(style, white):
+                    self.assertIsNone(original.getbbox())
+                    self.assertIsNone(colored.getbbox())
+                else:
+                    self.assertNotEqual(original.tobytes(), colored.tobytes())
+
+    def test_blindfold_piece_sets_hide_pieces_in_2d_and_3d(self):
+        from otb_chess.ui.chess_symbols import promotion_icon
+        w, g = self.window, self.game
+        self.assertIn('blindfold', w.set_actions)
+        self.assertIn('blindfold', w.flat_set_actions)
+
+        # 3D Blindfold hides pieces cleanly, persists setting, and keeps board play interactive
+        w.set_actions['blindfold'].trigger()
+        self.assertEqual(g.piece_set, 'blindfold')
+        self.assertEqual(settings.load_config()['piece_set'], 'blindfold')
+        g.board_mode = '3D'
+        with patch.object(g.piece_renderer, 'draw', wraps=g.piece_renderer.draw) as draw_3d, \
+                patch('otb_chess.graphics.piece_sets.gl.glCallList') as call_list:
+            self.widget.grabFramebuffer()
+            self.assertEqual(glGetError(), GL_NO_ERROR)
+            self.assertGreater(draw_3d.call_count, 0)
+            call_list.assert_not_called()
+        self.assertNotIn(('blindfold', 'blindfold'), g.piece_renderer.cache)
+
+        # 2D Blindfold hides 2D pieces, persists setting, and keeps promotion icons visible
+        w.flat_set_actions['blindfold'].trigger()
+        self.assertEqual(g.flat_piece_set, 'blindfold')
+        self.assertEqual(settings.load_config()['flat_piece_set'], 'blindfold')
+        g.board_mode = '2D'
+        textures_before = len(g.flat_piece_renderer.textures)
+        self.widget.grabFramebuffer()
+        self.assertEqual(glGetError(), GL_NO_ERROR)
+        self.assertEqual(len(g.flat_piece_renderer.textures), textures_before)
+
+        # Selecting and moving hidden pieces still works, and promotion icon remains visible
+        g.start_game()
+        QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=self.screen(chess.E2))
+        self.assertEqual(g.selected, chess.E2)
+        with patch.object(g, 'play_game_sound'):
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=self.screen(chess.E4))
+        self.assertEqual(g.board.peek(), chess.Move(chess.E2, chess.E4))
+        icon = promotion_icon(g, chess.QUEEN, True)
+        self.assertFalse(icon.isNull())
+        self.assertIsNotNone(icon.pixmap(32, 32).toImage().convertToFormat(icon.pixmap(32, 32).toImage().Format.Format_RGBA8888))
+
+    def test_half_blindfold_piece_sets_hide_only_selected_side_in_2d_and_3d(self):
+        from otb_chess.ui.chess_symbols import promotion_icon
+        w, g = self.window, self.game
+        self.assertEqual(w.set_actions['half_blindfold_black'].text(), 'Half-Blindfold Black')
+        self.assertEqual(w.set_actions['half_blindfold_white'].text(), 'Half-Blindfold White')
+        self.assertEqual(w.flat_set_actions['half_blindfold_black'].text(), 'Half-Blindfold Black')
+        self.assertEqual(w.flat_set_actions['half_blindfold_white'].text(), 'Half-Blindfold White')
+
+        # 3D Half-Blindfold Black hides Black pieces and renders White pieces
+        g.board_mode = '3D'
+        w.set_actions['half_blindfold_black'].trigger()
+        self.assertEqual(g.piece_set, 'half_blindfold_black')
+        self.assertEqual(settings.load_config()['piece_set'], 'half_blindfold_black')
+        self.widget.grabFramebuffer()
+        self.assertEqual(glGetError(), GL_NO_ERROR)
+        with patch('otb_chess.graphics.piece_sets.gl.glCallList') as call_list:
+            g.draw_game_piece(chess.Piece(chess.PAWN, chess.BLACK), 0, 0)
+            call_list.assert_not_called()
+            g.draw_game_piece(chess.Piece(chess.PAWN, chess.WHITE), 0, 0)
+            self.assertGreater(call_list.call_count, 0)
+
+        # 3D Half-Blindfold White hides White pieces and renders Black pieces
+        w.set_actions['half_blindfold_white'].trigger()
+        self.assertEqual(g.piece_set, 'half_blindfold_white')
+        self.assertEqual(settings.load_config()['piece_set'], 'half_blindfold_white')
+        self.widget.grabFramebuffer()
+        self.assertEqual(glGetError(), GL_NO_ERROR)
+        with patch('otb_chess.graphics.piece_sets.gl.glCallList') as call_list:
+            g.draw_game_piece(chess.Piece(chess.PAWN, chess.WHITE), 0, 0)
+            call_list.assert_not_called()
+            g.draw_game_piece(chess.Piece(chess.PAWN, chess.BLACK), 0, 0)
+            self.assertGreater(call_list.call_count, 0)
+
+        # 2D Half-Blindfold Black caches/draws only White pieces
+        g.board_mode = '2D'
+        w.flat_set_actions['half_blindfold_black'].trigger()
+        self.assertEqual(g.flat_piece_set, 'half_blindfold_black')
+        self.assertEqual(settings.load_config()['flat_piece_set'], 'half_blindfold_black')
+        g.make_context_current()
+        g.flat_piece_renderer.close()
+        self.widget.grabFramebuffer()
+        self.assertEqual(glGetError(), GL_NO_ERROR)
+        self.assertGreater(len(g.flat_piece_renderer.textures), 0)
+        self.assertTrue(all(key[2] is True for key in g.flat_piece_renderer.textures))
+
+        # 2D Half-Blindfold White caches/draws only Black pieces, and keeps promotion icons visible
+        w.flat_set_actions['half_blindfold_white'].trigger()
+        self.assertEqual(g.flat_piece_set, 'half_blindfold_white')
+        self.assertEqual(settings.load_config()['flat_piece_set'], 'half_blindfold_white')
+        g.make_context_current()
+        g.flat_piece_renderer.close()
+        self.widget.grabFramebuffer()
+        self.assertEqual(glGetError(), GL_NO_ERROR)
+        self.assertGreater(len(g.flat_piece_renderer.textures), 0)
+        self.assertTrue(all(key[2] is False for key in g.flat_piece_renderer.textures))
+        self.assertFalse(promotion_icon(g, chess.QUEEN, True).isNull())
+        self.assertFalse(promotion_icon(g, chess.QUEEN, False).isNull())
 
     def test_analysis_uses_worker_and_rejects_stale_positions(self):
         w,g = self.window,self.game

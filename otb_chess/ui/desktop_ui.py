@@ -25,6 +25,8 @@ from PySide6.QtWidgets import (
 
 from otb_chess.core.game import Chess3D
 from otb_chess.core.evaluation import evaluate_position
+from otb_chess.core.move_classification import classify_move, is_piece_sacrifice
+from otb_chess.engine_state import EngineScore
 from otb_chess.services.settings import TIME_CONTROLS, TimeControl, ENGINE_DIR, BOOK_DIR, APP_DIR
 from otb_chess.graphics.gl_primitives import setup_gl
 from otb_chess.version import __version__
@@ -462,8 +464,10 @@ class MainWindow(DocumentActions, QMainWindow):
         self.lichess_events = queue.Queue()
         self._pre_lichess_state = None
         self._stockfish_scores = {}
+        self._stockfish_best_moves = {}
         self._stockfish_scores_version = 0
         self._game_review_signature = None
+        self._game_review_error = None
         self.interface_theme = cfg.get("interface_theme","Dark")
         if self.interface_theme not in THEMES:
             self.interface_theme = "Dark"
@@ -1024,7 +1028,7 @@ class MainWindow(DocumentActions, QMainWindow):
             return f"Mate {score.mate:+d}"
         return f"{score.centipawns / 100:+.2f}"
 
-    def _record_stockfish_score(self, key, score, depth=None):
+    def _record_stockfish_score(self, key, score, depth=None, best_move=None):
         if score is None or (score.mate is None and score.centipawns is None):
             return False
         depth_val = depth or 0
@@ -1033,7 +1037,10 @@ class MainWindow(DocumentActions, QMainWindow):
             return False
         if len(self._stockfish_scores) >= 2000 and key not in self._stockfish_scores:
             self._stockfish_scores.clear()
+            self._stockfish_best_moves.clear()
         self._stockfish_scores[key] = (score, depth_val)
+        if best_move is not None:
+            self._stockfish_best_moves[key] = best_move
         self._stockfish_scores_version += 1
         return True
 
@@ -1047,6 +1054,7 @@ class MainWindow(DocumentActions, QMainWindow):
         if signature == self._game_review_signature:
             return
         self._game_review_signature = signature
+        self._game_review_error = None
         pos = ChessPosition(root_fen)
         items = []
         for index in range(len(history_board.move_stack) + 1):
@@ -1114,8 +1122,13 @@ class MainWindow(DocumentActions, QMainWindow):
             self.request_game_evaluation()
         scores_updated = False
         for sig, key, info, error in self.game.game_review_evaluator.poll_all():
-            if sig == self._game_review_signature and not error and info is not None and info.score is not None:
-                if self._record_stockfish_score(key, info.score, info.depth):
+            if sig == self._game_review_signature:
+                if not error and info is not None and info.score is not None:
+                    best_move = info.pv[0] if info.pv else None
+                    if self._record_stockfish_score(key, info.score, info.depth, best_move=best_move):
+                        scores_updated = True
+                elif error and self._game_review_error != error:
+                    self._game_review_error = error
                     scores_updated = True
         token = self.game.analysis_position_token()
         if token != getattr(self, "_position_evaluation_token", None):
@@ -1127,16 +1140,36 @@ class MainWindow(DocumentActions, QMainWindow):
             cached = getattr(self, "_position_engine_score", None)
             if not error and info is not None and info.score is not None:
                 history = self.game.position.history()
-                if self._record_stockfish_score((history.root_fen, history.moves), info.score, info.depth):
+                best_move = info.pv[0] if info.pv else None
+                if self._record_stockfish_score((history.root_fen, history.moves), info.score, info.depth, best_move=best_move):
                     scores_updated = True
                 if cached is None or cached[0] != token:
                     text = self._format_engine_score(info.score)
                     self._position_engine_score = (token, text)
-            self.refresh_position_evaluation()
+            if scores_updated and self.game.game_over:
+                self.refresh_moves()
+            else:
+                self.refresh_position_evaluation()
         elif scores_updated:
-            self.refresh_position_evaluation()
+            if self.game.game_over:
+                self.refresh_moves()
+            else:
+                self.refresh_position_evaluation()
         if scores_updated and graph_visible:
             self.evaluation_graph.refresh()
+
+    def _ply_eval_score(self, pos, key, *, allow_static_fallback: bool):
+        static_eval = evaluate_position(pos.legacy_board)
+        if static_eval.result:
+            if pos.is_checkmate():
+                return EngineScore(mate=-1 if pos.turn == chess.WHITE else 1)
+            return EngineScore(centipawns=0)
+        cached = self._stockfish_scores.get(key)
+        if cached is not None:
+            return cached[0]
+        if allow_static_fallback:
+            return EngineScore(centipawns=static_eval.centipawns or 0)
+        return None
 
     def refresh_moves(self):
         self.refresh_position_evaluation()
@@ -1145,26 +1178,68 @@ class MainWindow(DocumentActions, QMainWindow):
             self.white_clock.refresh(self.game)
             self.black_clock.refresh(self.game)
         history = self.game.history_board()
-        board = history.root()
+        root_fen = history.root().fen()
+        pos = ChessPosition(root_fen)
+        online_active = self.game.online_session is not None and self.game.online_session.active
+        annotate = bool(self.game.game_over and not online_active)
+        fallback = bool(self._game_review_error)
         self.moves.setRowCount(0)
         current = None
         row = -1
         for ply,move in enumerate(history.move_stack,1):
-            if row < 0 or board.turn == chess.WHITE:
+            board = pos.legacy_board
+            mover = board.turn
+            if row < 0 or mover == chess.WHITE:
                 row += 1
                 self.moves.insertRow(row)
                 self.moves.setItem(row,0,QTableWidgetItem(str(board.fullmove_number)))
-            column = 1 if board.turn == chess.WHITE else 2
-            item = QTableWidgetItem(notation.san(board.fen(), chess.owned_move(move)))
+            column = 1 if mover == chess.WHITE else 2
+            owned_mv = chess.owned_move(move)
+            san_text = notation.san(board.fen(), owned_mv)
+            classification = None
+            best_san = ""
+            if annotate:
+                before_key = (root_fen, pos.moves)
+                before_score = self._ply_eval_score(pos, before_key, allow_static_fallback=fallback)
+                best_move = self._stockfish_best_moves.get(before_key)
+                board_before = pos.copy().legacy_board
+                details = pos.move_details(owned_mv)
+                if best_move is not None and best_move != owned_mv and pos.is_legal(best_move):
+                    best_san = notation.san(board.fen(), best_move)
+                pos.apply(owned_mv)
+                after_key = (root_fen, pos.moves)
+                after_score = self._ply_eval_score(pos, after_key, allow_static_fallback=fallback)
+                sacrificed = is_piece_sacrifice(board_before, pos.legacy_board, owned_mv, mover)
+                is_tactical = details.capture or owned_mv.promotion is not None or pos.is_check()
+                if before_score is not None and after_score is not None:
+                    classification = classify_move(
+                        before_score,
+                        after_score,
+                        mover_is_white=mover,
+                        ply=ply,
+                        played_move=owned_mv,
+                        best_move=best_move,
+                        is_sacrifice=sacrificed,
+                        is_tactical=is_tactical,
+                    )
+            else:
+                pos.apply(owned_mv)
+            label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
+            item = QTableWidgetItem(label_text)
             item.setData(Qt.ItemDataRole.UserRole,ply)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            if classification is not None:
+                item.setForeground(QColor(classification.color))
+                tip = f"{classification.label} ({classification.symbol})"
+                if best_san:
+                    tip += f" · Best: {best_san}"
+                item.setToolTip(tip)
             if ply == len(self.game.board.move_stack):
                 font = item.font()
                 font.setBold(True)
                 item.setFont(font)
                 current = item
             self.moves.setItem(row,column,item)
-            board.push(move)
         if current:
             self.moves.scrollToItem(current)
 
@@ -2779,9 +2854,13 @@ class MainWindow(DocumentActions, QMainWindow):
         token = self.game.analysis_position_token() if source == self.game.board.fen() else None
         if token is not None and info.source_fen == source and score_text != "—":
             history = self.game.position.history()
-            updated = self._record_stockfish_score((history.root_fen, history.moves), score, info.depth)
+            best_move = info.pv[0] if info.pv else None
+            updated = self._record_stockfish_score((history.root_fen, history.moves), score, info.depth, best_move=best_move)
             self._position_engine_score = (token, score_text)
-            self.refresh_position_evaluation()
+            if updated and self.game.game_over:
+                self.refresh_moves()
+            else:
+                self.refresh_position_evaluation()
             if updated and hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible():
                 self.evaluation_graph.refresh()
         self.engine_panel.present(source, evaluations, token, prefix)

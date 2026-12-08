@@ -264,6 +264,148 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertTrue(w.eval_bar.isVisible())
         self.assertTrue(w.eval_bar_action.isEnabled())
 
+    def test_completed_game_move_list_colors_and_labels_moves(self):
+        from PySide6.QtGui import QColor
+        from otb_chess.chess_backend.position import ChessPosition
+        from otb_chess.services.lichess import LichessGameSession
+
+        w, g = self.window, self.game
+        g.start_game()
+        # 5-ply game ending with a tactical sacrifice & checkmate (6 moves: f2f3, e7e5, g2g4, d8h4 is mate;
+        # use non-mate sequence first + mate at end so all categories appear cleanly)
+        ucis = ('e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5c6', 'd7c6', 'f3e5', 'd8d4')
+        with patch.object(g, 'play_game_sound'):
+            for uci in ucis:
+                mv = chess.Move.from_uci(uci)
+                self.assertTrue(g.try_move(mv.from_square, mv.to_square))
+
+        # Before game_over: Move List remains unannotated and uncolored
+        self.assertEqual(w.moves.item(0, 1).text(), 'e4')
+        self.assertEqual(w.moves.item(0, 2).text(), 'e5')
+
+        # Finish the game by resignation
+        g.resign(chess.BLACK)
+        w.refresh_moves()
+
+        root_fen = g.history_board().root().fen()
+        pos = ChessPosition(root_fen)
+        keys = [(root_fen, pos.moves)]
+        moves_list = []
+        for mv in g.history_board().move_stack:
+            owned = rules.owned_move(mv)
+            moves_list.append(owned)
+            pos.apply(owned)
+            keys.append((root_fen, pos.moves))
+
+        # Scores chosen to exercise:
+        # ply 1 (1. e4): routine -> None
+        # ply 2 (1... e5): routine -> None
+        # ply 3 (2. Nf3): routine -> None
+        # ply 4 (2... Nc6): Interesting (!?) -> cp loss ~90 for Black (-30 -> +60)
+        # ply 5 (3. Bb5): Mistake (?) -> cp loss ~200 for White (+60 -> -140)
+        # ply 6 (3... a6): Blunder (??) -> cp loss ~360 for Black (-140 -> +220)
+        # ply 7 (4. Bxc6): Great move (!) -> tactical capture best move turning game for White (+100 -> +280? Wait: set ply 6 after=100, ply 7 after=320)
+        # ply 8 (4... dxc6): Brilliant (!!) -> Wait: on capture b5c6 (-330 net until recapture), or Black ply 10 Qd4 forks e5 & e4!
+        # Let's assign clean scores and best moves per ply:
+        ply_evals = [
+            (EngineScore(centipawns=20), moves_list[0]),    # before ply 1
+            (EngineScore(centipawns=25), moves_list[1]),    # before ply 2 / after ply 1
+            (EngineScore(centipawns=20), moves_list[2]),    # before ply 3 / after ply 2
+            (EngineScore(centipawns=20), rules.owned_move(chess.Move.from_uci('d7d5'))),  # before ply 4 (best != Nc6)
+            (EngineScore(centipawns=110), rules.owned_move(chess.Move.from_uci('f1c4'))), # after ply 4 (Nc6 -> !?, cp loss 90)
+            (EngineScore(centipawns=-70), rules.owned_move(chess.Move.from_uci('f7f5'))), # after ply 5 (Bb5 -> ?, cp loss 180)
+            (EngineScore(centipawns=280), moves_list[6]),   # after ply 6 (a6 -> ??, cp loss 350); before ply 7 best == Bxc6
+            (EngineScore(centipawns=300), moves_list[7]),   # after ply 7 (Bxc6 is capture, wait: ply 7 before_win already high, let's check!)
+            (EngineScore(centipawns=-20), moves_list[8]),   # after ply 8 (dxc6 -> Black best=dxc6 wait after ply 7 was +300 so +300 -> -20 gains 320 for Black = !)
+            (EngineScore(centipawns=250), moves_list[9]),   # after ply 9 (Nxe5, before_win=47% -> after_win=73%, capture best -> ! for White)
+            (EngineScore(centipawns=250), None),            # after ply 10 (Qd4)
+        ]
+        # Note ply 7->8: before_score=+300 (White +3.00 -> Black win ~25%), after_score=-20 (Black win ~52% -> Black gained >25% & recaptured B for N? wait mat_delta is +330).
+        # Let's make ply 7 have mate=+2 for White (delivers forced mate -> !), and let's test !! on a material-sacrificing move (e.g., ply 10 or separate check).
+        ply_evals[7] = (EngineScore(mate=2), moves_list[7])
+
+        with patch.object(g.game_review_evaluator, 'request_game'), \
+                patch.object(g.game_review_evaluator, 'poll_all') as poll_all:
+            w.request_game_evaluation()
+            poll_all.return_value = [
+                (w._game_review_signature, key, EngineEvaluation(key[0], score, 14, pv=(pv,) if pv else ()), None)
+                for key, (score, pv) in zip(keys, ply_evals)
+            ]
+            w.poll_position_evaluation()
+
+        self.assertEqual(w.moves.item(0, 1).text(), 'e4')
+        self.assertEqual(w.moves.item(0, 2).text(), 'e5')
+        self.assertEqual(w.moves.item(1, 1).text(), 'Nf3')
+
+        item_interesting = w.moves.item(1, 2)  # 2... Nc6 !?
+        self.assertEqual(item_interesting.text(), 'Nc6 !?')
+        self.assertEqual(item_interesting.foreground().color(), QColor('#64b5f6'))
+        self.assertIn('Interesting (!?)', item_interesting.toolTip())
+        self.assertIn('Best: d5', item_interesting.toolTip())
+
+        item_mistake = w.moves.item(2, 1)  # 3. Bb5 ?
+        self.assertEqual(item_mistake.text(), 'Bb5 ?')
+        self.assertEqual(item_mistake.foreground().color(), QColor('#fb8c00'))
+        self.assertIn('Mistake (?)', item_mistake.toolTip())
+
+        item_blunder = w.moves.item(2, 2)  # 3... a6 ??
+        self.assertEqual(item_blunder.text(), 'a6 ??')
+        self.assertEqual(item_blunder.foreground().color(), QColor('#e53935'))
+        self.assertIn('Blunder (??)', item_blunder.toolTip())
+
+        item_great = w.moves.item(3, 1)  # 4. Bxc6 !
+        self.assertEqual(item_great.text(), 'Bxc6 !')
+        self.assertEqual(item_great.foreground().color(), QColor('#1e60d5'))
+        self.assertIn('Great move (!)', item_great.toolTip())
+
+        # Verify Brilliant (!!) on a queen/piece sacrifice in Move List: 1. e4 e5 2. Qh5 Nc6 3. Qxf7+!
+        g.start_game()
+        with patch.object(g, 'play_game_sound'):
+            for mv in (chess.Move.from_uci('e2e4'), chess.Move.from_uci('e7e5'),
+                       chess.Move.from_uci('d1h5'), chess.Move.from_uci('b8c6'),
+                       chess.Move.from_uci('h5f7')):
+                self.assertTrue(g.try_move(mv.from_square, mv.to_square))
+        g.resign(chess.BLACK)
+        w.refresh_moves()
+        sac_root = g.history_board().root().fen()
+        sac_pos = ChessPosition(sac_root)
+        sac_keys = [(sac_root, sac_pos.moves)]
+        sac_moves = []
+        for mv in g.history_board().move_stack:
+            owned = rules.owned_move(mv)
+            sac_moves.append(owned)
+            sac_pos.apply(owned)
+            sac_keys.append((sac_root, sac_pos.moves))
+        # White plays Qxf7+ sacrificing Queen for Pawn (material_delta = -800) with best move and winning eval
+        w._record_stockfish_score(sac_keys[4], EngineScore(centipawns=0), 14, best_move=sac_moves[4])
+        w._record_stockfish_score(sac_keys[5], EngineScore(centipawns=250), 14)
+        w.refresh_moves()
+        item_brilliant = w.moves.item(2, 1)  # 3. Qxf7+ !!
+        self.assertEqual(item_brilliant.text(), 'Qxf7+ !!')
+        self.assertEqual(item_brilliant.foreground().color(), QColor('#76ff03'))
+        self.assertEqual(item_brilliant.background().style(), Qt.BrushStyle.NoBrush)
+        self.assertIn('Brilliant (!!)', item_brilliant.toolTip())
+
+        # Static fallback when Stockfish is unavailable
+        g.start_game()
+        with patch.object(g, 'play_game_sound'):
+            for uci in ('e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'):
+                mv = chess.Move.from_uci(uci)
+                self.assertTrue(g.try_move(mv.from_square, mv.to_square))
+        self.assertTrue(g.game_over)
+        with patch.object(g.game_review_evaluator, 'request_game'), \
+                patch.object(g.game_review_evaluator, 'poll_all') as poll_all:
+            w.request_game_evaluation()
+            poll_all.return_value = [(w._game_review_signature, None, None, 'Stockfish missing')]
+            w.poll_position_evaluation()
+        # Final checkmating move 4. Qxf7# is classified as Great move (!) even via static fallback
+        self.assertEqual(w.moves.item(3, 1).text(), 'Qxf7# !')
+
+        # Active online Lichess session suppresses move list annotations even if game_over flag toggled
+        g.online_session = LichessGameSession(game_id='online1', status='started', my_color=True)
+        w.refresh_moves()
+        self.assertEqual(w.moves.item(3, 1).text(), 'Qxf7#')
+
     def test_option_arrows_receive_clicks_and_save_values(self):
         panel = self.present()
         self.qt.processEvents()

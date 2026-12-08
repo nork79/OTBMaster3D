@@ -1,6 +1,6 @@
 # OTBMaster3D
 
-**Current project version: 1.8.8**
+**Current project version: 1.8.9**
 
 OTBMaster3D is an open-source Windows chess application for playing, analysing,
 and organizing chess positions. It combines a Qt desktop interface, interactive
@@ -17,13 +17,15 @@ online play through Lichess.
 
 ## Features
 
-- Interactive 3D and flat 2D boards, multiple piece sets, board materials,
+- Interactive 3D and flat 2D boards, multiple piece sets (including Blindfold,
+  Half-Blindfold Black, and Half-Blindfold White), board materials,
   themes, colors, sound profiles, camera controls, and move animations.
 - Play against UCI engines, including Stockfish, Fairy-Stockfish, and Rodent IV.
   Engine difficulty and style controls are approximate and vary by engine.
 - Engine analysis, move previews, Stockfish-backed **Evaluation Graph**, vertical
   **Evaluation Bar** next to the chessboard (mirrored from the move-list score and
-  hidden during live Lichess games), move-list review scores, captured material,
+  hidden during live Lichess games), post-game colored move annotations
+  (`??`, `?`, `!?`, `!!`, `!`), move-list review scores, captured material,
   and offline opening recognition.
 - Automatic and over-the-board clocks, PGN/FEN import and export, free two-sided
   analysis moves while paused or after game over, per-ply historical clock replay
@@ -53,7 +55,7 @@ For a prebuilt application, use the [GitHub Releases page](https://github.com/no
 Choose an installer and its matching source, dependency-source, and checksum
 files from the same release. Check the version shown in **Help > About** against
 the version in the release assets. The source and packaging metadata in this
-checkout identify version 1.8.8.
+checkout identify version 1.8.9.
 
 The packaged application includes Python, Qt, assets, opening books, and the
 supported engine resources. Setup requires Microsoft Visual C++ x64

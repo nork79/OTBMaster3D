@@ -105,11 +105,16 @@ are saved locally in `config.json`.
 | Wooden Staunton | The same models in boxwood and rosewood colours. |
 | Classic Club | Procedural pieces with traditional silhouettes. |
 | Sci-fi Vehicles | Drummyfish's CC0 tanks, vehicles and towers. |
+| Blindfold | All pieces hidden for blindfold play. |
+| Half-Blindfold Black | Black pieces hidden; White pieces visible. |
+| Half-Blindfold White | White pieces hidden; Black pieces visible. |
 
 **View → 2D piece set** independently selects Classic, Textbook (Cburnett),
-Chessnut, Firi, Fantasy, Celtic, Spatial, Skulls or Eyes. Textbook provides
-traditional black-and-white diagram pieces. Classic matches the 3D set's
-colours. Both choices are remembered; see assets/pieces_2d for artwork credits.
+Chessnut, Firi, Fantasy, Celtic, Spatial, Skulls, Eyes, Blindfold,
+Half-Blindfold Black or Half-Blindfold White. Textbook provides traditional
+black-and-white diagram pieces. Classic matches the 3D set's colours. Promotion
+chooser icons remain visible in blindfold modes. Both choices are remembered;
+see assets/pieces_2d for artwork credits.
 Light/dark squares, frame colour, background colour and background images are
 shared between views. Board presets include Wood, Tournament Green, Blue and Grey.
 The previous Original option has been removed; saved selections migrate automatically.
@@ -223,9 +228,11 @@ the **MOVE LIST** heading. This preference is remembered. You can also toggle th
 vertical evaluation bar beside the chessboard via **View → Show evaluation bar** (or
 in the **Engine** menu); it mirrors the **MOVE LIST** evaluation, flips with the board,
 and hides automatically during active Lichess games. Stockfish evaluates reviewed
-and end-of-game positions sequentially for **Engine → Open Evaluation Graph** and shares
+and end-of-game positions sequentially for **Engine → Open Evaluation Graph**, shares
 those scores with the **MOVE LIST** indicator so stepping through moves displays the
-matching Stockfish analysis. Both scores use pawn units from White's perspective, with
+matching Stockfish analysis, and labels/colors moves in **MOVE LIST** after a game
+completes (`??` Blunder, `?` Mistake, `!?` Interesting, `!!` Brilliant, `!` Great
+move). Both scores use pawn units from White's perspective, with
 positive values favouring White and negative values favouring Black.
 
 ## Lichess online play
