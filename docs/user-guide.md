@@ -105,16 +105,21 @@ are saved locally in `config.json`.
 | Wooden Staunton | The same models in boxwood and rosewood colours. |
 | Classic Club | Procedural pieces with traditional silhouettes. |
 | Sci-fi Vehicles | Drummyfish's CC0 tanks, vehicles and towers. |
-| Blindfold | All pieces hidden for blindfold play. |
-| Half-Blindfold Black | Black pieces hidden; White pieces visible. |
-| Half-Blindfold White | White pieces hidden; Black pieces visible. |
 
 **View → 2D piece set** independently selects Classic, Textbook (Cburnett),
-Chessnut, Firi, Fantasy, Celtic, Spatial, Skulls, Eyes, Blindfold,
-Half-Blindfold Black or Half-Blindfold White. Textbook provides traditional
-black-and-white diagram pieces. Classic matches the 3D set's colours. Promotion
-chooser icons remain visible in blindfold modes. Both choices are remembered;
-see assets/pieces_2d for artwork credits.
+Chessnut, Firi, Fantasy, Celtic, Spatial, Skulls or Eyes. Textbook provides
+traditional black-and-white diagram pieces. Classic matches the 3D set's
+colours. Both choices are remembered; see assets/pieces_2d for artwork credits.
+
+**View → Blindfold Modes** works across any selected 2D or 3D piece set and
+offers **Off**, **Blindfold**, **Half-Blindfold Black / White**, **Blindfold
+Pawns**, **Half-Blindfold Pawns Black / White**, **Blindfold Major & Minor
+Pieces**, and **Half-Blindfold Major & Minor Pieces Black / White** (which hide
+Knights, Bishops, Rooks, Queens and Kings, leaving only Pawns visible). An
+independent **Remove Squares** toggle in the same menu hides all 64 board
+squares alongside any blindfold mode for harder blindfold training while keeping
+board interaction and promotion chooser icons working. Both preferences are
+remembered in `config.json`.
 Light/dark squares, frame colour, background colour and background images are
 shared between views. Board presets include Wood, Tournament Green, Blue and Grey.
 The previous Original option has been removed; saved selections migrate automatically.

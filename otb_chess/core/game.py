@@ -5,6 +5,7 @@ from otb_chess.chess_backend import values as chess
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess_core import Move
 
+from otb_chess.graphics.blindfold import BLINDFOLD_MODES, LEGACY_BLINDFOLD_PIECE_SETS
 from otb_chess.graphics.board_2d import FlatPieceRenderer, FLAT_SETS
 from pathlib import Path
 from otb_chess.graphics.piece_sets import PieceRenderer
@@ -71,6 +72,20 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.two_d_pan_x = float(self.cfg.get("two_d_pan_x", 0.0))
         self.two_d_pan_z = float(self.cfg.get("two_d_pan_z", 0.0))
         self.flat_piece_renderer = FlatPieceRenderer()
+        self.blindfold_mode = self.cfg.get("blindfold_mode", "off")
+        if self.blindfold_mode not in BLINDFOLD_MODES:
+            self.blindfold_mode = "off"
+        self.blindfold_remove_squares = bool(self.cfg.get("blindfold_remove_squares", False))
+        if self.blindfold_mode == "off":
+            legacy_order = (
+                (self.cfg.get("flat_piece_set"), self.cfg.get("piece_set"))
+                if self.board_mode == "2D"
+                else (self.cfg.get("piece_set"), self.cfg.get("flat_piece_set"))
+            )
+            for candidate in legacy_order:
+                if candidate in LEGACY_BLINDFOLD_PIECE_SETS:
+                    self.blindfold_mode = candidate
+                    break
         self.flat_piece_set = self.cfg.get("flat_piece_set","textbook")
         if self.flat_piece_set not in FLAT_SETS:
             self.flat_piece_set = "textbook"

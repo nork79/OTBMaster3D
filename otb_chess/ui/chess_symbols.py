@@ -1,11 +1,11 @@
 """Chess-piece and flag icons shared by compact desktop controls."""
 from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QIcon, QImage, QPixmap, QPainter, QColor, QPen, QPolygonF
-from otb_chess.graphics.board_2d import BLINDFOLD_FLAT_SETS, flat_piece_image
+from otb_chess.graphics.board_2d import flat_piece_image
 
 
 def promotion_icon(game, piece_type, color):
-    style = game.flat_piece_set if (game.board_mode == "2D" and game.flat_piece_set not in BLINDFOLD_FLAT_SETS) else "textbook"
+    style = game.flat_piece_set if game.board_mode == "2D" else "textbook"
     spec = game.colored_piece_set()
     material = spec.white if color else spec.black
     tint = game.cfg.get("white_piece_color" if color else "black_piece_color") is not None

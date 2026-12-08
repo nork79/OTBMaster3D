@@ -776,6 +776,26 @@ class MainWindow(DocumentActions, QMainWindow):
                               checkable=True,checked=g.flat_piece_set==key)
             flat_group.addAction(act)
             self.flat_set_actions[key] = act
+        from otb_chess.graphics.blindfold import BLINDFOLD_MODES
+        blindfold_menu = view.addMenu("Blindfold Modes")
+        blindfold_group = QActionGroup(self)
+        self.blindfold_actions = {}
+        for key, label in BLINDFOLD_MODES.items():
+            if key in ("blindfold", "blindfold_pawns", "blindfold_major_minor"):
+                blindfold_menu.addSeparator()
+            act = self.action(
+                blindfold_menu, label,
+                lambda _, k=key: self.set_option("blindfold_mode", k),
+                checkable=True, checked=g.blindfold_mode == key,
+            )
+            blindfold_group.addAction(act)
+            self.blindfold_actions[key] = act
+        blindfold_menu.addSeparator()
+        self.remove_squares_action = self.action(
+            blindfold_menu, "Remove Squares",
+            lambda v: self.set_option("blindfold_remove_squares", v),
+            checkable=True, checked=g.blindfold_remove_squares,
+        )
         view.addSeparator()
         self.action(view,"Flip board",g.flip_board,"Ctrl+F")
         self.action(view,"Reset view",g.reset_view,"Ctrl+R")

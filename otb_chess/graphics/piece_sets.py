@@ -31,7 +31,6 @@ class PieceSet:
     black: tuple = (0.095, 0.075, 0.065)
     accent: tuple = (0.53, 0.36, 0.15)
     directory: Path | None = None
-    hidden_color: bool | None = None
 
 
 ASSET_DIR = PIECE_DIR / "tournament"
@@ -45,16 +44,6 @@ BUILTIN_SETS = (
     PieceSet("club", "Classic Club",
              "Simple turned pieces with carved knights and mitred bishops.", "staunton",
              (0.91, 0.87, 0.75), (0.10, 0.11, 0.12), (0.34, 0.31, 0.25)),
-    PieceSet("blindfold", "Blindfold",
-             "Hidden pieces for blindfold play.", "blindfold"),
-    PieceSet("half_blindfold_black", "Half-Blindfold Black",
-             "Black pieces hidden; White pieces visible.", "mesh",
-             (0.80, 0.78, 0.70), (0.115, 0.12, 0.13), directory=ASSET_DIR,
-             hidden_color=chess.BLACK),
-    PieceSet("half_blindfold_white", "Half-Blindfold White",
-             "White pieces hidden; Black pieces visible.", "mesh",
-             (0.80, 0.78, 0.70), (0.115, 0.12, 0.13), directory=ASSET_DIR,
-             hidden_color=chess.WHITE),
 )
 
 
@@ -327,8 +316,6 @@ class PieceRenderer:
         self.cache = {}
 
     def prepare(self, spec):
-        if spec.style == "blindfold":
-            return
         cache_key = self.cache_key(spec)
         if cache_key in self.cache:
             return
@@ -381,8 +368,6 @@ class PieceRenderer:
             raise
 
     def draw(self, spec, piece, x, z, lifted=False):
-        if spec.style == "blindfold" or (spec.hidden_color is not None and piece.color == spec.hidden_color):
-            return
         self.prepare(spec)
         gl.glPushMatrix()
         gl.glTranslatef(x,.045+(.20 if lifted else 0),z)

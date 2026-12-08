@@ -161,6 +161,8 @@ class AppearanceSettings:
                 "white_piece_color": self.cfg.get("white_piece_color"),
                 "black_piece_color": self.cfg.get("black_piece_color"),
                 "flat_piece_set": self.flat_piece_set,
+                "blindfold_mode": self.blindfold_mode,
+                "blindfold_remove_squares": self.blindfold_remove_squares,
                 "move_animation_ms": self.move_animation_ms,
                 "board_mode": self.board_mode,
                 "board_type": self.board_type,

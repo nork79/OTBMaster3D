@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.9.0 - 2026-12-08
+
+- Move blindfold training options into a dedicated **View → Blindfold Modes**
+  submenu (`otb_chess/graphics/blindfold.py`, `otb_chess/ui/desktop_ui.py`)
+  with independent `blindfold_mode` persistence and automatic migration from
+  legacy v1.8.9 blindfold piece sets, supporting **Off**, **Blindfold**,
+  **Half-Blindfold Black**, **Half-Blindfold White**, **Blindfold Pawns**,
+  **Half-Blindfold Pawns Black / White**, **Blindfold Major & Minor Pieces**,
+  and **Half-Blindfold Major & Minor Pieces Black / White** (hiding Knights,
+  Bishops, Rooks, Queens, and Kings) across all 2D and 3D piece sets.
+- Add an independent **Remove Squares** toggle (`blindfold_remove_squares`)
+  inside **View → Blindfold Modes** that hides all 64 board squares while
+  preserving the board frame and piece/square click interaction in both 2D and
+  3D (`otb_chess/graphics/rendering.py`).
+- Restore **View → 3D piece set** and **View → 2D piece set** to pure piece
+  sets and expand automated tests in `tests/test_desktop_ui.py`.
+
 ## 1.8.9 - 2026-12-08
 
 - Add post-game Stockfish-backed move classification and colored annotations in

@@ -4,6 +4,7 @@ from otb_chess.chess_backend import values as chess
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.core.influence import isolated_influence, INFLUENCE_COLORS
 
+from otb_chess.graphics.blindfold import piece_hidden_by_blindfold
 from otb_chess.graphics.board_2d import flat_square
 from otb_chess.graphics.backgrounds import upload_background
 import glfw
@@ -127,30 +128,31 @@ class BoardRendering:
             flat_square(0, 0, 8.72, 8.72, self.frame_color, y=0)
         else:
             draw_box(0, -0.14, 0, 8.72, 0.28, 8.72, self.frame_color, specular=0)
-        for r in range(8):
-            for f in range(8):
-                sq = chess.square(f, r)
-                col = self.dark_square if (f + r) % 2 == 0 else self.light_square
-                if sq in last_squares:
-                    col = tuple(base * 0.45 + tint * 0.55
-                                for base, tint in zip(col, (0.90, 0.76, 0.25)))
-                if sq in premove_squares:
-                    col = tuple(base * 0.35 + tint * 0.65
-                                for base, tint in zip(col, PREMOVE))
-                if sq in hint_squares:
-                    col = tuple(base * 0.25 + tint * 0.75
-                                for base, tint in zip(col, (0.20, 0.85, 0.85)))
-                if self.selected is not None and sq == getattr(self, "hover_square", None):
-                    col = tuple(base * 0.4 + tint * 0.6
-                                for base, tint in zip(col, active_select_color))
-                if sq == self.selected:
-                    col = active_select_color
-                if self.board_type != "classic":
-                    self.board_surface_renderer.square(self.board_type,3.5-f,r-3.5,col,flat=flat)
-                elif flat:
-                    flat_square(3.5 - f, r - 3.5, 1, 1, col)
-                else:
-                    draw_box(3.5 - f, 0.005, r - 3.5, 0.995, 0.025, 0.995, col, specular=0)
+        if not getattr(self, "blindfold_remove_squares", False):
+            for r in range(8):
+                for f in range(8):
+                    sq = chess.square(f, r)
+                    col = self.dark_square if (f + r) % 2 == 0 else self.light_square
+                    if sq in last_squares:
+                        col = tuple(base * 0.45 + tint * 0.55
+                                    for base, tint in zip(col, (0.90, 0.76, 0.25)))
+                    if sq in premove_squares:
+                        col = tuple(base * 0.35 + tint * 0.65
+                                    for base, tint in zip(col, PREMOVE))
+                    if sq in hint_squares:
+                        col = tuple(base * 0.25 + tint * 0.75
+                                    for base, tint in zip(col, (0.20, 0.85, 0.85)))
+                    if self.selected is not None and sq == getattr(self, "hover_square", None):
+                        col = tuple(base * 0.4 + tint * 0.6
+                                    for base, tint in zip(col, active_select_color))
+                    if sq == self.selected:
+                        col = active_select_color
+                    if self.board_type != "classic":
+                        self.board_surface_renderer.square(self.board_type,3.5-f,r-3.5,col,flat=flat)
+                    elif flat:
+                        flat_square(3.5 - f, r - 3.5, 1, 1, col)
+                    else:
+                        draw_box(3.5 - f, 0.005, r - 3.5, 0.995, 0.025, 0.995, col, specular=0)
 
         if getattr(self, "show_energetic_overlay", False):
             pieces = tuple(sorted((sq, piece.piece_type, piece.color)
@@ -296,6 +298,8 @@ class BoardRendering:
         glEnable(GL_DEPTH_TEST)
 
     def draw_game_piece(self, piece, x, z, lifted=False):
+        if piece_hidden_by_blindfold(getattr(self, "blindfold_mode", "off"), piece):
+            return
         spec = self.colored_piece_set()
         if self.board_mode == "2D":
             tint = self.cfg.get("white_piece_color" if piece.color else "black_piece_color") is not None

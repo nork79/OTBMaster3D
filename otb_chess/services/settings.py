@@ -122,6 +122,8 @@ def default_config():
         "background_image": "",
         "background_style": "solid",
         "flat_piece_set": "textbook",
+        "blindfold_mode": "off",
+        "blindfold_remove_squares": False,
         "move_animation_ms": 0,
         "piece_set": "tournament",
         "white_piece_color": None,
