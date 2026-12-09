@@ -25,6 +25,7 @@ class EngineAnalysisWindow(QDialog):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
+        self.setObjectName('engineAnalysisDialog')
         self.setWindowTitle('Engine Analysis')
         self.setModal(False)
         self.resize(780, 1160)
@@ -109,6 +110,7 @@ class EngineAnalysisWindow(QDialog):
         game = self.owner.game
         game.cfg['analysis_options'] = {key: control.value() for key, control in self.options.items()}
         game.analysis_revision += 1
+        game._analysis_completed_key = None
         game.engine_output = None
         game.analysis_stamp = 0
         if game.analysis_engine is not None:
@@ -267,12 +269,21 @@ class EngineAnalysisWindow(QDialog):
         self.owner.game.cfg['engine_analysis_geometry'] = bytes(self.saveGeometry().toHex()).decode('ascii')
 
     def closeEvent(self, event):
+        import time as _time
         self.return_to_current()
         self.remember_geometry()
+        game = self.owner.game
+        variations_dlg = getattr(self.owner, 'move_variations_dialog', None)
+        if not game.analysis_enabled and (variations_dlg is None or not variations_dlg.isVisible()):
+            game.release_analysis_engine(async_close=True)
+        else:
+            if game.analysis_engine is not None:
+                game.analysis_engine.stop_search()
+            game._analysis_last_used_at = _time.monotonic()
         self.owner.engine_toggle.blockSignals(True)
         self.owner.engine_toggle.setChecked(False)
         self.owner.engine_toggle.blockSignals(False)
-        self.owner.game.persist()
+        game.persist()
         event.accept()
 
     def reject(self):
@@ -286,6 +297,7 @@ class MoveVariationsDialog(QDialog):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
+        self.setObjectName('moveVariationsDialog')
         self.setWindowTitle('Move Variations')
         self.setModal(False)
         self.resize(540, 380)
@@ -534,6 +546,8 @@ class MoveVariationsDialog(QDialog):
 
     def closeEvent(self, event):
         self.return_to_current()
+        if not self.owner.game.analysis_enabled:
+            self.owner.game.release_analysis_engine(async_close=True)
         event.accept()
 
     def reject(self):

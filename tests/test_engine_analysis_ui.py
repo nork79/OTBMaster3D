@@ -975,3 +975,71 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertEqual(g.variation_preview['number'], 1)
         self.assertEqual(g.display_board.peek().uci(), 'd2d4')
         dlg.close()
+
+    def test_analysis_runs_once_per_position_and_releases_engine_when_disabled(self):
+        w, g = self.window, self.game
+        mock_engine = Mock()
+        mock_engine.analyse_variations.return_value = (self.line(),)
+        g.analysis_engine = mock_engine
+        w.toggle_analysis(True, open_window=False)
+        g.analysis_stamp = time.perf_counter() - 5.0
+        w.tick()
+        deadline = time.monotonic() + 2
+        while g.analysis_busy and time.monotonic() < deadline:
+            QTest.qWait(10)
+        self.assertEqual(mock_engine.analyse_variations.call_count, 1)
+
+        # Idle ticks after cooldown must NOT re-run analysis on the same position.
+        for _ in range(5):
+            g.analysis_stamp = time.perf_counter() - 5.0
+            w.tick()
+        QTest.qWait(30)
+        self.assertEqual(mock_engine.analyse_variations.call_count, 1)
+
+        # Playing a move triggers one fresh search for the new position.
+        g.board.push_uci('e2e4')
+        mock_engine.analyse_variations.return_value = (self.line(('e7e5',), score=-10),)
+        w.tick()
+        g.analysis_stamp = time.perf_counter() - 5.0
+        w.tick()
+        deadline = time.monotonic() + 2
+        while g.analysis_busy and time.monotonic() < deadline:
+            QTest.qWait(10)
+        self.assertEqual(mock_engine.analyse_variations.call_count, 2)
+
+        # Disabling analysis releases and quits the analysis engine when variations dialog is closed.
+        w.toggle_analysis(False)
+        deadline = time.monotonic() + 2
+        while g.analysis_engine is not None and time.monotonic() < deadline:
+            QTest.qWait(10)
+        self.assertIsNone(g.analysis_engine)
+        mock_engine.quit.assert_called_once()
+
+    def test_position_evaluator_skipped_when_evaluation_ui_hidden(self):
+        w, g = self.window, self.game
+        w.engine_panel.close()
+        if w.static_evaluation_action.isChecked():
+            w.static_evaluation_action.trigger()
+        if w.eval_bar_action.isChecked():
+            w.eval_bar_action.trigger()
+        g.position_evaluator.request.reset_mock()
+
+        g.board.push_uci('e2e4')
+        w.refresh_moves()
+        w.poll_position_evaluation()
+        g.position_evaluator.request.assert_not_called()
+
+        w.eval_bar_action.trigger()
+        g.position_evaluator.request.assert_called_once()
+        self.assertEqual(g.position_evaluator.request.call_args.args[0].final_fen, g.board.fen())
+
+    def test_idle_tick_skips_redundant_board_repaints_and_adapts_timer(self):
+        w = self.window
+        w.timer.start(16)
+        self.addCleanup(w.timer.stop)
+        w.tick()
+        self.assertEqual(w.timer.interval(), 120)
+        with patch.object(self.widget, 'update') as update_mock:
+            for _ in range(5):
+                w.tick()
+        update_mock.assert_not_called()

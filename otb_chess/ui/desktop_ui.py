@@ -152,6 +152,12 @@ class MainWindow(
         self.last_fen = None
         self.last_output = None
         self.last_search = None
+        self._last_board_render_state = None
+        self._last_preview_tick_state = None
+        self._last_status_message = None
+        self._last_board_status = None
+        self._last_clock_summary = None
+        self._last_play_button_state = None
         self.closing = False
         self.pending_difficulty = None
         self.refresh_difficulty_actions()
@@ -574,14 +580,29 @@ class MainWindow(
         self.process_lichess_events()
         g = self.game
         online_active = g.online_session is not None and g.online_session.active
-        self.engine_panel.refresh_preview()
-        if self.move_variations_dialog is not None and self.move_variations_dialog.isVisible():
-            self.move_variations_dialog.refresh_preview()
+        if g.variation_preview is not None:
+            g.validate_variation()
+        vp = g.variation_preview
+        variations_open = self.move_variations_dialog is not None and self.move_variations_dialog.isVisible()
+        preview_key = (
+            id(vp) if vp is not None else None,
+            vp['index'] if vp is not None else None,
+            vp.get('experiment_index') if vp is not None else None,
+            g.analysis_position_token(),
+            g.preview_description,
+            variations_open,
+        )
+        if preview_key != self._last_preview_tick_state:
+            self._last_preview_tick_state = preview_key
+            self.engine_panel.refresh_preview()
+            if variations_open:
+                self.move_variations_dialog.refresh_preview()
         g.update_clock()
-        self.engine_enabled_button.blockSignals(True)
-        self.engine_enabled_button.setChecked(g.engine_enabled)
+        if self.engine_enabled_button.isChecked() != g.engine_enabled:
+            self.engine_enabled_button.blockSignals(True)
+            self.engine_enabled_button.setChecked(g.engine_enabled)
+            self.engine_enabled_button.blockSignals(False)
         self.refresh_engine_toggle()
-        self.engine_enabled_button.blockSignals(False)
         if (getattr(g, '_engine_resume_pending', False) and not g.engine_manager.thinking
                 and not self.new_game_pending and self.pending_difficulty is None and not online_active):
             g._engine_resume_pending = False
@@ -618,34 +639,59 @@ class MainWindow(
         self.refresh_opening()
         self.refresh_game_actions()
         if online_active:
-            self.play_button.setText("Online game active")
-            self.play_button.setEnabled(False)
+            play_text, play_enabled = "Online game active", False
         else:
-            self.play_button.setText("Starting game…" if self.new_game_pending else "Start game" if not g.game_started or g.game_over else "Resume clock" if g.clock_paused else "Pause clock")
+            play_text = ("Starting game…" if self.new_game_pending
+                         else "Start game" if not g.game_started or g.game_over
+                         else "Resume clock" if g.clock_paused else "Pause clock")
             if g.clocks_disabled and g.game_started and not g.game_over and not self.new_game_pending:
-                self.play_button.setText('Resume game' if g.clock_paused else 'Pause game')
-            self.play_button.setEnabled(not self.new_game_pending and
-                                        (not g.game_started or g.game_over or
-                                         not (g.engine_loading or g.engine_manager.thinking)))
+                play_text = 'Resume game' if g.clock_paused else 'Pause game'
+            play_enabled = (not self.new_game_pending and
+                            (not g.game_started or g.game_over or
+                             not (g.engine_loading or g.engine_manager.thinking)))
+        play_state = (play_text, play_enabled)
+        if play_state != self._last_play_button_state:
+            self._last_play_button_state = play_state
+            self.play_button.setText(play_text)
+            self.play_button.setEnabled(play_enabled)
         self.refresh_navigation()
         if g.online_session is not None:
-            self.clock_summary.setText(f"Lichess  ·  {g.online_session.white_name} vs {g.online_session.black_name}")
+            clock_summary_text = f"Lichess  ·  {g.online_session.white_name} vs {g.online_session.black_name}"
         elif g.clocks_disabled:
-            self.clock_summary.setText('Infinite time · Clocks disabled')
+            clock_summary_text = 'Infinite time · Clocks disabled'
         else:
-            self.clock_summary.setText(f"{g.time_control_var.get()}  ·  {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}")
-        self.statusBar().showMessage(g.preview_description or self.session.error or g.result_text)
-        self.board_status.setText(g.preview_description or f"{g.board_mode}  ·  {g.piece_sets[g.piece_set].name}")
-        self.engine_name.setText("Stockfish - Full strength")
-        self.analysis_button.setEnabled(not online_active)
+            clock_summary_text = f"{g.time_control_var.get()}  ·  {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}"
+        if clock_summary_text != self._last_clock_summary:
+            self._last_clock_summary = clock_summary_text
+            self.clock_summary.setText(clock_summary_text)
+        status_msg = g.preview_description or self.session.error or g.result_text
+        if status_msg != self._last_status_message:
+            self._last_status_message = status_msg
+            self.statusBar().showMessage(status_msg)
+        board_status_text = g.preview_description or f"{g.board_mode}  ·  {g.piece_sets[g.piece_set].name}"
+        if board_status_text != self._last_board_status:
+            self._last_board_status = board_status_text
+            self.board_status.setText(board_status_text)
+        if self.engine_name.text() != "Stockfish - Full strength":
+            self.engine_name.setText("Stockfish - Full strength")
+        if self.analysis_button.isEnabled() == online_active:
+            self.analysis_button.setEnabled(not online_active)
         fen = g.board.fen()
         if fen != self.last_fen:
             self.refresh_moves()
             self.engine_line.clear()
             self.engine_metrics.setText("Engine analysis is disabled during live Lichess play." if online_active else "Analysing…" if g.analysis_enabled else "Enable analysis from the Engine menu.")
             self.last_fen = fen
-        if g.analysis_enabled and not online_active and time.perf_counter() - g.analysis_stamp > .75:
+        analysis_key = (g.analysis_position_token(), g.analysis_revision)
+        if (g.analysis_enabled and not online_active
+                and g._analysis_completed_key != analysis_key
+                and time.perf_counter() - g.analysis_stamp > .75):
             g.request_analysis()
+        if (g.analysis_engine is not None and not g.analysis_busy
+                and not g._move_variations_busy and not variations_open
+                and g._analysis_last_used_at > 0.0
+                and (time.monotonic() - g._analysis_last_used_at) >= 20.0):
+            g.release_analysis_engine(async_close=True)
         mv_result = g._move_variations_result
         if mv_result is not None:
             g._move_variations_result = None
@@ -665,7 +711,54 @@ class MainWindow(
         self.poll_position_evaluation()
         if hasattr(self, "eval_bar"):
             self.eval_bar.set_facing(g.board_facing)
-        self.board_widget.update()
+        display_board = g.display_board
+        display_stack = getattr(display_board, "move_stack", ())
+        render_state = (
+            fen,
+            id(display_board),
+            len(display_stack),
+            display_stack[-1] if display_stack else None,
+            g.selected,
+            g.premove,
+            g.hint_squares,
+            g.best_move_arrow,
+            g.board_facing,
+            g.board_mode,
+            g.piece_set,
+            g.flat_piece_set,
+            g.board_type,
+            g.blindfold_mode,
+            g.blindfold_remove_squares,
+            g.show_coordinates,
+            g.show_move_indicator,
+            g.show_energetic_overlay,
+            g.background_style,
+            g.background_image_path,
+            g.yaw,
+            g.pitch,
+            g.distance,
+            g.two_d_scale,
+            g.pan_x,
+            g.pan_z,
+            g.two_d_pan_x,
+            g.two_d_pan_z,
+            g.camera_dirty,
+            self.last_fen != fen,
+        )
+        if g.move_animation is not None or render_state != self._last_board_render_state:
+            self._last_board_render_state = render_state
+            self.board_widget.update()
+        if self.timer.isActive():
+            active_clock = not g.clocks_disabled and g.game_started and not g.game_over and not g.clock_paused
+            if g.move_animation is not None:
+                target_ms = 16
+            elif (active_clock or online_active or g.engine_loading
+                  or g.engine_manager.thinking or g.analysis_busy or g._move_variations_busy):
+                target_ms = 50
+            else:
+                target_ms = 120
+            if self.timer.interval() != target_ms:
+                self.timer.setInterval(target_ms)
 
     def closeEvent(self, event):
         g = self.game

@@ -188,8 +188,7 @@ class LichessController:
         if g.analysis_enabled:
             g.analysis_enabled = False
             g.analysis_revision += 1
-            if g.analysis_engine is not None:
-                g.analysis_engine.stop_search()
+        g.release_analysis_engine(async_close=True)
         self.analysis_action.setChecked(False)
         self.analysis_action.setEnabled(False)
         self.analysis_button.setChecked(False)

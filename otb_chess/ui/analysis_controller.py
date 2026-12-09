@@ -84,6 +84,24 @@ class AnalysisController:
         self.move_variations_dialog.activateWindow()
         g.request_move_variations()
 
+    @staticmethod
+    def _board_position_key(board):
+        stack = getattr(board, "move_stack", ())
+        return (
+            id(board),
+            len(stack),
+            stack[-1] if stack else None,
+            board.fen() if not stack and hasattr(board, "fen") else None,
+        )
+
+    def _evaluation_ui_visible(self) -> bool:
+        return bool(
+            (hasattr(self, "eval_bar_action") and self.eval_bar_action.isChecked())
+            or (hasattr(self, "static_evaluation_action") and self.static_evaluation_action.isChecked())
+            or (hasattr(self, "engine_panel") and self.engine_panel.isVisible())
+            or (hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible())
+        )
+
     def refresh_navigation(self):
         g = self.game
         cur_moves = g.position.moves
@@ -93,12 +111,19 @@ class AnalysisController:
         )
         current = len(cur_moves)
         end = len(hist_moves)
-        self.setup_position_action.setEnabled(not (g.engine_loading or self.new_game_pending))
+        setup_enabled = not (g.engine_loading or self.new_game_pending)
         allowed = not (g.game_started and not g.game_over and not g.clock_paused and current)
+        back_enabled = allowed and (current > 0 or diverged)
+        fwd_enabled = allowed and (current < end or diverged)
+        nav_state = (setup_enabled, back_enabled, fwd_enabled)
+        if getattr(self, "_last_navigation_state", None) == nav_state:
+            return
+        self._last_navigation_state = nav_state
+        self.setup_position_action.setEnabled(setup_enabled)
         for symbol in ("<<", "<"):
-            self.move_navigation[symbol].setEnabled(allowed and (current > 0 or diverged))
+            self.move_navigation[symbol].setEnabled(back_enabled)
         for symbol in (">", ">>"):
-            self.move_navigation[symbol].setEnabled(allowed and (current < end or diverged))
+            self.move_navigation[symbol].setEnabled(fwd_enabled)
 
     @staticmethod
     def _format_engine_score(score):
@@ -180,11 +205,19 @@ class AnalysisController:
         cached_graph = self._stockfish_scores.get(cache_key)
         result = evaluate_position(self.game.board).result
         token = self.game.analysis_position_token()
+        ui_visible = self._evaluation_ui_visible()
         if token != getattr(self, "_position_evaluation_token", None):
-            self._position_evaluation_token = token
-            self._position_evaluation_error = None
             if cached_graph is None and not result:
-                self.game.position_evaluator.request(history, token)
+                if ui_visible:
+                    self._position_evaluation_token = token
+                    self._position_evaluation_error = None
+                    self.game.position_evaluator.request(history, token)
+                else:
+                    self._position_evaluation_token = None
+                    self._position_evaluation_error = None
+            else:
+                self._position_evaluation_token = token
+                self._position_evaluation_error = None
         cached = getattr(self, "_position_engine_score", None)
         if result:
             text = result
@@ -231,7 +264,7 @@ class AnalysisController:
                     self._game_review_error = error
                     scores_updated = True
         token = self.game.analysis_position_token()
-        if token != getattr(self, "_position_evaluation_token", None):
+        if token != getattr(self, "_position_evaluation_token", None) and self._evaluation_ui_visible():
             self.refresh_position_evaluation()
         result = self.game.position_evaluator.poll()
         if result is not None and result[0] == token:
@@ -423,8 +456,17 @@ class AnalysisController:
             return
         self.game.analysis_enabled = enabled
         self.game.analysis_revision += 1
-        if not enabled and self.game.analysis_engine is not None:
-            self.game.analysis_engine.stop_search()
+        self.game._analysis_completed_key = None
+        if not enabled:
+            panel_open = hasattr(self, "engine_panel") and self.engine_panel.isVisible()
+            variations_open = self.move_variations_dialog is not None and self.move_variations_dialog.isVisible()
+            if panel_open or variations_open:
+                if self.game.analysis_engine is not None:
+                    self.game.analysis_engine.stop_search()
+                    import time as _time
+                    self.game._analysis_last_used_at = _time.monotonic()
+            else:
+                self.game.release_analysis_engine(async_close=True)
         self.game.cfg["analysis_enabled"] = enabled
         self.game.persist()
         self.analysis_action.setChecked(enabled)
@@ -491,10 +533,10 @@ class AnalysisController:
     def refresh_material(self):
         from otb_chess.ui.material import material_summary
         board = self.game.display_board
-        position = ChessPosition.from_board(board).history()
-        if position == self._material_position:
+        key = self._board_position_key(board)
+        if key == self._material_position:
             return
-        self._material_position = position
+        self._material_position = key
         captured, balance = material_summary(board)
         self.captured_white.setText(captured[chess.WHITE])
         self.captured_black.setText(captured[chess.BLACK])
@@ -503,8 +545,8 @@ class AnalysisController:
     def refresh_opening(self):
         from otb_chess.chess_backend.openings import detect_opening
         board = self.game.display_board
-        position = ChessPosition.from_board(board).history()
-        if position != self._opening_position:
-            self._opening_position = position
+        key = self._board_position_key(board)
+        if key != self._opening_position:
+            self._opening_position = key
             name = detect_opening(board, APP_DIR / "books" / "sources")
             self.opening_name.setText(name or "")

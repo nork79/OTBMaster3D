@@ -34,12 +34,31 @@ def _rank_score(score, white_to_move: bool):
 
 
 class _BaseEvaluator:
-    def __init__(self):
+    def __init__(self, idle_timeout: float | None = 15.0):
         self._condition = threading.Condition()
         self._thread = None
         self._engine = None
         self._pending = None
         self._closed = False
+        self._idle_timeout = idle_timeout
+
+    def _wait_for_work(self) -> bool:
+        while True:
+            should_quit = False
+            with self._condition:
+                if self._closed:
+                    return False
+                if self._pending is not None:
+                    return True
+                timeout = self._idle_timeout if self._engine is not None else None
+                self._condition.wait(timeout=timeout)
+                if self._closed:
+                    return False
+                if self._pending is not None:
+                    return True
+                should_quit = self._engine is not None and timeout is not None
+            if should_quit:
+                self._quit_engine()
 
     def _ensure_thread_locked(self):
         if self._thread is None:
@@ -86,8 +105,8 @@ class _BaseEvaluator:
 
 
 class PositionEvaluator(_BaseEvaluator):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, idle_timeout: float | None = 15.0):
+        super().__init__(idle_timeout=idle_timeout)
         self._token = None
         self._result = None
 
@@ -110,10 +129,13 @@ class PositionEvaluator(_BaseEvaluator):
     def _run(self):
         try:
             while True:
+                if not self._wait_for_work():
+                    return
                 with self._condition:
-                    self._condition.wait_for(lambda: self._closed or self._pending is not None)
                     if self._closed:
                         return
+                    if self._pending is None:
+                        continue
                     history, token = self._pending
                     self._pending = None
                 info, error = None, None
@@ -142,8 +164,8 @@ class PositionEvaluator(_BaseEvaluator):
 class GameReviewEvaluator(_BaseEvaluator):
     """Sequential background Stockfish evaluator for full-game review and evaluation graphs."""
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, idle_timeout: float | None = 3.0):
+        super().__init__(idle_timeout=idle_timeout)
         self._signature = None
         self._results = deque()
 
@@ -175,10 +197,13 @@ class GameReviewEvaluator(_BaseEvaluator):
     def _run(self):
         try:
             while True:
+                if not self._wait_for_work():
+                    return
                 with self._condition:
-                    self._condition.wait_for(lambda: self._closed or self._pending is not None)
                     if self._closed:
                         return
+                    if self._pending is None:
+                        continue
                     signature, items = self._pending
                     self._pending = None
                 for key, history in items:

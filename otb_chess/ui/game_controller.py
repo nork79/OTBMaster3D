@@ -117,7 +117,32 @@ class GameActions:
         g = self.game
         online = g.online_session
         online_active = online is not None and online.active
-        side = "White" if self.human_player_color() else "Black"
+        human_color = self.human_player_color()
+        can_switch = self.can_switch_sides()
+        board_stack = getattr(g.board, "move_stack", ())
+        in_check = g.position.is_check() if not g.game_over else False
+        action_state = (
+            online_active,
+            human_color,
+            bool(online and online.opponent_offered_draw),
+            bool(online and online.opponent_proposed_takeback),
+            len(board_stack),
+            board_stack[-1] if board_stack else None,
+            g.board.turn,
+            g.game_started,
+            g.game_over,
+            g.clock_paused,
+            g.result_text,
+            g._review_live is not None,
+            can_switch,
+            g.engine_enabled,
+            getattr(g, "_declared_result", None),
+            in_check,
+        )
+        if getattr(self, "_last_game_actions_state", None) == action_state:
+            return
+        self._last_game_actions_state = action_state
+        side = "White" if human_color else "Black"
         draw_label = (
             f"Accept draw offer as {side}" if online_active and online.opponent_offered_draw
             else f"Offer draw as {side}"
@@ -127,8 +152,9 @@ class GameActions:
             else "Request takeback on Lichess" if online_active
             else "Take back one move"
         )
+        history_len = len(g.history_board().move_stack)
         resign_label = (
-            f"Abort or resign Lichess game ({side})" if online_active and len(g.history_board().move_stack) < 2
+            f"Abort or resign Lichess game ({side})" if online_active and history_len < 2
             else f"Resign {side}"
         )
         for key, label in (("resign", resign_label), ("draw", draw_label),
@@ -136,12 +162,12 @@ class GameActions:
             button = self.clock_actions[key]
             button.setToolTip(label)
             button.setAccessibleName(label)
-            button.setEnabled(self.can_switch_sides() if key == "switch_sides"
-                              else bool(g.history_board().move_stack) and (not online_active or not g.game_over) if key == "takeback"
+            button.setEnabled(can_switch if key == "switch_sides"
+                              else bool(history_len) and (not online_active or not g.game_over) if key == "takeback"
                               else g.game_started and not g.game_over)
 
         if hasattr(self, "switch_sides_action"):
-            self.switch_sides_action.setEnabled(self.can_switch_sides())
+            self.switch_sides_action.setEnabled(can_switch)
         if hasattr(self, "reset_board_button"):
             self.reset_board_button.setEnabled(not online_active)
         if hasattr(self, "engine_enabled_button"):
@@ -161,7 +187,7 @@ class GameActions:
             status = 'Takeback Requested'
         elif reason == 'Draw offered':
             status = 'Draw Offered'
-        elif g.position.is_check():
+        elif in_check:
             status = 'Check'
         elif online_active:
             status = 'Lichess Live'

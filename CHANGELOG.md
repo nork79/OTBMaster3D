@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.9.5 - 2026-12-10
+
+- **Stockfish Engine & RAM Optimization**:
+  - Stopped `DesktopGame.request_analysis()` from repeatedly re-searching the same unchanged position every second while idle, stopping evaluation-bar flickering and idle CPU load.
+  - Added idle auto-shutdown to `PositionEvaluator` (`15 s`), `GameReviewEvaluator` (`3 s`), and `DesktopGame.analysis_engine` (`20 s` idle, plus immediate release when disabling analysis with panels closed, closing analysis/variations dialogs while paused, or entering live Lichess play).
+  - Gated background `PositionEvaluator` requests on visible evaluation surfaces (evaluation bar, static evaluation text, Engine Analysis window, or Evaluation Graph).
+- **Idle CPU & OpenGL Redraw Reduction**:
+  - Skipped redundant 60 Hz `BoardWidget.update()` OpenGL repaints and unchanged sidebar/clock/material/opening updates in `MainWindow.tick()`, adapting timer cadence (`16 ms` animating, `50 ms` active clocks/searches/online play, `120 ms` idle).
+- **Analysis Popup Scrollbars**:
+  - Flipped vertical and horizontal scrollbar colors in `EngineAnalysisWindow` and `MoveVariationsDialog` to match the Move List (dark track / light handle across all 12 themes).
+- **Regression Tests**:
+  - Added idle-timeout, single-search, hidden-UI gating, and idle-repaint tests in `tests/test_position_evaluation.py` and `tests/test_engine_analysis_ui.py`.
+
 ## 1.9.4 - 2026-12-10
 
 - **Desktop UI Refactor**:

@@ -2,7 +2,7 @@
 import threading
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.engine_state import EngineEvaluation, EngineScore
@@ -78,6 +78,28 @@ class PositionEvaluatorTests(unittest.TestCase):
         self.engine.quit.assert_called_once()
         self.assertFalse(self.evaluator._thread.is_alive())
 
+    def test_idle_timeout_quits_engine_and_reopens_on_next_request(self):
+        ev = PositionEvaluator(idle_timeout=0.05)
+        self.addCleanup(ev.close)
+        eng1, eng2 = Mock(), Mock()
+        info = EngineEvaluation(self.history.final_fen, EngineScore(centipawns=25))
+        eng1.analyse_variations.return_value = (info,)
+        eng2.analyse_variations.return_value = (info,)
+        with patch('otb_chess.services.position_evaluation._open_stockfish_engine', side_effect=[eng1, eng2]):
+            ev.request(self.history, 1)
+            deadline = time.monotonic() + 2
+            while ev.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            deadline = time.monotonic() + 2
+            while eng1.quit.call_count == 0 and time.monotonic() < deadline:
+                time.sleep(.01)
+            eng1.quit.assert_called_once()
+            ev.request(self.history, 2)
+            deadline = time.monotonic() + 2
+            while ev.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            eng2.analyse_variations.assert_called_once()
+
 
 class GameReviewEvaluatorTests(unittest.TestCase):
     def setUp(self):
@@ -149,3 +171,20 @@ class GameReviewEvaluatorTests(unittest.TestCase):
         info = collected[0][2]
         self.assertEqual(info.score, EngineScore(centipawns=180))
         self.assertEqual(info.second_best_score, EngineScore(centipawns=20))
+
+    def test_game_review_idle_timeout_quits_engine(self):
+        ev = GameReviewEvaluator(idle_timeout=0.05)
+        self.addCleanup(ev.close)
+        eng = Mock()
+        pos = ChessPosition()
+        h = pos.history()
+        eng.analyse_variations.return_value = (EngineEvaluation(h.final_fen, EngineScore(centipawns=15), 14),)
+        with patch('otb_chess.services.position_evaluation._open_stockfish_engine', return_value=eng):
+            ev.request_game(('sig_idle',), [((h.root_fen, h.moves), h)])
+            deadline = time.monotonic() + 2
+            while not ev.poll_all() and time.monotonic() < deadline:
+                time.sleep(.01)
+            deadline = time.monotonic() + 2
+            while eng.quit.call_count == 0 and time.monotonic() < deadline:
+                time.sleep(.01)
+            eng.quit.assert_called_once()

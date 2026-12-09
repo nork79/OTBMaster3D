@@ -67,10 +67,20 @@ QComboBox QAbstractItemView { background: #242c38; selection-background-color: #
 QScrollBar:vertical { background: #1b212b; width: 10px; }
 QScrollBar::handle:vertical { background: #4a5668; min-height: 24px; border-radius: 4px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
-QTableWidget#moveList QScrollBar:vertical { background: #111720; width: 10px; }
-QTableWidget#moveList QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
-QTableWidget#moveList QScrollBar::add-page:vertical, QTableWidget#moveList QScrollBar::sub-page:vertical { background: #111720; }
-QTableWidget#moveList QScrollBar::add-line:vertical, QTableWidget#moveList QScrollBar::sub-line:vertical { height: 0px; }
+QTableWidget#moveList QScrollBar:vertical, QDialog#engineAnalysisDialog QScrollBar:vertical, QDialog#moveVariationsDialog QScrollBar:vertical { background: #111720; width: 10px; }
+QTableWidget#moveList QScrollBar::handle:vertical, QDialog#engineAnalysisDialog QScrollBar::handle:vertical, QDialog#moveVariationsDialog QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
+QTableWidget#moveList QScrollBar::add-page:vertical, QTableWidget#moveList QScrollBar::sub-page:vertical,
+QDialog#engineAnalysisDialog QScrollBar::add-page:vertical, QDialog#engineAnalysisDialog QScrollBar::sub-page:vertical,
+QDialog#moveVariationsDialog QScrollBar::add-page:vertical, QDialog#moveVariationsDialog QScrollBar::sub-page:vertical { background: #111720; }
+QTableWidget#moveList QScrollBar::add-line:vertical, QTableWidget#moveList QScrollBar::sub-line:vertical,
+QDialog#engineAnalysisDialog QScrollBar::add-line:vertical, QDialog#engineAnalysisDialog QScrollBar::sub-line:vertical,
+QDialog#moveVariationsDialog QScrollBar::add-line:vertical, QDialog#moveVariationsDialog QScrollBar::sub-line:vertical { height: 0px; }
+QDialog#engineAnalysisDialog QScrollBar:horizontal, QDialog#moveVariationsDialog QScrollBar:horizontal { background: #111720; height: 10px; }
+QDialog#engineAnalysisDialog QScrollBar::handle:horizontal, QDialog#moveVariationsDialog QScrollBar::handle:horizontal { background: #e8eaf0; min-width: 24px; border-radius: 4px; }
+QDialog#engineAnalysisDialog QScrollBar::add-page:horizontal, QDialog#engineAnalysisDialog QScrollBar::sub-page:horizontal,
+QDialog#moveVariationsDialog QScrollBar::add-page:horizontal, QDialog#moveVariationsDialog QScrollBar::sub-page:horizontal { background: #111720; }
+QDialog#engineAnalysisDialog QScrollBar::add-line:horizontal, QDialog#engineAnalysisDialog QScrollBar::sub-line:horizontal,
+QDialog#moveVariationsDialog QScrollBar::add-line:horizontal, QDialog#moveVariationsDialog QScrollBar::sub-line:horizontal { width: 0px; }
 """
 
 
@@ -111,7 +121,10 @@ class DesktopGame(VariationPreview, Chess3D):
         self.analysis_busy = False
         self.analysis_enabled = bool(self.cfg.get("analysis_enabled", False))
         self.analysis_stamp = 0
+        self._analysis_completed_key = None
+        self._analysis_last_used_at = 0.0
         self._move_variations_seq = 0
+        self._move_variations_busy = False
         self._move_variations_result = None
         self.closed = False
         self.position_evaluator = (position_evaluator_cls or PositionEvaluator)()
@@ -196,6 +209,9 @@ class DesktopGame(VariationPreview, Chess3D):
         board = self.position.history()
         token = self.analysis_position_token()
         revision = self.analysis_revision
+        completed_key = (token, revision)
+        if completed_key == self._analysis_completed_key:
+            return
         options = dict(self.cfg.get("analysis_options", {}))
         engine_dir = self.owner._engine_dir() if hasattr(self.owner, "_engine_dir") else ENGINE_DIR
         self.analysis_busy = True
@@ -219,12 +235,15 @@ class DesktopGame(VariationPreview, Chess3D):
                             and token == self.analysis_position_token()):
                         self.engine_output_token = token
                         self.engine_output = (board.final_fen, info, None)
+                        self._analysis_completed_key = completed_key
             except Exception as exc:
                 if not self.closed and revision == self.analysis_revision and token == self.analysis_position_token():
                     self.engine_output_token = token
                     self.engine_output = (board.final_fen, None, str(exc))
+                    self._analysis_completed_key = completed_key
             finally:
                 self.analysis_busy = False
+                self._analysis_last_used_at = time.monotonic()
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -235,6 +254,7 @@ class DesktopGame(VariationPreview, Chess3D):
         self._move_variations_seq += 1
         seq = self._move_variations_seq
         self._move_variations_result = None
+        self._move_variations_busy = True
         if self.analysis_engine is not None:
             self.analysis_engine.stop_search()
         board = self.position.history()
@@ -262,8 +282,35 @@ class DesktopGame(VariationPreview, Chess3D):
             except Exception as exc:
                 if not self.closed and seq == self._move_variations_seq:
                     self._move_variations_result = (seq, board.final_fen, token, None, str(exc))
+            finally:
+                self._analysis_last_used_at = time.monotonic()
+                if seq == self._move_variations_seq:
+                    self._move_variations_busy = False
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def release_analysis_engine(self, *, async_close: bool = True):
+        target = self.analysis_engine
+        if target is None:
+            return
+        try:
+            target.stop_search()
+        except Exception:
+            pass
+
+        def _close():
+            with self.analysis_lock:
+                if self.analysis_engine is target and not self.analysis_busy and not self._move_variations_busy:
+                    self.analysis_engine = None
+                    try:
+                        target.quit()
+                    except Exception:
+                        pass
+
+        if async_close:
+            threading.Thread(target=_close, daemon=True).start()
+        else:
+            _close()
 
     def load_engine_path(self, path):
         if getattr(self.owner, "bookmark_pending", None) is not None:
@@ -455,19 +502,36 @@ class ClockCard(QPushButton):
 
     def refresh(self, game):
         remaining = game.displayed_clock_time(self.color)
-        self.digits.setText('∞' if game.clocks_disabled else game.fmt_clock(remaining))
+        digits_text = '∞' if game.clocks_disabled else game.fmt_clock(remaining)
         label = clock_engine_label(game, self.color)
-        self.engine_label.setToolTip(label)
-        self.engine_label.setText(self.engine_label.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, self.engine_label.width()))
         background = self.palette().color(self.backgroundRole())
-        if getattr(self, "_flag_background", None) != background.name():
-            self._flag_background = background.name()
-            self.fallen_flag.setPixmap(flag_icon(background).pixmap(22, 22))
-        self.fallen_flag.setVisible(not game.clocks_disabled and game.game_over and remaining <= 0)
+        flag_visible = not game.clocks_disabled and game.game_over and remaining <= 0
         active = not game.clocks_disabled and game.game_started and not game.game_over and game.active_clock_color == self.color
         waiting = active and game.awaiting_clock_press
         editable = game.clocks_editable()
         first_move = game.clocks_waiting_for_first_move()
+        state_key = (
+            digits_text,
+            label,
+            active,
+            waiting,
+            editable,
+            first_move,
+            game.clocks_disabled,
+            flag_visible,
+            self.engine_label.width(),
+            background.name(),
+        )
+        if getattr(self, "_last_clock_state", None) == state_key:
+            return
+        self._last_clock_state = state_key
+        self.digits.setText(digits_text)
+        self.engine_label.setToolTip(label)
+        self.engine_label.setText(self.engine_label.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, self.engine_label.width()))
+        if getattr(self, "_flag_background", None) != background.name():
+            self._flag_background = background.name()
+            self.fallen_flag.setPixmap(flag_icon(background).pixmap(22, 22))
+        self.fallen_flag.setVisible(flag_visible)
         self.state.setText("CLICK TO EDIT" if editable else "WAITING FOR MOVE" if first_move else "PRESS CLOCK" if waiting else "RUNNING" if active else "")
         if game.clocks_disabled:
             self.state.setText('CLOCKS DISABLED')

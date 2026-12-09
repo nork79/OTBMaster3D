@@ -104,11 +104,13 @@ class SettingsActions:
     def toggle_static_evaluation(self, enabled):
         self.game.cfg["always_show_static_evaluation"] = enabled
         self.apply_visibility()
+        self.refresh_position_evaluation()
         self.game.persist()
 
     def toggle_evaluation_bar(self, enabled):
         self.game.cfg["show_evaluation_bar"] = bool(enabled)
         self.apply_visibility()
+        self.refresh_position_evaluation()
         self.game.persist()
 
     def set_fullscreen(self, enabled):
