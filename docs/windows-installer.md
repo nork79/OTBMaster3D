@@ -4,7 +4,7 @@ The installer is built with Python 3.13, PyInstaller 6.22.3 and Inno Setup 6.4.3
 The revised packaging includes the application, Python/Qt runtime, assets, Stockfish 19,
 Fairy-Stockfish 14, Rodent IV with its personalities and repertoire books, and all three
 opening books. Users do not need to install Python separately.
-The current source version is **1.9.3**. Version-specific installer assets and
+The current source version is **1.9.4**. Version-specific installer assets and
 validation belong to their matching GitHub release; do not infer installer
 availability or clean-machine validation from the source version alone. See the
 [Releases page](https://github.com/nork79/OTBMaster3D/releases) and its matching
@@ -19,7 +19,7 @@ Microsoft runtime DLL or redistributable package is included in the payload.
 For the prerequisite policy and remaining review items, see
 [Microsoft remediation](licensing/MICROSOFT_RUNTIME_REMEDIATION.md).
 This source guide does not contain a clean-machine validation result for the
-1.9.3 installer. Check the matching release's validation record before relying
+1.9.4 installer. Check the matching release's validation record before relying
 on install, upgrade, or uninstall results.
 
 It installs for the current user under `%LOCALAPPDATA%\Programs\OTBMaster3D`,
@@ -52,11 +52,11 @@ can select different installation locations while preserving the pinned inputs.
 From the repository root:
 
 ```powershell
-.\tools\build_installer.ps1 -Version 1.9.3 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\path\to\ISCC.exe'
+.\tools\build_installer.ps1 -Version 1.9.4 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\path\to\ISCC.exe'
 ```
 
-`-Version` (or `--version`) accepts arbitrary release labels, such as `1.9.3`,
-`1.9.3-beta` or `test-build`. Spaces and characters outside letters, digits,
+`-Version` (or `--version`) accepts arbitrary release labels, such as `1.9.4`,
+`1.9.4-beta` or `test-build`. Spaces and characters outside letters, digits,
 periods, underscores, plus and minus signs become hyphens for safe filenames.
 Windows numeric metadata uses the first four numbers from the label, padded
 with zeros and capped at 65535 per component; labels without numbers use
@@ -68,7 +68,7 @@ tree if a later build step fails, so a retry uses the same version.
 With the default local tool locations, run:
 
 ```powershell
-.\tools\build_installer.ps1 -Version 1.9.3
+.\tools\build_installer.ps1 -Version 1.9.4
 ```
 
 Add `-DryRun` to validate version fields and display the output path without
@@ -77,7 +77,7 @@ terminal and reports `[OK]` on completion. A failure stops the build, prints
 `[ERROR]` with the failing step and returns exit code 1. Success prints
 `[SUCCESS]` and the installer path, and returns exit code 0.
 
-The example produces `installer-output/OTBMaster3D-1.9.3-Setup.exe`.
+The example produces `installer-output/OTBMaster3D-1.9.4-Setup.exe`.
 `dist/OTBMaster3D` is the complete standalone application folder; the executable
 needs its neighbouring files. Do not copy just OTBMaster3D.exe.
 
@@ -100,7 +100,7 @@ does not replace testing on a clean Windows machine.
 ## Clean checkout procedure and source pairing
 
 For a clean build of the current source, clone the repository's default branch.
-Its application version is 1.9.3. A release build should use a reviewed clean
+Its application version is 1.9.4. A release build should use a reviewed clean
 commit and its version-matched source and dependency archives. Use the version
 from `otb_chess/version.py` unless intentionally preparing a different release;
 the build script synchronizes that value with the installer and Windows metadata.

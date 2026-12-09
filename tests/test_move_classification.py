@@ -199,6 +199,31 @@ class MoveClassificationTests(unittest.TestCase):
         after_hang.push(mv_hang)
         self.assertTrue(is_piece_sacrifice(before_hang, after_hang, mv_hang, chess.WHITE))
 
+    def test_is_piece_sacrifice_see_and_promotion_edge_cases(self):
+        cases = [
+            # Promotion capture winning a rook (dxe8=Q+ met by Kxe8) gains +400cp -> not a sacrifice
+            ("4rk2/3P4/8/8/8/8/8/4K3 w - - 0 1", "d7e8q", False),
+            # Quiet promotion deflection (e8=Q+ met by Rxe8) risks only a pawn -> not a sacrifice
+            ("3r2k1/4P3/8/8/8/8/8/4K3 w - - 0 1", "e7e8q", False),
+            # Counter-capture equal trade (Bxc6 leaving f3 knight hanging to Bxf3) -> not a sacrifice
+            ("r5k1/8/2n5/1B6/6b1/5N2/8/4K3 w - - 0 1", "b5c6", False),
+            # Counter-capture exchange sacrifice (Bxc6 leaving g3 rook hanging to Bxg3, 180cp loss) -> True
+            ("r4k2/8/2n5/1B6/7b/6R1/8/4K3 w - - 0 1", "b5c6", True),
+            # Pinned defender (d4 rook defended only by pinned e2 knight) -> True
+            ("3rr1k1/8/8/8/3R4/8/P3N3/4K3 w - - 0 1", "a2a3", True),
+            # King defending against protected attacker (e2 rook defended only by e1 king vs e8R+b5B) -> True
+            ("4r1k1/8/8/1b6/8/8/P3R3/4K3 w - - 0 1", "a2a3", True),
+            # Overloaded 1x-defended bishop (d4 attacked by c6N + g7B, defended only by f3N) -> True
+            ("6k1/6b1/2n5/8/3B4/5N2/P7/4K3 w - - 0 1", "a2a3", True),
+        ]
+        for fen, uci, expected in cases:
+            with self.subTest(fen=fen, uci=uci):
+                before = chess.Board(fen)
+                mv = chess.Move.from_uci(uci)
+                after = before.copy()
+                after.push(mv)
+                self.assertEqual(is_piece_sacrifice(before, after, mv, chess.WHITE), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

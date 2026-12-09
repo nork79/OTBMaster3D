@@ -288,7 +288,7 @@ class MoveVariationsDialog(QDialog):
         self.owner = owner
         self.setWindowTitle('Move Variations')
         self.setModal(False)
-        self.resize(440, 380)
+        self.resize(540, 380)
         self.setMinimumSize(360, 240)
         self.ply = 0
         self.move_label = ''

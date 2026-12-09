@@ -64,26 +64,69 @@ def material_balance(board, color: bool) -> int:
     return total
 
 
-def _hanging_net_loss(board, sq, mover: bool, captured_val: int = 0) -> int:
+def _lva_capture_on_square(board, sq):
+    """Return the lowest-value legal capture onto `sq`, preferring queen promotion."""
+    best_move = None
+    best_val = None
+    for mv in board.legal_moves:
+        if mv.to_square != sq:
+            continue
+        if mv.promotion is not None and mv.promotion != chess.QUEEN:
+            continue
+        attacker = board.piece_at(mv.from_square)
+        if attacker is None:
+            continue
+        attacker_val = 10000 if attacker.piece_type == chess.KING else MATERIAL_VALUES.get(attacker.piece_type, 0)
+        if best_val is None or attacker_val < best_val:
+            best_val = attacker_val
+            best_move = mv
+    return best_move
+
+
+def _see_loss_on_square(board, sq: int) -> int:
+    """Compute non-negative Static Exchange Evaluation loss for the piece currently on `sq`."""
+    if not board.is_attacked_by(board.turn, sq):
+        return 0
+    if board.piece_at(sq) is None:
+        return 0
+    first_capture = _lva_capture_on_square(board, sq)
+    if first_capture is None:
+        return 0
+
+    sim = board.copy(stack=False)
+    gains: list[int] = []
+    next_capture = first_capture
+    while next_capture is not None:
+        victim = sim.piece_at(sq)
+        if victim is None:
+            break
+        victim_val = MATERIAL_VALUES.get(victim.piece_type, 0)
+        promo_gain = (
+            MATERIAL_VALUES.get(next_capture.promotion, 0) - MATERIAL_VALUES[chess.PAWN]
+            if next_capture.promotion is not None
+            else 0
+        )
+        step_gain = victim_val + promo_gain
+        gains.append(step_gain if not gains else step_gain - gains[-1])
+        sim.push(next_capture)
+        if not sim.is_attacked_by(sim.turn, sq):
+            break
+        next_capture = _lva_capture_on_square(sim, sq)
+
+    for idx in range(len(gains) - 1, 0, -1):
+        gains[idx - 1] = -max(-gains[idx - 1], gains[idx])
+    return max(0, gains[0]) if gains else 0
+
+
+def _hanging_net_loss(board, sq, mover: bool, move_gain: int = 0) -> int:
+    if board.turn == mover:
+        return 0
     piece = board.piece_at(sq)
     if piece is None or piece.color != mover:
         return 0
-    piece_val = MATERIAL_VALUES.get(piece.piece_type, 0)
-    if piece_val < 300:
+    if MATERIAL_VALUES.get(piece.piece_type, 0) < 300:
         return 0
-    captures = [m for m in board.legal_moves if m.to_square == sq]
-    if not captures:
-        return 0
-    if not board.attackers(mover, sq):
-        return piece_val - captured_val
-    attacker_vals = [
-        MATERIAL_VALUES.get(attacker.piece_type, 0)
-        for m in captures
-        if (attacker := board.piece_at(m.from_square)) is not None
-    ]
-    if not attacker_vals:
-        return 0
-    return piece_val - captured_val - min(attacker_vals)
+    return _see_loss_on_square(board, sq) - move_gain
 
 
 def is_piece_sacrifice(board_before, board_after, move, mover: bool) -> bool:
@@ -97,12 +140,16 @@ def is_piece_sacrifice(board_before, board_after, move, mover: bool) -> bool:
     else:
         captured_val = 0
 
-    if _hanging_net_loss(board_after, to_sq, mover, captured_val) >= 170:
+    promo = getattr(move, "promotion", None)
+    promo_gain = (MATERIAL_VALUES.get(promo, 0) - MATERIAL_VALUES[chess.PAWN]) if promo is not None else 0
+    move_gain = captured_val + promo_gain
+
+    if _hanging_net_loss(board_after, to_sq, mover, move_gain) >= 170:
         return True
 
     for sq, piece in board_after.piece_map().items():
         if sq != to_sq and piece.color == mover and MATERIAL_VALUES.get(piece.piece_type, 0) >= 300:
-            if _hanging_net_loss(board_after, sq, mover, captured_val) >= 170:
+            if _hanging_net_loss(board_after, sq, mover, move_gain) >= 170:
                 return True
     return False
 

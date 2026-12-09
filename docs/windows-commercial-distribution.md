@@ -1,5 +1,5 @@
 > Historical proprietary-distribution research only. The current application is
-> GPL-3.0-only; the current project version is 1.9.3 and Windows installer
+> GPL-3.0-only; the current project version is 1.9.4 and Windows installer
 > instructions are maintained in [windows-installer.md](windows-installer.md).
 > Public downloads are listed on [GitHub Releases](https://github.com/nork79/OTBMaster3D/releases).
 > The proprietary migration and paused-build statements below do not describe

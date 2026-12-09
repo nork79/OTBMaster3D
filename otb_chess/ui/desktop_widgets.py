@@ -1,0 +1,490 @@
+"""Core desktop widgets, stylesheet, and GL board adapter for OTBMaster3D."""
+
+import math
+import threading
+import time
+
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QSurfaceFormat
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
+from PySide6.QtWidgets import (
+    QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+    QSizePolicy, QVBoxLayout,
+)
+
+from otb_chess.chess_backend import rules as chess
+from otb_chess.core.game import Chess3D
+from otb_chess.graphics.gl_primitives import setup_gl
+from otb_chess.services.position_evaluation import GameReviewEvaluator, PositionEvaluator
+from otb_chess.services.settings import ENGINE_DIR, TIME_CONTROLS, TimeControl
+from otb_chess.ui.chess_symbols import clock_engine_label, flag_icon, promotion_icon
+from otb_chess.ui.variation_preview import VariationPreview
+
+
+STYLE = """
+QMainWindow, QDialog { background: #171b22; color: #e8eaf0; }
+QWidget { font-family: 'Segoe UI'; font-size: 13px; color: #e8eaf0; }
+QMenuBar { background: #1e242e; padding: 5px 12px; }
+QMenuBar::item { padding: 7px 14px; border-radius: 4px; }
+QMenuBar::item:selected, QMenu::item:selected { background: #384354; }
+QMenu { background: #242c38; border: 1px solid #414b5b; padding: 6px; }
+QMenu::item { padding: 7px 26px; }
+QMenu::separator { height: 1px; background: #414b5b; margin: 5px; }
+QWidget#sidebar { background: #1b212b; }
+QLabel#section, QLabel#moveListEvaluation, QLabel#materialBalance { color: #a3afc1; font-size: 11px; font-weight: 600; }
+QLabel#hint, QLabel#gameStatus { color: #a3afc1; font-size: 12px; }
+QPushButton, QToolButton { background: #2b3543; border: 1px solid #3b4759;
+    border-radius: 6px; padding: 8px 12px; }
+QPushButton:hover, QToolButton:hover { background: #39475b; }
+QPushButton:disabled { color: #748095; }
+QPushButton#humanGameAction { background: transparent; border: none;
+    border-radius: 3px; padding: 2px; font-size: 12px; }
+QPushButton#humanGameAction:hover { background: #39475b; }
+QPushButton#moveNavigation { background: #2b3543; border: 1px solid #3b4759;
+    border-radius: 4px; padding: 1px 4px; font-size: 12px; font-weight: 600; }
+QPushButton#moveNavigation:hover { background: #39475b; }
+QPushButton#moveNavigation:disabled { color: #748095; background: #202834; border: 1px solid #303a49; }
+QPushButton#primary { background: #d5944a; color: #161a20; border: none; font-weight: 600; }
+QPushButton#primary:hover { background: #e5a65c; }
+QPushButton#clock { background: #252e3a; border: 2px solid #364152; padding: 8px; }
+QPushButton#clock[active="true"] { background: #333127; border: 2px solid #e5a65c; }
+QPushButton#clock[waiting="true"] { border: 2px solid #80bfab; }
+QLabel#clockDigits { font-family: 'Consolas'; font-size: 26px; font-weight: 600; }
+QTableWidget { background: #1b212b; alternate-background-color: #202834;
+    border: none; selection-background-color: #364253; gridline-color: #303a49; }
+QTreeWidget { background: #1b212b; border: none; selection-background-color: #364253; }
+QTreeWidget::item { padding: 4px 0px; }
+QTreeWidget::item:selected { background: #364253; color: #e8eaf0; }
+QTableWidget::item { padding: 3px 5px; }
+QHeaderView::section { background: #1b212b; color: #a3afc1; border: none;
+    padding: 6px 4px; font-size: 11px; font-weight: 600; }
+QSplitter::handle { background: #303a49; width: 4px; }
+QStatusBar { background: #1e242e; color: #a3afc1; }
+QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox, QPlainTextEdit, QTextEdit, QTextBrowser {
+    background: #111720; border: 1px solid #414b5b; border-radius: 4px; padding: 7px; }
+QSpinBox, QDoubleSpinBox, QSpinBox#analysisOption, QDoubleSpinBox#analysisOption, QSpinBox#engineRating, QDoubleSpinBox#engineMinThinkingTime { padding-right: 60px; }
+QComboBox QAbstractItemView { background: #242c38; selection-background-color: #414b5b; }
+QScrollBar:vertical { background: #1b212b; width: 10px; }
+QScrollBar::handle:vertical { background: #4a5668; min-height: 24px; border-radius: 4px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+QTableWidget#moveList QScrollBar:vertical { background: #111720; width: 10px; }
+QTableWidget#moveList QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
+QTableWidget#moveList QScrollBar::add-page:vertical, QTableWidget#moveList QScrollBar::sub-page:vertical { background: #111720; }
+QTableWidget#moveList QScrollBar::add-line:vertical, QTableWidget#moveList QScrollBar::sub-line:vertical { height: 0px; }
+"""
+
+
+class Value:
+    """UI-independent setting cell used by the existing game controller."""
+
+    def __init__(self, value=None):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
+
+
+class DesktopGame(VariationPreview, Chess3D):
+    """Desktop Qt binding around the 3D/2D chess controller and background engines."""
+
+    def __init__(self, widget, position_evaluator_cls=None):
+        super().__init__(render_widget=widget)
+        self.owner = widget.owner
+        for name, value in {
+            "time_control": self.cfg["time_control"], "engine_side": self.cfg["engine_side"],
+            "engine": self.cfg["engine_path"], "book": self.cfg["book_path"],
+            "clock_mode": self.clock_mode, "clock_binding": self.clock_binding,
+            "custom_initial": self.cfg["custom_initial"],
+            "custom_increment": self.cfg["custom_increment"], "board_mode": self.board_mode,
+            "piece_description": "", "background": "",
+        }.items():
+            setattr(self, name + "_var", Value(value))
+        self.engine_output = None
+        self.engine_loading = False
+        self.engine_load_result = None
+        self.analysis_engine = None
+        self.analysis_lock = threading.Lock()
+        self.analysis_revision = 0
+        self.analysis_busy = False
+        self.analysis_enabled = bool(self.cfg.get("analysis_enabled", False))
+        self.analysis_stamp = 0
+        self._move_variations_seq = 0
+        self._move_variations_result = None
+        self.closed = False
+        self.position_evaluator = (position_evaluator_cls or PositionEvaluator)()
+        self.game_review_evaluator = GameReviewEvaluator()
+
+    def choose_promotion(self, color, square):
+        dialog = QDialog(self.owner)
+        dialog.setObjectName("promotionDialog")
+        dialog.setWindowTitle("Pawn promotion")
+        layout = QVBoxLayout(dialog)
+        name = chr(ord('a') + chess.square_file(square)) + str(chess.square_rank(square) + 1)
+        layout.addWidget(QLabel(f"Promote {'White' if color else 'Black'}'s pawn on {name} to:"))
+        row = QHBoxLayout()
+        selected = None
+
+        def choose(piece_type):
+            nonlocal selected
+            selected = piece_type
+            dialog.accept()
+
+        for label, piece_type in (("Queen", chess.QUEEN), ("Rook", chess.ROOK),
+                                  ("Bishop", chess.BISHOP), ("Knight", chess.KNIGHT)):
+            button = QPushButton()
+            button.setIcon(promotion_icon(self, piece_type, color))
+            button.setIconSize(QSize(64, 64))
+            button.setFixedSize(82, 82)
+            button.setAccessibleName(label)
+            button.setObjectName("promote" + label)
+            button.setDefault(piece_type == chess.QUEEN)
+            button.clicked.connect(lambda _, p=piece_type: choose(p))
+            row.addWidget(button)
+        layout.addLayout(row)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        self.drag_piece = self.drag_world = None
+        self.was_drag = False
+        return selected if dialog.exec() == QDialog.DialogCode.Accepted else None
+
+    def try_move(self, fr, to, is_engine=False, promotion=None, is_remote=False, silent_illegal=False):
+        moved = super().try_move(fr, to, is_engine, promotion=promotion, is_remote=is_remote, silent_illegal=silent_illegal)
+        if moved:
+            self.hint_squares = ()
+            if not is_engine and not is_remote and self.online_session is not None and self.online_session.active:
+                self.owner.submit_lichess_move(self.last_local_uci_move)
+            elif not is_engine and not is_remote and getattr(self.owner, "puzzle_session", None) is not None:
+                self.owner.on_puzzle_move(self.last_local_uci_move)
+            self.owner.sync_engine_output()
+            self.owner.session.save(self, force=True)
+        return moved
+
+    def refresh_move_list(self):
+        if hasattr(self.owner, "moves"):
+            self.owner.refresh_moves()
+
+    def selected_time_control(self):
+        name = self.time_control_var.get()
+        if name != "Custom":
+            return TIME_CONTROLS.get(name, TIME_CONTROLS["Bullet 2+1"])
+        initial, increment = float(self.custom_initial_var.get()), float(self.custom_increment_var.get())
+        if not math.isfinite(initial) or not math.isfinite(increment) or initial <= 0 or increment < 0:
+            QMessageBox.warning(self.owner, "Time control", "Enter a positive duration and a nonnegative increment.")
+            return None
+        return TimeControl("Custom", initial, increment)
+
+    def choose_set(self, key):
+        try:
+            self.make_context_current()
+            self.piece_renderer.prepare(self.piece_sets[key])
+        except Exception as exc:
+            QMessageBox.warning(self.owner, "Piece set", str(exc))
+            self.owner.set_actions[self.piece_set].setChecked(True)
+            return
+        self.piece_set = key
+        self.persist()
+
+    def request_analysis(self):
+        if (self.closed or not self.analysis_enabled or self.analysis_busy
+                or (self.online_session is not None and self.online_session.active)
+                or self.owner.new_game_pending or self.owner.pending_difficulty is not None):
+            return
+        board = self.position.history()
+        token = self.analysis_position_token()
+        revision = self.analysis_revision
+        options = dict(self.cfg.get("analysis_options", {}))
+        engine_dir = self.owner._engine_dir() if hasattr(self.owner, "_engine_dir") else ENGINE_DIR
+        self.analysis_busy = True
+        self.analysis_stamp = time.perf_counter()
+
+        def worker():
+            try:
+                with self.analysis_lock:
+                    if self.closed or not self.analysis_enabled or revision != self.analysis_revision:
+                        return
+                    if self.analysis_engine is None:
+                        from otb_chess.chess_backend import uci
+                        path = next(iter(sorted(engine_dir.rglob("stockfish*.exe"))), None)
+                        if path is None:
+                            raise RuntimeError("Stockfish is unavailable in the engines folder.")
+                        self.analysis_engine = uci.Engine.open(str(path))
+                    if self.closed or not self.analysis_enabled or revision != self.analysis_revision:
+                        return
+                    info = self.analysis_engine.analyse_variations(board, **options)
+                    if (not self.closed and self.analysis_enabled and revision == self.analysis_revision
+                            and token == self.analysis_position_token()):
+                        self.engine_output_token = token
+                        self.engine_output = (board.final_fen, info, None)
+            except Exception as exc:
+                if not self.closed and revision == self.analysis_revision and token == self.analysis_position_token():
+                    self.engine_output_token = token
+                    self.engine_output = (board.final_fen, None, str(exc))
+            finally:
+                self.analysis_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def request_move_variations(self):
+        if (self.closed or (self.online_session is not None and self.online_session.active)
+                or self.owner.new_game_pending or self.owner.pending_difficulty is not None):
+            return
+        self._move_variations_seq += 1
+        seq = self._move_variations_seq
+        self._move_variations_result = None
+        if self.analysis_engine is not None:
+            self.analysis_engine.stop_search()
+        board = self.position.history()
+        token = self.analysis_position_token()
+        options = dict(self.cfg.get("analysis_options", {}))
+        options["multipv"] = max(3, int(options.get("multipv", 3)))
+        engine_dir = self.owner._engine_dir() if hasattr(self.owner, "_engine_dir") else ENGINE_DIR
+
+        def worker():
+            try:
+                with self.analysis_lock:
+                    if self.closed or seq != self._move_variations_seq:
+                        return
+                    if self.analysis_engine is None:
+                        from otb_chess.chess_backend import uci
+                        path = next(iter(sorted(engine_dir.rglob("stockfish*.exe"))), None)
+                        if path is None:
+                            raise RuntimeError("Stockfish is unavailable in the engines folder.")
+                        self.analysis_engine = uci.Engine.open(str(path))
+                    if self.closed or seq != self._move_variations_seq:
+                        return
+                    info = self.analysis_engine.analyse_variations(board, **options)
+                    if not self.closed and seq == self._move_variations_seq:
+                        self._move_variations_result = (seq, board.final_fen, token, info, None)
+            except Exception as exc:
+                if not self.closed and seq == self._move_variations_seq:
+                    self._move_variations_result = (seq, board.final_fen, token, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def load_engine_path(self, path):
+        if getattr(self.owner, "bookmark_pending", None) is not None:
+            return
+        # Analysis has its own process and lock; it can continue during opponent changes.
+        if self.engine_loading or self.engine_manager.thinking:
+            self.result_text = "Wait for the current engine search to finish."
+            return
+        self.engine_loading = True
+        self.engine_output = None
+        self.result_text = "Loading engine…"
+
+        def worker():
+            if path:
+                result = self.engine_manager.load(path)
+            else:
+                self.engine_manager.unload()
+                result = (True, "Engine unloaded")
+            self.engine_load_result = (path, result)
+            self.engine_loading = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+
+class BoardWidget(QOpenGLWidget):
+    """OpenGL widget hosting the 2D/3D board canvas and pointer interactions."""
+
+    def __init__(self, owner, position_evaluator_cls=None):
+        super().__init__(owner)
+        self.owner = owner
+        self.ready = False
+        self.cleaned = False
+        self.setMinimumSize(320, 280)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+        self.game = DesktopGame(self, position_evaluator_cls=position_evaluator_cls)
+
+    def initializeGL(self):
+        g = self.game
+        setup_gl(max(1, self.width()), max(1, self.height()))
+        try:
+            g.piece_renderer.prepare(g.piece_sets[g.piece_set])
+        except Exception as exc:
+            g.piece_set = "club"
+            g.piece_renderer.prepare(g.piece_sets["club"])
+            g.result_text = f"Using Classic Club: {exc}"
+        if g.background_image_path:
+            if not g.load_background_image(g.background_image_path, show_error=False):
+                g.background_image_path = ""
+                g.result_text = "Saved background image was not available"
+        self.ready = True
+
+    def resizeGL(self, width, height):
+        ratio = self.devicePixelRatioF()
+        self.game.width, self.game.height = max(1, round(width * ratio)), max(1, round(height * ratio))
+        setup_gl(self.game.width, self.game.height)
+
+    def paintGL(self):
+        if self.ready:
+            self.game.draw()
+
+    def wheelEvent(self, event):
+        g = self.game
+        dy = event.angleDelta().y() / 120
+        if g.board_mode == "2D":
+            g.two_d_scale = max(.4, min(2.5, g.two_d_scale * math.exp(-max(-10, min(10, dy)) * .1)))
+        else:
+            g.distance = max(7, min(22, g.distance - dy * .7))
+        g.mark_camera_dirty()
+        self.update()
+        event.accept()
+
+    def mousePressEvent(self, event):
+        g = self.game
+        if event.button() == Qt.MouseButton.RightButton and (g.selected is not None or g.premove is not None):
+            g.cancel_selection()
+            self.update()
+            event.accept()
+            return
+        if not self.ready:
+            return
+        self.setFocus()
+        self.makeCurrent()
+        pos = (event.position().x(), event.position().y())
+        bindings = {
+            Qt.MouseButton.RightButton: "Right Mouse",
+            Qt.MouseButton.MiddleButton: "Middle Mouse",
+            Qt.MouseButton.BackButton: "Mouse Button 4",
+            Qt.MouseButton.ForwardButton: "Mouse Button 5",
+        }
+        if g.clock_mode == "OTB" and bindings.get(event.button()) == g.clock_binding:
+            g.hit_clock()
+        elif event.button() == Qt.MouseButton.RightButton or (
+                event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            if not getattr(g, "fix_orientation", False):
+                g.right_drag = True
+                g.last_mouse = pos
+        elif event.button() == Qt.MouseButton.LeftButton:
+            g.left_press(pos)
+        self.update()
+
+    def mouseMoveEvent(self, event):
+        if not self.ready:
+            return
+        self.makeCurrent()
+        g = self.game
+        pos = (event.position().x(), event.position().y())
+        g.hover_square = g.square_at_mouse(pos)
+        if g.right_drag:
+            if g.board_mode == "3D" and not getattr(g, "fix_orientation", False):
+                g.yaw += (pos[0] - g.last_mouse[0]) * .009
+                g.pitch = max(math.radians(14), min(math.radians(72), g.pitch + (pos[1] - g.last_mouse[1]) * .007))
+                g.mark_camera_dirty()
+            g.last_mouse = pos
+        elif event.buttons() & Qt.MouseButton.LeftButton:
+            g.left_motion(pos)
+        self.update()
+
+    def leaveEvent(self, event):
+        self.game.hover_square = None
+        self.update()
+        super().leaveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if not self.ready:
+            return
+        self.makeCurrent()
+        g = self.game
+        if g.right_drag:
+            g.right_drag = False
+            g.mark_camera_dirty()
+        elif event.button() == Qt.MouseButton.LeftButton:
+            g.left_release((event.position().x(), event.position().y()))
+        self.update()
+
+    def cleanup(self):
+        if self.cleaned or not self.ready:
+            return
+        self.makeCurrent()
+        self.game.delete_background_texture()
+        self.game.board_surface_renderer.close()
+        self.game.piece_renderer.close()
+        self.game.flat_piece_renderer.close()
+        self.doneCurrent()
+        self.cleaned = True
+
+
+class ClockCard(QPushButton):
+    """Sidebar player clock card showing remaining time, active state, and opponent label."""
+
+    def __init__(self, name, color, owner):
+        super().__init__()
+        self.setObjectName("clock")
+        self.setMinimumHeight(76)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.color = color
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setSpacing(2)
+        row = QHBoxLayout()
+        self.name = QLabel(name.upper())
+        self.name.setObjectName("section")
+        self.engine_label = QLabel("")
+        self.engine_label.setObjectName("hint")
+        self.engine_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.state = QLabel("")
+        self.state.setObjectName("hint")
+        row.addWidget(self.name)
+        row.addWidget(self.engine_label, 1)
+        layout.addLayout(row)
+        self.digits = QLabel("0:00")
+        self.digits.setObjectName("clockDigits")
+        time_row = QHBoxLayout()
+        time_row.addWidget(self.digits)
+        self.fallen_flag = QLabel()
+        self.fallen_flag.setObjectName("fallenFlag")
+        self.fallen_flag.setPixmap(flag_icon().pixmap(22, 22))
+        self.fallen_flag.setAccessibleName("Time expired")
+        self.fallen_flag.setToolTip("Time expired")
+        self.fallen_flag.hide()
+        time_row.addWidget(self.fallen_flag)
+        time_row.addStretch()
+        layout.addLayout(time_row)
+        layout.addWidget(self.state)
+        for widget in (self.name, self.engine_label, self.state, self.digits, self.fallen_flag):
+            widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.clicked.connect(lambda: owner.edit_clock(color) if owner.game.clocks_editable() else owner.hit_clock(color))
+        self.setToolTip("In OTB mode, click the running clock after making your move.")
+
+    def refresh(self, game):
+        remaining = game.displayed_clock_time(self.color)
+        self.digits.setText('∞' if game.clocks_disabled else game.fmt_clock(remaining))
+        label = clock_engine_label(game, self.color)
+        self.engine_label.setToolTip(label)
+        self.engine_label.setText(self.engine_label.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, self.engine_label.width()))
+        background = self.palette().color(self.backgroundRole())
+        if getattr(self, "_flag_background", None) != background.name():
+            self._flag_background = background.name()
+            self.fallen_flag.setPixmap(flag_icon(background).pixmap(22, 22))
+        self.fallen_flag.setVisible(not game.clocks_disabled and game.game_over and remaining <= 0)
+        active = not game.clocks_disabled and game.game_started and not game.game_over and game.active_clock_color == self.color
+        waiting = active and game.awaiting_clock_press
+        editable = game.clocks_editable()
+        first_move = game.clocks_waiting_for_first_move()
+        self.state.setText("CLICK TO EDIT" if editable else "WAITING FOR MOVE" if first_move else "PRESS CLOCK" if waiting else "RUNNING" if active else "")
+        if game.clocks_disabled:
+            self.state.setText('CLOCKS DISABLED')
+        self.setToolTip("Click to adjust this clock before the first move or while paused." if editable else "In OTB mode, click the running clock after making your move.")
+        self.setCursor(Qt.CursorShape.PointingHandCursor if editable else Qt.CursorShape.ArrowCursor)
+        if self.property("active") != active or self.property("waiting") != waiting:
+            self.setProperty("active", active)
+            self.setProperty("waiting", waiting)
+            self.style().unpolish(self)
+            self.style().polish(self)
+
+
+def configure_graphics():
+    fmt = QSurfaceFormat()
+    fmt.setRenderableType(QSurfaceFormat.RenderableType.OpenGL)
+    fmt.setVersion(2, 1)
+    fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CompatibilityProfile)
+    fmt.setDepthBufferSize(24)
+    fmt.setSamples(4)
+    QSurfaceFormat.setDefaultFormat(fmt)

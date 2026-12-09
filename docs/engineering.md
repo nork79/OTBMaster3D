@@ -1,6 +1,6 @@
 # Engineering overview
 
-This overview describes the **1.9.3** source tree (see [CHANGELOG.md](../CHANGELOG.md)).
+This overview describes the **1.9.4** source tree (see [CHANGELOG.md](../CHANGELOG.md)).
 OTBMaster3D is a Windows desktop chess application built with Python, PySide6, and OpenGL. The
 normal application host is Qt; the retained Tk/GLFW host is used by legacy
 regression coverage, not as the standard launch path.
@@ -27,7 +27,7 @@ mutable game state rather than maintaining parallel copies.
 
 | Area | Main responsibilities |
 | --- | --- |
-| `otb_chess/ui/` | Qt desktop window, menus, dialogs, analysis, bookmarks, Lichess, puzzles, and position setup |
+| `otb_chess/ui/` | Qt desktop window shell (`desktop_ui.py`, `desktop_widgets.py`), mixin controllers (`game_controller.py`, `analysis_controller.py`, `settings_dialogs.py`, `lichess_controller.py`, `document_actions.py`), dialogs, analysis, bookmarks, Lichess, puzzles, and position setup |
 | `otb_chess/core/` | Game lifecycle, clocks, input, documents, evaluation, and appearance state |
 | `otb_chess/graphics/` | Board and piece rendering, board materials, 2D view, and picking support |
 | `otb_chess/services/` | Engine processes, settings, session recovery, bookmarks, puzzles, audio, and Lichess API access |
@@ -64,7 +64,7 @@ and [migration status](chess-backend-migration.md).
   `import_lichess_zst_stream`, and `import_lichess_hf_api`); `tools/build_puzzle_db.py`
   seeds and verifies the database. `ui/puzzle_panel.py` provides `PuzzleMenu` and
   `PuzzlePanel`, while `core/game.py`, `graphics/rendering.py`, and
-  `ui/desktop_ui.py` handle board `hint_squares` highlighting and animated
+  `ui/game_controller.py` / `ui/desktop_ui.py` handle board `hint_squares` highlighting and animated
   solution playback.
 - **Chess documents:** PGN/FEN parsing and export are routed through
   `core/documents.py`, `document_state.py`, and the notation adapter. PGN preserves
@@ -78,7 +78,7 @@ and [migration status](chess-backend-migration.md).
   Pairing seeks (confirming `/api/stream/event` readiness before submitting
   `/api/board/seek`), game history retrieval/PGN export, and Board API game
   streams. `ui/lichess_dialog.py` provides login, challenge, bot-profile, and
-  game-history UI; `desktop_ui.py` applies live events to the game controller
+  game-history UI; `ui/lichess_controller.py` applies live events to the game controller
   and enforces standard-variant limits when loading historical games.
   A live Lichess game disables local engine play and analysis.
 

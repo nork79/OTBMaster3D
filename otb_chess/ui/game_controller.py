@@ -1,0 +1,465 @@
+"""Local game lifecycle, position setup, bookmark restoration, and puzzle trainer mixin."""
+
+from copy import deepcopy
+import time
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QDialog, QMessageBox
+
+from otb_chess.chess_backend import rules as chess
+
+
+class GameActions:
+    """MainWindow mixin handling local gameplay, position setup, bookmarks, and puzzles."""
+
+    def hit_clock(self, color=None):
+        g = self.game
+        if g.clock_mode == "OTB" and (color is None or color == g.active_clock_color):
+            g.hit_clock()
+
+    def confirm(self, title, text):
+        return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+
+    def setup_position(self):
+        g = self.game
+        if g.engine_loading or self.new_game_pending:
+            g.result_text = "Wait for the engine operation to finish before setting up a position."
+            return
+        from otb_chess.ui.position_setup import PositionSetup
+        history = g.history_board()
+        replacing_game = bool(history.move_stack or g.game_over)
+        dialog = PositionSetup(self, history.root().fen(en_passant='fen'), flipped=g.board_facing == 'black')
+        dialog.orientation_changed.connect(lambda flipped: g.set_board_facing('black' if flipped else 'white'))
+        timer_running = self.timer.isActive()
+        self.timer.stop()
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                if replacing_game and not self.confirm("Setup Position", "Replace the current game with this position? The current moves will be cleared."):
+                    return
+                # Discard results from a search that began before opening the editor.
+                g.engine_manager.search_generation += 1
+                if g.engine_manager.thinking:
+                    g.engine_manager.stop_search()
+                g.pending_engine_error = None
+                g.load_document(dialog.board)
+                from otb_chess.bookmarks import capture_position
+                self.last_selected_bookmark = {
+                    "type": "bookmark", "name": "Setup position",
+                    "position": capture_position(g.board), "facing": g.board_facing,
+                }
+                g.move_animation = None
+                g.engine_output = None
+                g.reset_clock()
+                g.active_clock_color = g.board.turn
+                g.result_text = "Position ready — press Start game."
+                self.last_fen = self.last_output = self.last_search = None
+                self.refresh_moves()
+                self.session.save(g, force=True)
+                self.board_widget.update()
+        finally:
+            g.last_clock_tick = time.perf_counter()
+            dialog.deleteLater()
+            if timer_running:
+                self.timer.start()
+
+    def new_game(self, starting_fen=None):
+        g = self.game
+        if self.new_game_pending:
+            return
+        if g.online_session is not None and g.online_session.active:
+            if not self.confirm("Active Lichess Game", "Leave the active Lichess game view and start a local game?"):
+                return
+            self.leave_lichess_game()
+        elif g.board.move_stack and not self.confirm("New game", "Start a new game? The current moves will be cleared."):
+            return
+        self.new_game_pending = True
+        self.pending_start_fen = starting_fen
+        self.start_pending_game()
+
+    def start_pending_game(self):
+        if not self.new_game_pending:
+            return
+        g = self.game
+        if (g.engine_loading or g.engine_manager.thinking or g.analysis_busy
+                or g.engine_load_result is not None):
+            g.result_text = "Starting a new game when the engine is ready…"
+            return
+        self.new_game_pending = False
+        self.leave_lichess_game()
+        g.pending_engine_move = None
+        g.pending_engine_position = None
+        g.pending_engine_error = None
+        g.engine_output = None
+        g.last_engine_search = None
+        g.move_animation = None
+        g.cancel_selection()
+        self.last_fen = self.last_output = self.last_search = None
+        g.start_game(getattr(self, "pending_start_fen", None))
+        self.pending_start_fen = None
+
+    def play_pause(self):
+        if not self.game.game_started or self.game.game_over:
+            g = self.game
+            starting_fen = (g.board.fen(en_passant='fen')
+                            if not g.game_over and not g.history_board().move_stack else None)
+            self.new_game(starting_fen)
+        else:
+            self.game.stop_clock()
+
+    def human_player_color(self):
+        g = self.game
+        if g.online_session is not None and g.online_session.my_color is not None:
+            return g.online_session.my_color
+        engine_side = g.engine_side if g.engine_enabled and g.engine_manager.engine is not None else None
+        return not engine_side if engine_side is not None else g.board.turn
+
+    def refresh_game_actions(self):
+        g = self.game
+        online = g.online_session
+        online_active = online is not None and online.active
+        side = "White" if self.human_player_color() else "Black"
+        draw_label = (
+            f"Accept draw offer as {side}" if online_active and online.opponent_offered_draw
+            else f"Offer draw as {side}"
+        )
+        takeback_label = (
+            "Accept takeback request" if online_active and online.opponent_proposed_takeback
+            else "Request takeback on Lichess" if online_active
+            else "Take back one move"
+        )
+        resign_label = (
+            f"Abort or resign Lichess game ({side})" if online_active and len(g.history_board().move_stack) < 2
+            else f"Resign {side}"
+        )
+        for key, label in (("resign", resign_label), ("draw", draw_label),
+                           ("takeback", takeback_label), ("switch_sides", "Switch sides and pause")):
+            button = self.clock_actions[key]
+            button.setToolTip(label)
+            button.setAccessibleName(label)
+            button.setEnabled(self.can_switch_sides() if key == "switch_sides"
+                              else bool(g.history_board().move_stack) and (not online_active or not g.game_over) if key == "takeback"
+                              else g.game_started and not g.game_over)
+
+        if hasattr(self, "switch_sides_action"):
+            self.switch_sides_action.setEnabled(self.can_switch_sides())
+        if hasattr(self, "reset_board_button"):
+            self.reset_board_button.setEnabled(not online_active)
+        if hasattr(self, "engine_enabled_button"):
+            self.engine_enabled_button.setEnabled(not online_active)
+        reason = g.result_text
+        if g.game_over:
+            if reason.startswith('Draw -') or reason == 'Stalemate' or g._declared_result == '1/2-1/2':
+                detail = reason.removeprefix('Draw -').strip()
+                status = 'Game Drawn' + (f' - {detail}' if detail else '')
+            else:
+                status = reason.replace('resigned', 'Resigned').replace('wins on time', 'Wins on Time')
+        elif g._review_live is not None:
+            status = 'Reviewing'
+        elif online_active and online.opponent_offered_draw:
+            status = 'Opponent Offered Draw'
+        elif online_active and online.opponent_proposed_takeback:
+            status = 'Takeback Requested'
+        elif reason == 'Draw offered':
+            status = 'Draw Offered'
+        elif g.position.is_check():
+            status = 'Check'
+        elif online_active:
+            status = 'Lichess Live'
+        elif g.game_started:
+            status = 'Paused' if g.clock_paused else 'Playing'
+        else:
+            status = 'Ready'
+        self.game_status.setText(status)
+        self.game_status.setToolTip(reason)
+
+    def can_switch_sides(self):
+        g = self.game
+        if g.online_session is not None and g.online_session.active:
+            return False
+        return (g.engine_enabled and g.engine_side is not None and g.engine_manager.engine is not None
+                and not g.game_over and not g.engine_loading
+                and not getattr(self, "new_game_pending", False)
+                and getattr(self, "bookmark_pending", None) is None)
+
+    def human_game_action(self, action):
+        g = self.game
+        online = g.online_session
+        if online is not None and online.active:
+            self.lichess_game_action(action)
+            self.refresh_game_actions()
+            return
+        if action == "switch_sides":
+            if self.can_switch_sides():
+                g.switch_sides()
+                self.white_clock.refresh(g)
+                self.black_clock.refresh(g)
+        elif action == "takeback":
+            g.takeback()
+        elif action == "resign":
+            g.resign(self.human_player_color())
+        elif action == "draw":
+            g.offer_draw()
+        self.refresh_game_actions()
+
+    def resign(self):
+        g = self.game
+        if g.online_session is not None and g.online_session.active:
+            if self.confirm("Resign Lichess game", "Resign or abort the current Lichess game?"):
+                self.lichess_game_action("resign", confirmed=True)
+            return
+        if self.game.game_started and self.confirm("Resign", "Resign the current game?"):
+            self.game.resign()
+
+    def reset_board(self):
+        if self.game.online_session is not None and self.game.online_session.active:
+            self.game.result_text = "Cannot reset the board during an active Lichess game."
+            return
+        if self.game.engine_manager.thinking or self.game.engine_loading:
+            self.game.result_text = "Wait for the current engine operation to finish."
+            return
+        if not self.game.board.move_stack or self.confirm("Reset board", "Clear the current moves and reset the board?"):
+            self.leave_lichess_game()
+            self.game.pending_engine_move = None
+            self.game.last_engine_search = None
+            self.game.engine_output = None
+            self.game.reset_board()
+
+    def reset_clock(self):
+        if self.confirm("Reset clock", "Reset both clocks to the selected time control?"):
+            self.game.reset_clock()
+
+    def get_bookmark_panel(self):
+        if self.bookmark_panel is None:
+            from otb_chess.ui.bookmark_panel import BookmarkPanel
+            self.bookmark_panel = BookmarkPanel(self)
+        return self.bookmark_panel
+
+    def toggle_bookmarks(self, visible):
+        if visible:
+            self.get_bookmark_panel().show_panel()
+        elif self.bookmark_panel is not None:
+            self.bookmark_panel.hide()
+
+    def get_puzzle_panel(self):
+        if self.puzzle_panel is None:
+            from otb_chess.ui.puzzle_panel import PuzzlePanel
+            self.puzzle_panel = PuzzlePanel(self)
+        return self.puzzle_panel
+
+    def toggle_puzzles(self, visible):
+        if visible:
+            panel = self.get_puzzle_panel()
+            panel.show_panel()
+            if self.puzzle_session is None:
+                panel.load_current()
+        else:
+            self.puzzle_session = None
+            if self.puzzle_panel is not None:
+                self.puzzle_panel.hide()
+
+    def open_puzzle_category(self, category: str):
+        self.puzzles_action.setChecked(True)
+        panel = self.get_puzzle_panel()
+        panel.show_panel()
+        panel.set_category(category)
+
+    def load_puzzle(self, puzzle) -> bool:
+        if self.game.online_session is not None and self.game.online_session.active:
+            QMessageBox.information(
+                self,
+                "Online Game Active",
+                "Finish or resign the active Lichess game before starting a puzzle.",
+            )
+            return False
+        if self.game.engine_enabled:
+            self.game.engine_enabled = False
+        from otb_chess.core.documents import read_fen
+        from otb_chess.services.puzzles import PuzzleSession
+        self._puzzle_solution_seq += 1
+        self.game.hint_squares = ()
+        board = read_fen(puzzle.fen)
+        self.game.load_document(board, None)
+        self.game.paused = True
+        self.puzzle_session = PuzzleSession(puzzle)
+        self.game.result_text = f"Puzzle: {puzzle.title}"
+        self.statusBar().showMessage(puzzle.prompt_text)
+        self.board_widget.update()
+        return True
+
+    def show_puzzle_hint(self) -> bool:
+        session = self.puzzle_session
+        if session is None or session.solved:
+            return False
+        expected = session.expected_uci
+        if not expected:
+            return False
+        try:
+            mv = self.game.position.parse_uci(expected)
+        except ValueError:
+            return False
+        session.hint_used = True
+        self.game.hint_squares = (mv.from_square, mv.to_square)
+        self.board_widget.update()
+        return True
+
+    def play_puzzle_solution(self) -> bool:
+        session = self.puzzle_session
+        if session is None:
+            return False
+        remaining = list(session.puzzle.solution_uci[session.ply_index:])
+        if not remaining:
+            return False
+        self._puzzle_solution_seq += 1
+        seq = self._puzzle_solution_seq
+        self.game.hint_squares = ()
+        session.solved = True
+        self._step_puzzle_solution(remaining, seq, session)
+        return True
+
+    def _step_puzzle_solution(self, moves_left: list[str], seq: int, session):
+        if self.closing or seq != self._puzzle_solution_seq or self.puzzle_session is not session:
+            return
+        if not moves_left:
+            return
+        uci = moves_left[0]
+        try:
+            mv = self.game.position.parse_uci(uci)
+        except ValueError:
+            return
+        self.game.try_move(mv.from_square, mv.to_square, is_remote=True, promotion=mv.promotion)
+        session.ply_index += 1
+        self.board_widget.update()
+        if len(moves_left) > 1:
+            QTimer.singleShot(600, lambda: self._step_puzzle_solution(moves_left[1:], seq, session))
+
+    def on_puzzle_move(self, uci_move: str | None):
+        session = self.puzzle_session
+        if session is None or not uci_move:
+            return
+        status, reply_uci = session.evaluate_player_move(self.game.position, uci_move)
+        if status == "solved":
+            if self.puzzle_panel is not None:
+                self.puzzle_panel.notify_solved(session.puzzle)
+            self.statusBar().showMessage(f"Solved: {session.puzzle.title}")
+            return
+        if status == "continue" and reply_uci:
+            if self.puzzle_panel is not None:
+                self.puzzle_panel.set_status("Good move! Opponent replying…", color="#80bfab")
+            QTimer.singleShot(250, lambda r=reply_uci, s=session: self._play_puzzle_reply(r, s))
+            return
+        if self.puzzle_panel is not None:
+            self.puzzle_panel.set_status("Not the winning move — try again.", color="#e36d65")
+        QTimer.singleShot(250, lambda s=session: self._undo_wrong_puzzle_move(s))
+
+    def _play_puzzle_reply(self, reply_uci: str, session):
+        if self.puzzle_session is not session or self.closing:
+            return
+        try:
+            mv = self.game.position.parse_uci(reply_uci)
+        except ValueError:
+            return
+        self.game.try_move(mv.from_square, mv.to_square, is_remote=True, promotion=mv.promotion)
+        if self.puzzle_panel is not None:
+            self.puzzle_panel.set_status("Your turn — find the next move.", color="#9ba8b8")
+        self.board_widget.update()
+
+    def _undo_wrong_puzzle_move(self, session):
+        if self.puzzle_session is not session or self.closing:
+            return
+        self.game.undo()
+        self.board_widget.update()
+
+    def on_puzzle_panel_closed(self):
+        self._puzzle_solution_seq += 1
+        self.game.hint_squares = ()
+        self.puzzle_session = None
+        if hasattr(self, "puzzles_action"):
+            self.puzzles_action.setChecked(False)
+        self.board_widget.update()
+
+    def reset_board_and_clocks(self):
+        if self.bookmark_pending is not None or self.new_game_pending:
+            return
+        node = self.last_selected_bookmark
+        if node is not None and node.get("id") and self.bookmark_panel is not None:
+            try:
+                node = self.bookmark_panel.actions.collection.get(node["id"])
+            except KeyError:
+                node = None
+        if node is None:
+            from otb_chess.bookmarks import capture_position
+            node = {"type": "bookmark", "name": "Initial position",
+                    "position": capture_position(chess.Board()), "facing": self.game.board_facing}
+        self.open_bookmark(node, reset_clocks=True,
+                           facing_override=self.game.board_facing)
+
+    def open_bookmark(self, node, *, reset_clocks=False, facing_override=None):
+        from otb_chess.services.bookmark_actions import validate_restore
+        try:
+            validate_restore(node)
+            if self.bookmark_pending is not None:
+                raise ValueError("A bookmark is already opening.")
+        except (ValueError, KeyError, TypeError) as exc:
+            QMessageBox.warning(self, "Bookmarks", str(exc))
+            return
+        g = self.game
+        g.update_clock()
+        g.clock_paused = True
+        self.new_game_pending = False
+        self.pending_difficulty = None
+        self.bookmark_pending = {"node": deepcopy(node), "analysis": g.analysis_enabled,
+                                 "stage": "waiting", "reset_clocks": reset_clocks,
+                                 "facing_override": facing_override}
+        g.analysis_enabled = False
+        g.result_text = "Opening bookmark — clocks paused"
+        self.board_widget.setEnabled(False)
+        self.sidebar.setEnabled(False)
+        self.menuBar().setEnabled(False)
+        self.advance_bookmark_restore()
+
+    def advance_bookmark_restore(self):
+        pending = self.bookmark_pending
+        g = self.game
+        if pending["stage"] == "waiting":
+            # Drain existing workers before discarding their results. No position
+            # from an old search can arrive after the new board is installed.
+            if g.engine_manager.thinking or g.analysis_busy:
+                g.engine_manager.stop_search()
+            if g.engine_loading or g.engine_manager.thinking or g.analysis_busy:
+                return
+            g.engine_load_result = None
+            g.pending_engine_move = g.pending_engine_position = g.pending_engine_error = None
+            g.engine_output = None
+        try:
+            from otb_chess.services.bookmark_actions import restore_bookmark
+            self.board_widget.makeCurrent()
+            restore_node = deepcopy(pending["node"])
+            if pending["facing_override"] is not None:
+                restore_node["facing"] = pending["facing_override"]
+            restore_bookmark(g, restore_node)
+            if pending.get("reset_clocks"):
+                g.reset_clock()
+                g.active_clock_color = g.board.turn
+                g.clock_paused = True
+                g.result_text = "Reset to " + pending["node"]["name"] + " — clocks paused"
+            self.last_selected_bookmark = deepcopy(pending["node"])
+            self.last_fen = self.last_output = self.last_search = None
+            self.engine_line.clear()
+            self.refresh_moves()
+            self.refresh_difficulty_actions()
+            self.black_clock.refresh(g)
+            self.white_clock.refresh(g)
+            self.play_button.setText("Resume clock")
+            self.clock_summary.setText(f"{g.time_control_var.get()} · {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}")
+            self.statusBar().showMessage(g.result_text)
+            self.session.save(g, force=True)
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not open bookmark", str(exc))
+        finally:
+            g.clock_paused = True
+            g.analysis_enabled = pending["analysis"]
+            self.bookmark_pending = None
+            self.board_widget.setEnabled(True)
+            self.sidebar.setEnabled(True)
+            self.menuBar().setEnabled(True)
+            self.board_widget.update()

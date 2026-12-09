@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.4 - 2026-12-10
+
+- **Desktop UI Refactor**:
+  - Split `otb_chess/ui/desktop_ui.py` (3,302 → 727 lines) into focused mixin and widget modules (`desktop_widgets.py`, `lichess_controller.py`, `analysis_controller.py`, `settings_dialogs.py`, `game_controller.py`) while preserving all public imports and test compatibility hooks.
+- **Move Classification Accuracy**:
+  - Replaced the 1-ply hanging-piece heuristic in `is_piece_sacrifice()` with legal Static Exchange Evaluation (SEE) and promotion valuation accounting, eliminating false-positive sacrifices on promotions and handling pinned, King-guarded, and overloaded defenders (with regression tests in `tests/test_move_classification.py`).
+- **Move Variations Layout**:
+  - Increased the default width of `MoveVariationsDialog` from `440` px to `540` px in `otb_chess/ui/engine_analysis.py`.
+
 ## 1.9.3 - 2026-12-10
 
 - **Security Hardening**:
