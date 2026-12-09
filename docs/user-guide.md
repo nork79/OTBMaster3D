@@ -66,7 +66,7 @@ specific test run.
 For an installed copy, use the [GitHub Releases page](https://github.com/nork79/OTBMaster3D/releases)
 and choose the installer and matching source files for the same version. Check
 the version in **Help > About** against the download. The current source tree is
-version 1.9.1; clean installation, upgrade, and uninstall results must be taken
+version 1.9.3; clean installation, upgrade, and uninstall results must be taken
 from the selected release's own validation record. The app opens one window.
 The optional Stockfish setup downloads the official Windows x64 release,
 verifies its SHA-256 hash, and preserves its source and licence. Unavailable
@@ -249,8 +249,11 @@ and hides automatically during active Lichess games. Stockfish evaluates reviewe
 and end-of-game positions sequentially for **Engine → Open Evaluation Graph**, shares
 those scores with the move-list indicator so stepping through moves displays the
 matching Stockfish analysis, and labels/colors moves in the move list after a game
-completes (`??` Blunder, `?` Mistake, `!?` Interesting, `!!` Brilliant, `!` Great
-move). Both scores use pawn units from White's perspective, with
+completes (`??` Blunder, `?` Mistake, `?!` Inaccuracy, `!!` Brilliant, `!` Great
+move, evaluated with MultiPV=2 so `!`/`!!` exclude book lines, forced moves,
+and routine recaptures). Selecting any reviewed move annotated with `??`, `?`, or
+`?!` also displays a yellow arrow on the chessboard showing the engine's best
+move. Both scores use pawn units from White's perspective, with
 positive values favouring White and negative values favouring Black.
 
 ## Lichess online play
@@ -502,7 +505,7 @@ source-access instructions offline. **Help > About** shows the version, copyrigh
 and repository link. See [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).
 The application is GPL-3.0-only; recipients retain redistribution rights.
 Each installer must be paired with its exact source snapshot. Use the release
-archive for the version installed; the current 1.9.1 source branch is not a
+archive for the version installed; the current 1.9.3 source branch is not a
 substitute for an older binary's corresponding source. See
 [source access](../SOURCE_ACCESS.md) and
 [CONTRIBUTING.md](../CONTRIBUTING.md).

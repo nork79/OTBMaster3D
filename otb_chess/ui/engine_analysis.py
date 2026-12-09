@@ -474,7 +474,8 @@ class MoveVariationsDialog(QDialog):
         if exp:
             if start:
                 g.clear_variation_experiment()
-                g.step_variation(-state['index'])
+                if g.variation_preview is not None:
+                    g.step_variation(-state['index'])
             else:
                 g.step_variation(len(exp) - 1 - state['experiment_index'])
         else:

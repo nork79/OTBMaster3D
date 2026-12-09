@@ -11,7 +11,7 @@ import glfw
 import math
 import time
 from otb_chess.services.settings import BOARD_Y, PREMOVE, SELECT, TURN_INDICATOR
-from otb_chess.graphics.gl_primitives import draw_box, draw_disc, draw_glyph, draw_check_halo
+from otb_chess.graphics.gl_primitives import draw_box, draw_disc, draw_glyph, draw_check_halo, draw_move_arrow
 from OpenGL.GL import GL_COLOR_BUFFER_BIT, GL_CULL_FACE, GL_DEPTH_BUFFER_BIT, GL_DEPTH_TEST, GL_FALSE, GL_LIGHT0, GL_LIGHT1, GL_LIGHTING, GL_MODELVIEW, GL_MODELVIEW_MATRIX, GL_POSITION, GL_PROJECTION, GL_PROJECTION_MATRIX, GL_QUADS, GL_TEXTURE_2D, GL_TRUE, GL_VIEWPORT, glBegin, glBindTexture, glClear, glClearColor, glColor3f, glDepthMask, glDisable, glEnable, glEnd, glGetDoublev, glGetIntegerv, glLightfv, glLoadIdentity, glMatrixMode, glOrtho, glPopMatrix, glPushMatrix, glTexCoord2f, glTranslatef, glVertex2f
 from OpenGL.GLU import gluLookAt, gluPerspective, gluUnProject
 
@@ -276,6 +276,7 @@ class BoardRendering:
                     True,
                 )
         self.draw_legal_markers()
+        self.draw_best_move_arrow()
         glPopMatrix()
 
     def draw_legal_markers(self):
@@ -297,6 +298,19 @@ class BoardRendering:
             draw_disc(x,0.04,z,0.095,(shade,)*3)
         glDepthMask(GL_TRUE)
         glEnable(GL_DEPTH_TEST)
+
+    def draw_best_move_arrow(self):
+        if getattr(self, "preview_board", None) is not None:
+            return
+        arrow = getattr(self, "best_move_arrow", None)
+        if not arrow or len(arrow) != 2:
+            return
+        src, dst = arrow
+        if src is None or dst is None or src == dst:
+            return
+        x1, z1 = 3.5 - chess.square_file(src), chess.square_rank(src) - 3.5
+        x2, z2 = 3.5 - chess.square_file(dst), chess.square_rank(dst) - 3.5
+        draw_move_arrow(x1, z1, x2, z2)
 
     def draw_game_piece(self, piece, x, z, lifted=False):
         if piece_hidden_by_blindfold(getattr(self, "blindfold_mode", "off"), piece):

@@ -19,6 +19,16 @@ def opening_lines(folder):
     return lines
 
 
+@lru_cache(maxsize=1)
+def opening_prefixes(folder):
+    """Return every non-empty SAN move prefix present in the opening book."""
+    prefixes = set()
+    for moves in opening_lines(str(folder)):
+        for length in range(1, len(moves) + 1):
+            prefixes.add(moves[:length])
+    return frozenset(prefixes)
+
+
 def detect_opening(board, folder):
     """Return the deepest named line in this board's recorded move history."""
     replay = board.root()

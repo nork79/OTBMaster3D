@@ -6,7 +6,7 @@ no licence key, activation or purchase verification.
 
 ## Current source and version-specific downloads
 
-The current source tree identifies itself as version **1.9.1**. The
+The current source tree identifies itself as version **1.9.3**. The
 [GitHub Releases page](https://github.com/nork79/OTBMaster3D/releases) lists the
 binary releases and any source archives, dependency sources, checksums, and
 manifests published for them. Use the application archive and dependency bundle

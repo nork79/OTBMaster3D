@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.9.3 - 2026-12-10
+
+- **Security Hardening**:
+  - Escaped OAuth loopback HTML callback outputs and added `Content-Security-Policy` (`default-src 'none'`), `X-Content-Type-Options: nosniff`, and cache-control headers.
+  - Enforced HTTPS-only Lichess API/avatar/challenge endpoints, SSRF/trusted-host asset checks (`lichess.org` / `lichess1.org`), bounded HTTP response reads, username/game-ID/control-character input validation, DPAPI fallback warnings/protections, and linear-time `ply_count` parsing.
+  - Added 10 MB / 500-game PGN limits, 256-character FEN bounds, Windows reserved device-name guards for exports/saves, `.exe` and `ENGINE_DIR` boundary checks before spawning saved engines, `WaveDevice` clip/buffer allocation caps, and a 25 MB image size cap for custom backgrounds.
+  - Added regression coverage in `tests/test_security_hardening.py` and wired it into Windows CI.
+
+## 1.9.2 - 2026-12-09
+
+- Keep Stockfish variations visible when making experimental moves directly on
+  the chessboard while `MoveVariationsDialog` is open
+  (`otb_chess/ui/variation_preview.py`, `otb_chess/ui/engine_analysis.py`).
+- Display a translucent yellow best-move arrow on the 2D/3D chessboard when
+  selecting reviewed moves annotated with `??`, `?`, or `?!`
+  (`otb_chess/graphics/gl_primitives.py`, `otb_chess/graphics/rendering.py`,
+  `otb_chess/core/game.py`, `otb_chess/ui/desktop_ui.py`).
+- Align post-game move classification with Chess.com standards using MultiPV=2
+  `GameReviewEvaluator` searches (`otb_chess/engine_state.py`,
+  `otb_chess/services/position_evaluation.py`), Expected-Points win-chance
+  drops, `?!` Inaccuracy notation, opening-book/forced-move/recapture
+  exclusions (`otb_chess/chess_backend/openings.py`,
+  `otb_chess/core/move_classification.py`), and expanded piece-sacrifice
+  detection.
+- Prevent the Engine Analysis popup from automatically opening at game end when
+  releasing the Lichess fair-play lock (`otb_chess/ui/desktop_ui.py`).
+- Expand automated tests in `tests/test_move_classification.py`,
+  `tests/test_position_evaluation.py`, `tests/test_board_highlights.py`,
+  `tests/test_engine_analysis_ui.py`, and `tests/test_lichess.py`.
+
 ## 1.9.1 - 2026-12-09
 
 - Compact sidebar layout (`otb_chess/ui/desktop_ui.py`): arranged White and

@@ -86,6 +86,21 @@ class BoardHighlightTests(unittest.TestCase):
         self.assertEqual(overlay[0].args[4], (1, 0, 0))
         self.assertEqual(overlay[0].kwargs['opacity'], .60)
 
+    def test_best_move_arrow_renders_world_coords_and_hides_during_preview(self):
+        state = self.state()
+        with patch.object(rendering, "draw_move_arrow") as arrow_mock:
+            rendering.BoardRendering.draw_best_move_arrow(state)
+            arrow_mock.assert_not_called()
+
+            state.best_move_arrow = (chess.G1, chess.F3)
+            rendering.BoardRendering.draw_best_move_arrow(state)
+            arrow_mock.assert_called_once_with(-2.5, -3.5, -1.5, -1.5)
+
+            arrow_mock.reset_mock()
+            state.preview_board = Board()
+            rendering.BoardRendering.draw_best_move_arrow(state)
+            arrow_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

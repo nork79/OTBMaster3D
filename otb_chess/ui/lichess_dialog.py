@@ -3,6 +3,7 @@
 import base64
 import html
 import threading
+import urllib.parse
 import webbrowser
 from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen, QPixmap, QPolygonF
@@ -23,6 +24,8 @@ from otb_chess.services.lichess import (
     LICHESS_CHALLENGE_PRESETS,
     LICHESS_SEEK_PRESETS,
     format_bot_summary,
+    sanitize_external_url,
+    validate_game_id,
 )
 
 
@@ -638,6 +641,7 @@ class LichessChallengeDialog(QDialog):
         identity_text_col.setSpacing(3)
         self.bot_title_label = QLabel("No Bot Selected")
         self.bot_title_label.setObjectName("lichessBotTitle")
+        self.bot_title_label.setTextFormat(Qt.TextFormat.PlainText)
         self.bot_title_label.setWordWrap(True)
         self.bot_title_label.setStyleSheet("font-size: 14px; font-weight: 700;")
         identity_text_col.addWidget(self.bot_title_label)
@@ -816,7 +820,7 @@ class LichessChallengeDialog(QDialog):
                     flag_img_tag = f"<img src='{flag_uri}' width='16' height='12'> "
             loc_text = html.escape(bot.location) if bot.location else html.escape(bot.country)
             meta_parts.append(f"<b>Location:</b> {flag_img_tag}{loc_text}")
-        profile_href = bot.profile_url or f"https://lichess.org/@/{bot.username}"
+        profile_href = sanitize_external_url(bot.profile_url) or f"https://lichess.org/@/{urllib.parse.quote(bot.username, safe='')}"
         meta_parts.append(
             f"<a href='{html.escape(profile_href)}' style='color:#d5944a;'>View on Lichess (@{html.escape(bot.username)})</a>"
         )
@@ -858,9 +862,13 @@ class LichessChallengeDialog(QDialog):
                 if not link:
                     continue
                 href = link if link.startswith(("http://", "https://")) else f"https://{link}"
-                link_items.append(
-                    f"<li><a href='{html.escape(href)}' style='color:#80bfab;'>{html.escape(link)}</a></li>"
-                )
+                safe_href = sanitize_external_url(href)
+                if safe_href:
+                    link_items.append(
+                        f"<li><a href='{html.escape(safe_href)}' style='color:#80bfab;'>{html.escape(link)}</a></li>"
+                    )
+                else:
+                    link_items.append(f"<li>{html.escape(link)}</li>")
             if link_items:
                 html_blocks.append(
                     "<p style='color:#e8eaf0; margin-bottom:2px;'><b>Links &amp; Resources:</b></p>"
@@ -1394,8 +1402,17 @@ class LichessHistoryDialog(QDialog):
         summary = self._selected_game()
         if summary is None:
             return
+        try:
+            gid = validate_game_id(summary.game_id)
+        except ValueError:
+            return
         base = self.client.server_url.rstrip("/")
-        webbrowser.open(f"{base}/{summary.game_id}")
+        safe_url = sanitize_external_url(
+            f"{base}/{urllib.parse.quote(gid, safe='')}",
+            allow_localhost_http=True,
+        )
+        if safe_url:
+            webbrowser.open(safe_url)
 
     def load_selected_game(self):
         summary = self._selected_game()
@@ -1457,6 +1474,7 @@ class LichessChatDialog(QDialog):
 
         self.header_label = QLabel("Game Chat")
         self.header_label.setObjectName("lichessChatHeader")
+        self.header_label.setTextFormat(Qt.TextFormat.PlainText)
         self.header_label.setStyleSheet("font-weight: 600;")
         layout.addWidget(self.header_label)
 
@@ -1485,6 +1503,7 @@ class LichessChatDialog(QDialog):
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("lichessChatStatus")
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet("color: #9ba8b8; font-size: 11px;")
         self.status_label.hide()

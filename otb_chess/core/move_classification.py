@@ -29,7 +29,8 @@ class MoveClassification:
 
 BLUNDER = MoveClassification("??", "Blunder", "#e53935")
 MISTAKE = MoveClassification("?", "Mistake", "#fb8c00")
-INTERESTING = MoveClassification("!?", "Interesting", "#64b5f6")
+INACCURACY = MoveClassification("?!", "Inaccuracy", "#64b5f6")
+INTERESTING = INACCURACY  # Backwards-compatible alias
 BRILLIANT = MoveClassification("!!", "Brilliant", "#76ff03")
 GREAT = MoveClassification("!", "Great move", "#1e60d5")
 
@@ -63,31 +64,47 @@ def material_balance(board, color: bool) -> int:
     return total
 
 
-def is_piece_sacrifice(board_before, board_after, move, mover: bool) -> bool:
-    """Return True if `move` leaves a piece on `to_square` where the opponent can capture it for >= 200cp net gain."""
-    to_sq = move.to_square
-    moved_piece = board_after.piece_at(to_sq)
-    if moved_piece is None:
-        return False
-    moved_val = MATERIAL_VALUES.get(moved_piece.piece_type, 0)
-    if moved_val < 300:
-        return False
-    captured_piece = board_before.piece_at(to_sq)
-    captured_val = MATERIAL_VALUES.get(captured_piece.piece_type, 0) if captured_piece is not None else 0
-    captures = [m for m in board_after.legal_moves if m.to_square == to_sq]
+def _hanging_net_loss(board, sq, mover: bool, captured_val: int = 0) -> int:
+    piece = board.piece_at(sq)
+    if piece is None or piece.color != mover:
+        return 0
+    piece_val = MATERIAL_VALUES.get(piece.piece_type, 0)
+    if piece_val < 300:
+        return 0
+    captures = [m for m in board.legal_moves if m.to_square == sq]
     if not captures:
-        return False
-    defended = bool(board_after.attackers(mover, to_sq))
-    if not defended:
-        return (moved_val - captured_val) >= 200
+        return 0
+    if not board.attackers(mover, sq):
+        return piece_val - captured_val
     attacker_vals = [
         MATERIAL_VALUES.get(attacker.piece_type, 0)
         for m in captures
-        if (attacker := board_after.piece_at(m.from_square)) is not None
+        if (attacker := board.piece_at(m.from_square)) is not None
     ]
     if not attacker_vals:
-        return False
-    return (moved_val - captured_val - min(attacker_vals)) >= 200
+        return 0
+    return piece_val - captured_val - min(attacker_vals)
+
+
+def is_piece_sacrifice(board_before, board_after, move, mover: bool) -> bool:
+    """Return True if `move` leaves the moved piece or another ally piece en prise for >= 170cp net loss."""
+    to_sq = move.to_square
+    captured_piece = board_before.piece_at(to_sq)
+    if captured_piece is not None:
+        captured_val = MATERIAL_VALUES.get(captured_piece.piece_type, 0)
+    elif board_before.is_en_passant(move):
+        captured_val = MATERIAL_VALUES[chess.PAWN]
+    else:
+        captured_val = 0
+
+    if _hanging_net_loss(board_after, to_sq, mover, captured_val) >= 170:
+        return True
+
+    for sq, piece in board_after.piece_map().items():
+        if sq != to_sq and piece.color == mover and MATERIAL_VALUES.get(piece.piece_type, 0) >= 300:
+            if _hanging_net_loss(board_after, sq, mover, captured_val) >= 170:
+                return True
+    return False
 
 
 def classify_move(
@@ -98,50 +115,56 @@ def classify_move(
     ply: int,
     played_move=None,
     best_move=None,
+    second_best_score: EngineScore | None = None,
+    legal_move_count: int | None = None,
+    is_book: bool = False,
+    is_recapture: bool = False,
     material_delta: int = 0,
     is_sacrifice: bool = False,
     is_tactical: bool = False,
 ) -> MoveClassification | None:
-    """Classify a completed-game move into ??, ?, !?, !!, !, or None."""
+    """Classify a completed-game move using Chess.com-style Expected Points & MultiPV=2 gap rules."""
     before_win = score_to_win_chance(before_score, mover_is_white)
     after_win = score_to_win_chance(after_score, mover_is_white)
-    win_drop = before_win - after_win
+    win_drop = max(0.0, before_win - after_win)
 
-    before_cp = score_to_mover_cp(before_score, mover_is_white)
-    after_cp = score_to_mover_cp(after_score, mover_is_white)
-    cp_loss = max(0, before_cp - after_cp)
+    confirmed_best = best_move is not None and played_move is not None and played_move == best_move
 
-    if win_drop >= 20.0 or (abs(before_cp) < 1000 and cp_loss >= 300):
-        return BLUNDER
-    if win_drop >= 10.0 or (abs(before_cp) < 1000 and cp_loss >= 150):
-        return MISTAKE
-    if 5.0 <= win_drop < 10.0 or (abs(before_cp) < 1000 and 60 <= cp_loss < 150):
-        return INTERESTING
+    if not confirmed_best:
+        if win_drop >= 20.0:
+            return BLUNDER
+        if win_drop >= 10.0:
+            return MISTAKE
+        if win_drop >= 5.0:
+            return INACCURACY
 
-    matches_best = best_move is None or played_move == best_move
     if (
-        win_drop <= 2.0
-        and cp_loss <= 20
-        and (is_sacrifice or material_delta <= -200)
+        is_book
+        or (legal_move_count is not None and legal_move_count <= 1)
+        or not confirmed_best
+        or win_drop > 2.0
+        or second_best_score is None
+    ):
+        return None
+
+    second_win = score_to_win_chance(second_best_score, mover_is_white)
+    best_gap = before_win - second_win
+
+    if (
+        (is_sacrifice or material_delta <= -170)
+        and before_win < 85.0
         and after_win >= 50.0
-        and before_win < 90.0
-        and matches_best
+        and second_win < 85.0
+        and best_gap >= 5.0
     ):
         return BRILLIANT
 
     if (
-        win_drop <= 2.0
-        and cp_loss <= 20
-        and matches_best
-        and (ply > 4 or after_win >= 65.0 or is_tactical)
+        not is_recapture
+        and best_gap >= 15.0
+        and second_win < 85.0
+        and after_win >= 35.0
     ):
-        delivers_mate = after_score.mate is not None and ((after_score.mate > 0) == mover_is_white)
-        if (
-            delivers_mate
-            or (after_win - before_win) >= 5.0
-            or (is_tactical and after_win >= 55.0 and before_win < 88.0)
-            or (ply > 6 and abs(after_cp) >= 100 and after_win >= 55.0 and before_win < 85.0)
-        ):
-            return GREAT
+        return GREAT
 
     return None

@@ -298,38 +298,33 @@ class EngineAnalysisTests(unittest.TestCase):
             keys.append((root_fen, pos.moves))
 
         # Scores chosen to exercise:
-        # ply 1 (1. e4): routine -> None
-        # ply 2 (1... e5): routine -> None
-        # ply 3 (2. Nf3): routine -> None
-        # ply 4 (2... Nc6): Interesting (!?) -> cp loss ~90 for Black (-30 -> +60)
-        # ply 5 (3. Bb5): Mistake (?) -> cp loss ~200 for White (+60 -> -140)
-        # ply 6 (3... a6): Blunder (??) -> cp loss ~360 for Black (-140 -> +220)
-        # ply 7 (4. Bxc6): Great move (!) -> tactical capture best move turning game for White (+100 -> +280? Wait: set ply 6 after=100, ply 7 after=320)
-        # ply 8 (4... dxc6): Brilliant (!!) -> Wait: on capture b5c6 (-330 net until recapture), or Black ply 10 Qd4 forks e5 & e4!
-        # Let's assign clean scores and best moves per ply:
+        # ply 1..3: routine -> None
+        # ply 4 (2... Nc6): Inaccuracy (?!) -> win drop ~8% (-20cp -> +110cp)
+        # ply 5 (3. Bb5): Mistake (?) -> win drop ~18% (+110cp -> -70cp)
+        # ply 6 (3... a6): Blunder (??) -> win drop ~35% (-70cp -> +280cp)
+        # ply 7 (4. Bxc6): Opening book move -> None (even with mate gap over 2nd best)
+        # ply 9 (5. Nxe5): Great move (!) -> non-book, non-recapture only move (+250 vs 2nd best 0cp -> >15% gap)
         ply_evals = [
-            (EngineScore(centipawns=20), moves_list[0]),    # before ply 1
-            (EngineScore(centipawns=25), moves_list[1]),    # before ply 2 / after ply 1
-            (EngineScore(centipawns=20), moves_list[2]),    # before ply 3 / after ply 2
-            (EngineScore(centipawns=20), rules.owned_move(chess.Move.from_uci('d7d5'))),  # before ply 4 (best != Nc6)
-            (EngineScore(centipawns=110), rules.owned_move(chess.Move.from_uci('f1c4'))), # after ply 4 (Nc6 -> !?, cp loss 90)
-            (EngineScore(centipawns=-70), rules.owned_move(chess.Move.from_uci('f7f5'))), # after ply 5 (Bb5 -> ?, cp loss 180)
-            (EngineScore(centipawns=280), moves_list[6]),   # after ply 6 (a6 -> ??, cp loss 350); before ply 7 best == Bxc6
-            (EngineScore(centipawns=300), moves_list[7]),   # after ply 7 (Bxc6 is capture, wait: ply 7 before_win already high, let's check!)
-            (EngineScore(centipawns=-20), moves_list[8]),   # after ply 8 (dxc6 -> Black best=dxc6 wait after ply 7 was +300 so +300 -> -20 gains 320 for Black = !)
-            (EngineScore(centipawns=250), moves_list[9]),   # after ply 9 (Nxe5, before_win=47% -> after_win=73%, capture best -> ! for White)
-            (EngineScore(centipawns=250), None),            # after ply 10 (Qd4)
+            (EngineScore(centipawns=20), moves_list[0], EngineScore(centipawns=15)),    # before ply 1
+            (EngineScore(centipawns=25), moves_list[1], EngineScore(centipawns=20)),    # before ply 2
+            (EngineScore(centipawns=20), moves_list[2], EngineScore(centipawns=15)),    # before ply 3
+            (EngineScore(centipawns=20), rules.owned_move(chess.Move.from_uci('d7d5')), EngineScore(centipawns=25)),  # before ply 4 (best != Nc6)
+            (EngineScore(centipawns=110), rules.owned_move(chess.Move.from_uci('f1c4')), EngineScore(centipawns=120)), # after ply 4 (Nc6 -> ?!), before ply 5
+            (EngineScore(centipawns=-70), rules.owned_move(chess.Move.from_uci('f7f5')), EngineScore(centipawns=-60)),  # after ply 5 (Bb5 -> ?), before ply 6
+            (EngineScore(centipawns=280), moves_list[6], EngineScore(centipawns=0)),    # after ply 6 (a6 -> ??), before ply 7 (4. Bxc6 in book)
+            (EngineScore(mate=2), moves_list[7], EngineScore(centipawns=0)),            # after ply 7
+            (EngineScore(centipawns=250), moves_list[8], EngineScore(centipawns=0)),    # after ply 8 / before ply 9 (5. Nxe5 -> !)
+            (EngineScore(centipawns=250), moves_list[9], EngineScore(centipawns=240)),  # after ply 9
+            (EngineScore(centipawns=250), None, None),                                  # after ply 10
         ]
-        # Note ply 7->8: before_score=+300 (White +3.00 -> Black win ~25%), after_score=-20 (Black win ~52% -> Black gained >25% & recaptured B for N? wait mat_delta is +330).
-        # Let's make ply 7 have mate=+2 for White (delivers forced mate -> !), and let's test !! on a material-sacrificing move (e.g., ply 10 or separate check).
-        ply_evals[7] = (EngineScore(mate=2), moves_list[7])
 
         with patch.object(g.game_review_evaluator, 'request_game'), \
                 patch.object(g.game_review_evaluator, 'poll_all') as poll_all:
             w.request_game_evaluation()
             poll_all.return_value = [
-                (w._game_review_signature, key, EngineEvaluation(key[0], score, 14, pv=(pv,) if pv else ()), None)
-                for key, (score, pv) in zip(keys, ply_evals)
+                (w._game_review_signature, key,
+                 EngineEvaluation(key[0], score, 14, pv=(pv,) if pv else (), second_best_score=second), None)
+                for key, (score, pv, second) in zip(keys, ply_evals)
             ]
             w.poll_position_evaluation()
 
@@ -337,11 +332,11 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertEqual(w.moves.item(0, 2).text(), 'e5')
         self.assertEqual(w.moves.item(1, 1).text(), 'Nf3')
 
-        item_interesting = w.moves.item(1, 2)  # 2... Nc6 !?
-        self.assertEqual(item_interesting.text(), 'Nc6 !?')
-        self.assertEqual(item_interesting.foreground().color(), QColor('#64b5f6'))
-        self.assertIn('Interesting (!?)', item_interesting.toolTip())
-        self.assertIn('Best: d5', item_interesting.toolTip())
+        item_inaccuracy = w.moves.item(1, 2)  # 2... Nc6 ?!
+        self.assertEqual(item_inaccuracy.text(), 'Nc6 ?!')
+        self.assertEqual(item_inaccuracy.foreground().color(), QColor('#64b5f6'))
+        self.assertIn('Inaccuracy (?!)', item_inaccuracy.toolTip())
+        self.assertIn('Best: d5', item_inaccuracy.toolTip())
 
         item_mistake = w.moves.item(2, 1)  # 3. Bb5 ?
         self.assertEqual(item_mistake.text(), 'Bb5 ?')
@@ -353,10 +348,39 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertEqual(item_blunder.foreground().color(), QColor('#e53935'))
         self.assertIn('Blunder (??)', item_blunder.toolTip())
 
-        item_great = w.moves.item(3, 1)  # 4. Bxc6 !
-        self.assertEqual(item_great.text(), 'Bxc6 !')
+        # Book move 4. Bxc6 stays unannotated instead of receiving !
+        self.assertEqual(w.moves.item(3, 1).text(), 'Bxc6')
+
+        item_great = w.moves.item(4, 1)  # 5. Nxe5 !
+        self.assertEqual(item_great.text(), 'Nxe5 !')
         self.assertEqual(item_great.foreground().color(), QColor('#1e60d5'))
         self.assertIn('Great move (!)', item_great.toolTip())
+
+        # Clicking moves with non-!/!! annotations displays the yellow best-move arrow; !, unannotated, and ply 0 clear it
+        w.navigate_move(1, 2)  # 2... Nc6 ?! -> Best: d7d5
+        self.assertEqual(g.best_move_arrow, (chess.D7, chess.D5))
+        # Render both 3D and 2D frames with yellow best-move arrow active to ensure clean GL execution
+        self.widget.makeCurrent()
+        g.draw()
+        g.board_mode = '2D'
+        self.widget.makeCurrent()
+        g.draw()
+        g.board_mode = '3D'
+
+        w.navigate_move(2, 1)  # 3. Bb5 ? -> Best: f1c4
+        self.assertEqual(g.best_move_arrow, (chess.F1, chess.C4))
+
+        w.navigate_move(2, 2)  # 3... a6 ?? -> Best: f7f5
+        self.assertEqual(g.best_move_arrow, (chess.F7, chess.F5))
+
+        w.navigate_move(4, 1)  # 5. Nxe5 ! -> no arrow
+        self.assertIsNone(g.best_move_arrow)
+
+        w.navigate_move(0, 1)  # 1. e4 (unannotated) -> no arrow
+        self.assertIsNone(g.best_move_arrow)
+
+        w.navigate_history('<<')  # ply 0 -> no arrow
+        self.assertIsNone(g.best_move_arrow)
 
         # Verify Brilliant (!!) on a queen/piece sacrifice in Move List: 1. e4 e5 2. Qh5 Nc6 3. Qxf7+!
         g.start_game()
@@ -376,8 +400,11 @@ class EngineAnalysisTests(unittest.TestCase):
             sac_moves.append(owned)
             sac_pos.apply(owned)
             sac_keys.append((sac_root, sac_pos.moves))
-        # White plays Qxf7+ sacrificing Queen for Pawn (material_delta = -800) with best move and winning eval
-        w._record_stockfish_score(sac_keys[4], EngineScore(centipawns=0), 14, best_move=sac_moves[4])
+        # White plays Qxf7+ sacrificing Queen for Pawn with MultiPV=2 gap over 2nd best and winning eval
+        w._record_stockfish_score(
+            sac_keys[4], EngineScore(centipawns=250), 14,
+            best_move=sac_moves[4], second_best_score=EngineScore(centipawns=0), has_multipv=True,
+        )
         w._record_stockfish_score(sac_keys[5], EngineScore(centipawns=250), 14)
         w.refresh_moves()
         item_brilliant = w.moves.item(2, 1)  # 3. Qxf7+ !!
@@ -385,8 +412,10 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertEqual(item_brilliant.foreground().color(), QColor('#76ff03'))
         self.assertEqual(item_brilliant.background().style(), Qt.BrushStyle.NoBrush)
         self.assertIn('Brilliant (!!)', item_brilliant.toolTip())
+        w.navigate_move(2, 1)  # 3. Qxf7+ !! -> no arrow for !!
+        self.assertIsNone(g.best_move_arrow)
 
-        # Static fallback when Stockfish is unavailable
+        # Static fallback when Stockfish is unavailable does not fabricate ! without engine best_move/MultiPV=2
         g.start_game()
         with patch.object(g, 'play_game_sound'):
             for uci in ('e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'):
@@ -398,8 +427,7 @@ class EngineAnalysisTests(unittest.TestCase):
             w.request_game_evaluation()
             poll_all.return_value = [(w._game_review_signature, None, None, 'Stockfish missing')]
             w.poll_position_evaluation()
-        # Final checkmating move 4. Qxf7# is classified as Great move (!) even via static fallback
-        self.assertEqual(w.moves.item(3, 1).text(), 'Qxf7# !')
+        self.assertEqual(w.moves.item(3, 1).text(), 'Qxf7#')
 
         # Active online Lichess session suppresses move list annotations even if game_over flag toggled
         g.online_session = LichessGameSession(game_id='online1', status='started', my_color=True)
@@ -870,4 +898,80 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertIsNone(g.variation_preview)
         self.assertEqual(g.display_board.fen(), before_fen)
         self.assertEqual((g.white_time, g.black_time), (150, 140))
+        dlg.close()
+
+    def test_board_move_with_variations_dialog_open_keeps_variations(self):
+        w, g = self.window, self.game
+        g.board.push_uci('e2e4')
+        g.board.push_uci('e7e5')
+        g.game_started = True
+        g.clock_paused = True
+        w.refresh_moves()
+        before_fen = g.history_position().at_ply(0).legacy_board.fen()
+
+        evals = (
+            EngineEvaluation(before_fen, EngineScore(centipawns=30), 17,
+                             pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('d2d4', 'd7d5'))),
+            EngineEvaluation(before_fen, EngineScore(centipawns=20), 16,
+                             pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('c2c4', 'e7e5'))),
+        )
+        g.analysis_engine = Mock()
+        g.analysis_engine.analyse_variations.return_value = evals
+
+        w.open_move_variations(0, 1)
+        deadline = time.monotonic() + 2
+        while g._move_variations_result is None and time.monotonic() < deadline:
+            QTest.qWait(10)
+
+        # Making a move on the board before variations finish presenting still keeps them once presented
+        self.widget.makeCurrent()
+        with patch.object(g, 'play_game_sound'):
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.C2))
+            self.assertEqual(g.selected, chess.C2)
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.C4))
+        w.tick()
+        dlg = w.move_variations_dialog
+        self.assertEqual(g.board.fen(), before_fen)
+        self.assertEqual(g.display_board.peek().uci(), 'c2c4')
+        self.assertEqual(len(dlg.lines), 2)
+        self.assertIn('1. d4', dlg.variation_view.toPlainText())
+        self.assertIn('1. c4', dlg.variation_view.toPlainText())
+
+        # Stepping back via << clears standalone experiment cleanly while preserving variations
+        dlg.first_btn.click()
+        self.assertIsNone(g.variation_preview)
+        self.assertEqual(g.display_board.fen(), before_fen)
+        self.assertEqual(len(dlg.lines), 2)
+
+        # Play two-sided board moves directly after variations are already shown (without clicking a variation)
+        with patch.object(g, 'play_game_sound'):
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.D2))
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.D4))
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.D7))
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.D5))
+        w.tick()
+        self.assertEqual(g.board.fen(), before_fen)
+        self.assertEqual(g.display_board.peek().uci(), 'd7d5')
+        self.assertIn('Variation Preview — Exploring (+2 moves)', g.preview_description)
+        self.assertEqual(len(dlg.lines), 2)
+        self.assertIn('1. d4', dlg.variation_view.toPlainText())
+        self.assertIn('1. c4', dlg.variation_view.toPlainText())
+
+        # Stepping < twice returns to g.variation_preview is None and preserves variations
+        dlg.prev_btn.click()
+        dlg.prev_btn.click()
+        self.assertIsNone(g.variation_preview)
+        self.assertEqual(g.display_board.fen(), before_fen)
+        self.assertEqual(len(dlg.lines), 2)
+
+        # Play a board move, then click Variation 1 in the popup cleanly
+        with patch.object(g, 'play_game_sound'):
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.G1))
+            QTest.mouseClick(self.widget, Qt.MouseButton.LeftButton, pos=fixture.DesktopTests.screen(self, chess.F3))
+        w.tick()
+        self.assertEqual(len(dlg.lines), 2)
+        dlg.select_move(0, 1)
+        self.assertIsNotNone(g.variation_preview)
+        self.assertEqual(g.variation_preview['number'], 1)
+        self.assertEqual(g.display_board.peek().uci(), 'd2d4')
         dlg.close()

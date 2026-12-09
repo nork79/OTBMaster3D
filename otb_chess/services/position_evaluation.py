@@ -1,5 +1,6 @@
 """Short, independent Stockfish searches, retaining only the latest request."""
 from collections import deque
+from dataclasses import replace
 import threading
 
 from otb_chess.chess_backend import uci
@@ -18,6 +19,18 @@ def _valid_eval(info, expected_fen):
             or (info.score.mate is None and info.score.centipawns is None)):
         raise RuntimeError('Stockfish returned no position score.')
     return info
+
+
+def _rank_score(score, white_to_move: bool):
+    if score.mate is not None:
+        m = score.mate if white_to_move else -score.mate
+        if m > 0:
+            return (2, -m)
+        if m < 0:
+            return (0, -m)
+        return (1, 0)
+    cp = int(score.centipawns or 0)
+    return (1, cp if white_to_move else -cp)
 
 
 class _BaseEvaluator:
@@ -182,8 +195,20 @@ class GameReviewEvaluator(_BaseEvaluator):
                             if self._closed or signature != self._signature:
                                 break
                         results = engine.analyse_variations(
-                            history, seconds=0.35, depth=14, multipv=1, threads=1, hash_mb=32)
-                        info = _valid_eval(results[0] if results else None, history.final_fen)
+                            history, seconds=0.45, depth=14, multipv=2, threads=1, hash_mb=32)
+                        valid = [
+                            item for item in (results or ())
+                            if (item is not None and item.source_fen == history.final_fen
+                                and item.score is not None
+                                and (item.score.mate is not None or item.score.centipawns is not None))
+                        ]
+                        if not valid:
+                            _valid_eval(None, history.final_fen)
+                        white_to_move = (history.final_fen.split()[1] == 'w')
+                        valid.sort(key=lambda item: _rank_score(item.score, white_to_move), reverse=True)
+                        info = valid[0]
+                        if len(valid) >= 2:
+                            info = replace(info, second_best_score=valid[1].score)
                         with self._condition:
                             if not self._closed and signature == self._signature:
                                 self._results.append((signature, key, info, None))

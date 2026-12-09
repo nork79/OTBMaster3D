@@ -18,6 +18,7 @@ class EngineEvaluation:
     nodes: int | None = None
     nps: int | None = None
     pv: tuple[Move, ...] = ()
+    second_best_score: EngineScore | None = None
 
 
 @dataclass(frozen=True)

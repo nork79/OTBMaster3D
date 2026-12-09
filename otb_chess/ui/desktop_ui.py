@@ -513,6 +513,8 @@ class MainWindow(DocumentActions, QMainWindow):
         self._pre_lichess_state = None
         self._stockfish_scores = {}
         self._stockfish_best_moves = {}
+        self._stockfish_second_scores = {}
+        self._stockfish_multipv_keys = set()
         self._stockfish_scores_version = 0
         self._game_review_signature = None
         self._game_review_error = None
@@ -1149,19 +1151,35 @@ class MainWindow(DocumentActions, QMainWindow):
             return f"Mate {score.mate:+d}"
         return f"{score.centipawns / 100:+.2f}"
 
-    def _record_stockfish_score(self, key, score, depth=None, best_move=None):
+    def _record_stockfish_score(self, key, score, depth=None, best_move=None,
+                                second_best_score=None, has_multipv=False):
         if score is None or (score.mate is None and score.centipawns is None):
             return False
         depth_val = depth or 0
         existing = self._stockfish_scores.get(key)
         if existing is not None and existing[1] > depth_val:
-            return False
+            changed = False
+            if second_best_score is not None and key not in self._stockfish_second_scores:
+                self._stockfish_second_scores[key] = second_best_score
+                changed = True
+            if best_move is not None and key not in self._stockfish_best_moves:
+                self._stockfish_best_moves[key] = best_move
+                changed = True
+            if has_multipv:
+                self._stockfish_multipv_keys.add(key)
+            return changed
         if len(self._stockfish_scores) >= 2000 and key not in self._stockfish_scores:
             self._stockfish_scores.clear()
             self._stockfish_best_moves.clear()
+            self._stockfish_second_scores.clear()
+            self._stockfish_multipv_keys.clear()
         self._stockfish_scores[key] = (score, depth_val)
         if best_move is not None:
             self._stockfish_best_moves[key] = best_move
+        if second_best_score is not None:
+            self._stockfish_second_scores[key] = second_best_score
+        if has_multipv:
+            self._stockfish_multipv_keys.add(key)
         self._stockfish_scores_version += 1
         return True
 
@@ -1182,7 +1200,10 @@ class MainWindow(DocumentActions, QMainWindow):
             board = pos.legacy_board
             history = pos.history()
             key = (history.root_fen, history.moves)
-            if not evaluate_position(board).result and key not in self._stockfish_scores:
+            if not evaluate_position(board).result and (
+                key not in self._stockfish_scores
+                or (self.game.game_over and key not in self._stockfish_multipv_keys)
+            ):
                 items.append((key, history))
             if index < len(history_board.move_stack):
                 pos.apply(chess.owned_move(history_board.move_stack[index]))
@@ -1246,7 +1267,10 @@ class MainWindow(DocumentActions, QMainWindow):
             if sig == self._game_review_signature:
                 if not error and info is not None and info.score is not None:
                     best_move = info.pv[0] if info.pv else None
-                    if self._record_stockfish_score(key, info.score, info.depth, best_move=best_move):
+                    if self._record_stockfish_score(
+                        key, info.score, info.depth, best_move=best_move,
+                        second_best_score=info.second_best_score, has_multipv=True,
+                    ):
                         scores_updated = True
                 elif error and self._game_review_error != error:
                     self._game_review_error = error
@@ -1311,13 +1335,24 @@ class MainWindow(DocumentActions, QMainWindow):
         online_active = self.game.online_session is not None and self.game.online_session.active
         annotate = bool(self.game.game_over and not online_active)
         fallback = bool(self._game_review_error)
+        is_standard_root = False
+        book_prefixes = frozenset()
+        if annotate:
+            from otb_chess.chess_backend.openings import opening_prefixes
+            is_standard_root = (root_fen.split()[:4] == ChessPosition().legacy_board.fen().split()[:4])
+            if is_standard_root:
+                book_prefixes = opening_prefixes(str(APP_DIR / "books" / "sources"))
         starts_black = bool(history.move_stack) and pos.legacy_board.turn == chess.BLACK
         needed_rows = ((len(history.move_stack) + (2 if starts_black else 1)) // 2) if history.move_stack else 0
         if self.moves.rowCount() != needed_rows:
             self.moves.setRowCount(needed_rows)
         current = None
         active_row = None
+        active_best_arrow = None
         last_column = None
+        san_history = []
+        prev_move = None
+        prev_was_capture = False
         row = -1
         for ply,move in enumerate(history.move_stack,1):
             board = pos.legacy_board
@@ -1341,19 +1376,28 @@ class MainWindow(DocumentActions, QMainWindow):
             san_text = notation.san(board.fen(), owned_mv)
             classification = None
             best_san = ""
+            best_move_candidate = None
             if annotate:
                 before_key = (root_fen, pos.moves)
                 before_score = self._ply_eval_score(pos, before_key, allow_static_fallback=fallback)
                 best_move = self._stockfish_best_moves.get(before_key)
+                second_best_score = self._stockfish_second_scores.get(before_key)
                 board_before = pos.copy().legacy_board
+                legal_move_count = board_before.legal_moves.count()
+                is_recapture = prev_was_capture and prev_move is not None and owned_mv.to_square == prev_move.to_square
+                san_history.append(san_text)
+                is_book = is_standard_root and tuple(san_history) in book_prefixes
                 details = pos.move_details(owned_mv)
                 if best_move is not None and best_move != owned_mv and pos.is_legal(best_move):
                     best_san = notation.san(board.fen(), best_move)
+                    best_move_candidate = (best_move.from_square, best_move.to_square)
                 pos.apply(owned_mv)
                 after_key = (root_fen, pos.moves)
                 after_score = self._ply_eval_score(pos, after_key, allow_static_fallback=fallback)
                 sacrificed = is_piece_sacrifice(board_before, pos.legacy_board, owned_mv, mover)
                 is_tactical = details.capture or owned_mv.promotion is not None or pos.is_check()
+                prev_move = owned_mv
+                prev_was_capture = details.capture
                 if before_score is not None and after_score is not None:
                     classification = classify_move(
                         before_score,
@@ -1362,6 +1406,10 @@ class MainWindow(DocumentActions, QMainWindow):
                         ply=ply,
                         played_move=owned_mv,
                         best_move=best_move,
+                        second_best_score=second_best_score,
+                        legal_move_count=legal_move_count,
+                        is_book=is_book,
+                        is_recapture=is_recapture,
                         is_sacrifice=sacrificed,
                         is_tactical=is_tactical,
                     )
@@ -1391,6 +1439,9 @@ class MainWindow(DocumentActions, QMainWindow):
             if is_active:
                 active_row = row
                 current = item
+                if (classification is not None and classification.symbol not in ("!", "!!")
+                        and best_move_candidate is not None):
+                    active_best_arrow = best_move_candidate
         if starts_black and self.moves.item(0, 1) is not None:
             self.moves.takeItem(0, 1)
         if needed_rows and last_column == 1 and self.moves.item(row, 2) is not None:
@@ -1402,6 +1453,10 @@ class MainWindow(DocumentActions, QMainWindow):
                 num_font.setBold(True)
                 num_item.setFont(num_font)
                 num_item.setForeground(QColor("#ffffff"))
+        if getattr(self.game, "best_move_arrow", None) != active_best_arrow:
+            self.game.best_move_arrow = active_best_arrow
+            if hasattr(self, "board_widget"):
+                self.board_widget.update()
         if current:
             self.moves.scrollToItem(current)
 
@@ -2076,7 +2131,7 @@ class MainWindow(DocumentActions, QMainWindow):
         if saved is not None:
             self.game.engine_enabled = bool(saved.get("engine_enabled", True))
             if saved.get("analysis_enabled"):
-                self.toggle_analysis(True)
+                self.toggle_analysis(True, open_window=False)
         self.refresh_position_evaluation()
 
     def refresh_lichess_post_game_ratings(self, game_id: str):
@@ -2955,7 +3010,7 @@ class MainWindow(DocumentActions, QMainWindow):
             action.setChecked(key == profile)
         g.persist()
 
-    def toggle_analysis(self, enabled):
+    def toggle_analysis(self, enabled, *, open_window=True):
         if enabled and self.game.online_session is not None and self.game.online_session.active:
             self.analysis_action.setChecked(False)
             self.analysis_button.setChecked(False)
@@ -2971,7 +3026,8 @@ class MainWindow(DocumentActions, QMainWindow):
         self.analysis_button.setChecked(enabled)
         self.analysis_button.setText("Stop analysis" if enabled else "Start analysis")
         if enabled:
-            self.open_engine_analysis()
+            if open_window:
+                self.open_engine_analysis()
         else:
             self.engine_metrics.setText("Analysis paused")
 

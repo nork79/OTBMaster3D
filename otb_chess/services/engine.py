@@ -7,6 +7,7 @@ from otb_chess.engine_identity import identify_engine
 from pathlib import Path
 from copy import deepcopy
 import logging
+import sys
 import threading
 import time
 
@@ -25,9 +26,14 @@ class EngineManager:
         self.unload()
         try:
             from otb_chess.services.difficulty import DIFFICULTIES, engine_path
+            candidate_path = Path(path)
+            if not candidate_path.is_file():
+                raise ValueError("Engine executable does not exist.")
+            if sys.platform == "win32" and candidate_path.suffix.lower() != ".exe":
+                raise ValueError("Engine executable must be a .exe file.")
             key = self.app.cfg.get("engine_difficulty", "custom")
             preset = DIFFICULTIES.get(key)
-            if preset and preset.engine == 'fairy-stockfish' and Path(path).resolve() != engine_path(key).resolve():
+            if preset and preset.engine == 'fairy-stockfish' and candidate_path.resolve() != engine_path(key).resolve():
                 raise ValueError('Select the bundled practice engine for this preset.')
             self.engine = uci.Engine.open(path)
             self.engine.practice_skill = preset.skill if preset and preset.engine == 'stockfish' else None
@@ -99,18 +105,31 @@ class EngineManager:
             engine_id = config["engine_id"]
             if engine_id not in ("stockfish", "fairy-stockfish", "rodent"):
                 raise ValueError("Only Stockfish and Fairy-Stockfish, plus Rodent IV, are supported.")
-            path = Path(config.get("executable", ""))
-            if not path.is_file():
-                if engine_id == "stockfish":
-                    path = next(iter(sorted(ENGINE_DIR.rglob("stockfish*.exe"))), path)
-            if not path.is_file():
-                raise ValueError("Engine executable is unavailable.")
             settings = config.get("settings", {})
             allowed = {"uci_options"}
             if engine_id == "rodent":
                 allowed.add("rodent")
             if set(settings) - allowed:
                 raise ValueError("This engine's saved configuration system is not supported yet.")
+            path = Path(config.get("executable", ""))
+            engine_root = ENGINE_DIR.resolve()
+            path_trusted = False
+            if path.is_file():
+                try:
+                    resolved_path = path.resolve()
+                    path_trusted = resolved_path.is_relative_to(engine_root) and (
+                        sys.platform != "win32" or resolved_path.suffix.lower() == ".exe"
+                    )
+                except OSError:
+                    path_trusted = False
+            if not path_trusted:
+                if engine_id == "stockfish":
+                    fallback_sf = next(iter(sorted(ENGINE_DIR.rglob("stockfish*.exe"))), None)
+                    if fallback_sf is not None and fallback_sf.is_file():
+                        path = fallback_sf
+                        path_trusted = True
+            if not path_trusted or not path.is_file():
+                raise ValueError("Saved engine executable is unavailable or outside the engines directory.")
             options = settings.get("uci_options", {})
             candidate = uci.Engine.open(str(path))
             identity = identify_engine(candidate.configuration_snapshot()["name"], path)

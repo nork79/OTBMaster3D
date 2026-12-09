@@ -4,6 +4,14 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
 from otb_chess.core.documents import read_pgn, read_fen
 
+MAX_NOTATION_FILE_BYTES = 10 * 1024 * 1024
+MAX_FEN_CHARS = 256
+_WINDOWS_RESERVED_NAMES = frozenset({
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+})
+
 
 class DocumentActions:
     def edit_game_details(self):
@@ -61,8 +69,12 @@ class DocumentActions:
         try:
             document = None
             if kind == "fen":
+                if len(text.strip()) > MAX_FEN_CHARS:
+                    raise ValueError("FEN string is too long.")
                 board = read_fen(text)
             else:
+                if len(text) > MAX_NOTATION_FILE_BYTES:
+                    raise ValueError("PGN content exceeds the 10 MB size limit.")
                 games = read_pgn(text)
                 index = 0
                 if len(games) > 1:
@@ -91,7 +103,11 @@ class DocumentActions:
         path,_ = QFileDialog.getOpenFileName(self,"Open game or position","","Chess notation (*.pgn *.fen);;PGN (*.pgn);;FEN (*.fen)")
         if path:
             try:
-                self.import_notation(Path(path).read_text(encoding="utf-8-sig"),Path(path).suffix.lower().lstrip('.'))
+                file_path = Path(path)
+                if file_path.stat().st_size > MAX_NOTATION_FILE_BYTES:
+                    QMessageBox.warning(self, "Could not open file", "File exceeds the 10 MB size limit.")
+                    return
+                self.import_notation(file_path.read_text(encoding="utf-8-sig"), file_path.suffix.lower().lstrip('.'))
             except (OSError,UnicodeError) as exc:
                 QMessageBox.warning(self,"Could not open file",str(exc))
 
@@ -99,6 +115,9 @@ class DocumentActions:
         path,_ = QFileDialog.getSaveFileName(self,f"Save {kind.upper()}",f"game.{kind}",f"{kind.upper()} (*.{kind})")
         if path:
             target = Path(path)
+            if target.stem.upper() in _WINDOWS_RESERVED_NAMES:
+                QMessageBox.warning(self, "Could not save file", "Cannot save to a reserved Windows device name.")
+                return
             if not target.suffix:
                 target = target.with_suffix('.'+kind)
                 if target.exists() and not self.confirm("Replace file",f"Replace {target.name}?"):

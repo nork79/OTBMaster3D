@@ -137,6 +137,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.target_y = 0.25
         self.selected = self.drag_piece = self.drag_world = self.left_down_pos = None
         self.hint_squares = ()
+        self.best_move_arrow = None
         self.was_drag = False
         self.right_drag = False
         self.ctrl_left_rotate = False

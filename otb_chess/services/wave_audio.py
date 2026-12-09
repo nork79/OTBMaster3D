@@ -15,6 +15,8 @@ def read_clip(path):
     with wave.open(str(path), 'rb') as wav:
         if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
             raise ValueError(f'Unsupported sound format: {path}')
+        if wav.getnframes() > RATE * 30:
+            raise ValueError(f'Sound clip exceeds maximum length: {path}')
         return array.array('h', wav.readframes(wav.getnframes()))
 
 
@@ -97,6 +99,8 @@ class WaveDevice:
         for header, data in self.buffers:
             if not header.flags & 0x10:  # WHDR_INQUEUE; never overwrite in-flight PCM.
                 pcm = mixer.render(FRAMES)
+                if len(pcm) > header.length:
+                    raise ValueError('Rendered PCM frame exceeds allocated wave buffer.')
                 c.memmove(data, pcm, len(pcm))
                 self.check(self.api.waveOutWrite(self.handle, c.byref(header), c.sizeof(header)))
 

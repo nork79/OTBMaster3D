@@ -130,3 +130,22 @@ class GameReviewEvaluatorTests(unittest.TestCase):
         self.evaluator.close()
         self.engine.quit.assert_called_once()
         self.assertFalse(self.evaluator._thread.is_alive())
+
+    def test_game_review_uses_multipv2_and_populates_second_best_score(self):
+        pos = ChessPosition()
+        h = pos.history()
+        top = EngineEvaluation(h.final_fen, EngineScore(centipawns=180), 14)
+        second = EngineEvaluation(h.final_fen, EngineScore(centipawns=20), 14)
+        self.engine.analyse_variations.return_value = (second, top)
+        self.evaluator.request_game(('sig_mpv',), [((h.root_fen, h.moves), h)])
+        collected = []
+        deadline = time.monotonic() + 3
+        while not collected and time.monotonic() < deadline:
+            collected.extend(self.evaluator.poll_all())
+            time.sleep(.01)
+        self.assertEqual(len(collected), 1)
+        self.engine.analyse_variations.assert_called_with(
+            h, seconds=0.45, depth=14, multipv=2, threads=1, hash_mb=32)
+        info = collected[0][2]
+        self.assertEqual(info.score, EngineScore(centipawns=180))
+        self.assertEqual(info.second_best_score, EngineScore(centipawns=20))

@@ -214,6 +214,62 @@ def draw_check_halo(x, z):
     gl.glPopAttrib()
 
 
+def draw_move_arrow(x1, z1, x2, z2, color=(1.0, 0.84, 0.08), alpha=0.82, y=0.065):
+    """Draw a translucent horizontal arrow between two board-plane positions."""
+    dx = x2 - x1
+    dz = z2 - z1
+    dist = math.hypot(dx, dz)
+    if dist < 1e-6:
+        return
+    ux, uz = dx / dist, dz / dist
+    px, pz = -uz, ux
+    start_inset = min(0.16, dist * 0.16)
+    head_len = min(0.38, dist * 0.42)
+    shaft_half_w = 0.105
+    head_half_w = 0.24
+    sx, sz = x1 + ux * start_inset, z1 + uz * start_inset
+    neck_x, neck_z = x2 - ux * head_len, z2 - uz * head_len
+    base_l = (sx + px * shaft_half_w, y, sz + pz * shaft_half_w)
+    base_r = (sx - px * shaft_half_w, y, sz - pz * shaft_half_w)
+    neck_l = (neck_x + px * shaft_half_w, y, neck_z + pz * shaft_half_w)
+    neck_r = (neck_x - px * shaft_half_w, y, neck_z - pz * shaft_half_w)
+    wing_l = (neck_x + px * head_half_w, y, neck_z + pz * head_half_w)
+    wing_r = (neck_x - px * head_half_w, y, neck_z - pz * head_half_w)
+    tip = (x2, y, z2)
+
+    from OpenGL import GL as gl
+    gl.glPushAttrib(
+        gl.GL_ENABLE_BIT | gl.GL_COLOR_BUFFER_BIT | gl.GL_DEPTH_BUFFER_BIT
+        | gl.GL_CURRENT_BIT | gl.GL_LINE_BIT
+    )
+    gl.glDisable(gl.GL_LIGHTING)
+    gl.glDisable(gl.GL_TEXTURE_2D)
+    gl.glDisable(gl.GL_CULL_FACE)
+    gl.glDisable(gl.GL_DEPTH_TEST)
+    gl.glEnable(gl.GL_BLEND)
+    gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+    gl.glDepthMask(gl.GL_FALSE)
+
+    gl.glColor4f(color[0], color[1], color[2], alpha)
+    gl.glBegin(gl.GL_QUADS)
+    for v in (base_l, base_r, neck_r, neck_l):
+        gl.glVertex3f(*v)
+    gl.glEnd()
+
+    gl.glBegin(gl.GL_TRIANGLES)
+    for v in (wing_l, tip, wing_r):
+        gl.glVertex3f(*v)
+    gl.glEnd()
+
+    gl.glLineWidth(1.8)
+    gl.glColor4f(0.58, 0.42, 0.0, 0.85)
+    gl.glBegin(gl.GL_LINE_LOOP)
+    for v in (base_l, neck_l, wing_l, tip, wing_r, neck_r, base_r):
+        gl.glVertex3f(*v)
+    gl.glEnd()
+    gl.glPopAttrib()
+
+
 def draw_glyph(ch, x, y, z, view_yaw, scale=0.18):
     """Draw a board label flat on the board and readable from the current view."""
     segs = GLYPHS.get(ch.upper())

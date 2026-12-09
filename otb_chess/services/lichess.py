@@ -5,6 +5,7 @@ import base64
 from dataclasses import dataclass, field
 from datetime import datetime
 import hashlib
+import html
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
@@ -27,6 +28,88 @@ from otb_chess.version import __version__
 log = logging.getLogger(__name__)
 
 LICHESS_SCOPES = "board:play challenge:read challenge:write"
+
+MAX_JSON_BYTES = 2 * 1024 * 1024
+MAX_NDJSON_BYTES = 10 * 1024 * 1024
+MAX_ASSET_BYTES = 2 * 1024 * 1024
+MAX_ERROR_BYTES = 64 * 1024
+MAX_PROTECTED_TOKEN_CHARS = 16384
+TRUSTED_ASSET_HOSTS = frozenset({"lichess1.org", "lichess.org", "github.com", "avatars.githubusercontent.com"})
+_LOCALHOST_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,29}$")
+_GAME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,32}$")
+_FLAIR_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_COUNTRY_RE = re.compile(r"^[A-Za-z0-9_-]{2,16}$")
+_GITHUB_OWNER_RE = re.compile(r"https://(?:www\.)?github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))(?:/|$|\s)", re.IGNORECASE)
+
+
+def validate_lichess_username(username: str) -> str:
+    clean = (username or "").strip()
+    if not clean or not _USERNAME_RE.fullmatch(clean):
+        raise ValueError(
+            "Lichess username must be 2-30 characters using letters, digits, hyphens, or underscores."
+        )
+    return clean
+
+
+def validate_game_id(game_id: str) -> str:
+    clean = (game_id or "").strip()
+    if not clean or not _GAME_ID_RE.fullmatch(clean):
+        raise ValueError("Invalid Lichess game ID.")
+    return clean
+
+
+def sanitize_external_url(url: str, *, allow_localhost_http: bool = False) -> str | None:
+    candidate = (url or "").strip()
+    if not candidate or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in candidate):
+        return None
+    try:
+        parsed = urllib.parse.urlparse(candidate)
+    except ValueError:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme == "https":
+        return candidate
+    if allow_localhost_http and scheme == "http" and host in _LOCALHOST_HOSTS:
+        return candidate
+    return None
+
+
+def _is_safe_asset_url(url: str) -> bool:
+    clean = sanitize_external_url(url, allow_localhost_http=False)
+    if not clean:
+        return False
+    parsed = urllib.parse.urlparse(clean)
+    host = (parsed.hostname or "").lower()
+    if host not in TRUSTED_ASSET_HOSTS:
+        return False
+    if parsed.path.lower().endswith(".svg"):
+        return False
+    return True
+
+
+def _read_bounded(response, max_bytes: int) -> bytes:
+    reader = getattr(response, "read", None)
+    if reader is None:
+        return b""
+    try:
+        raw = reader(max_bytes + 1)
+    except TypeError:
+        raw = reader()
+    if isinstance(raw, str):
+        data = raw.encode("utf-8", errors="replace")
+    elif isinstance(raw, (bytes, bytearray)):
+        data = bytes(raw)
+    else:
+        data = bytes(raw or b"")
+    if len(data) > max_bytes:
+        raise ValueError("Response size exceeded safety limit.")
+    return data
 
 # Common time controls from settings.TIME_CONTROLS.
 # Direct challenges (/api/challenge/*) accept Blitz, Rapid, and Classical (Bullet/Hyperbullet are not supported).
@@ -111,6 +194,7 @@ class LichessChallengeOptions:
             opponent = (self.opponent_username or "").strip()
             if not opponent:
                 raise ValueError("Enter a Lichess username to challenge.")
+            validate_lichess_username(opponent)
             return {
                 "rated": "true" if self.rated else "false",
                 "clock.limit": str(limit_sec),
@@ -326,39 +410,29 @@ class LichessAccount:
         return f"{self.title} {self.username}".strip() if self.title else self.username
 
     def asset_urls(self) -> dict[str, str]:
-        """Return candidate Lichess imagery/asset URLs ('avatar', 'flair', 'flag') for this account/bot."""
+        """Return candidate trusted Lichess/GitHub imagery URLs ('avatar', 'flair', 'flag') for this account/bot."""
         urls: dict[str, str] = {}
         flair_clean = (self.flair or "").strip()
-        if flair_clean:
-            urls["flair"] = f"https://lichess1.org/assets/flair/img/{flair_clean}.webp"
+        if flair_clean and ".." not in flair_clean and _FLAIR_RE.fullmatch(flair_clean):
+            urls["flair"] = f"https://lichess1.org/assets/flair/img/{urllib.parse.quote(flair_clean, safe='._-')}.webp"
         country_clean = (self.country or "").strip()
-        if country_clean:
-            urls["flag"] = f"https://lichess1.org/assets/images/flags/{country_clean}.png"
+        if country_clean and ".." not in country_clean and _COUNTRY_RE.fullmatch(country_clean):
+            urls["flag"] = f"https://lichess1.org/assets/images/flags/{urllib.parse.quote(country_clean, safe='_-')}.png"
         avatar = (self.image_url or "").strip()
+        if avatar and not _is_safe_asset_url(avatar):
+            avatar = ""
         if not avatar:
             combined_text = f"{self.bio}\n{self.links}"
-            img_match = re.search(
-                r"https?://[^\s<>\"']+\.(?:png|jpg|jpeg|webp|gif|svg)(?:\?[^\s<>\"']*)?",
-                combined_text,
-                re.IGNORECASE,
-            )
-            if img_match:
-                avatar = img_match.group(0)
-            else:
-                gh_match = re.search(
-                    r"https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)",
-                    combined_text,
-                    re.IGNORECASE,
-                )
-                if gh_match:
-                    owner = gh_match.group(1)
-                    if owner.lower() not in ("topics", "features", "orgs", "settings", "marketplace"):
-                        avatar = f"https://github.com/{owner}.png?size=128"
+            gh_match = _GITHUB_OWNER_RE.search(combined_text)
+            if gh_match:
+                owner = gh_match.group(1)
+                if owner.lower() not in ("topics", "features", "orgs", "settings", "marketplace"):
+                    avatar = f"https://github.com/{owner}.png?size=128"
         if not avatar and "flair" in urls:
             avatar = urls["flair"]
-        if avatar:
+        if avatar and _is_safe_asset_url(avatar):
             urls["avatar"] = avatar
-        return urls
+        return {k: v for k, v in urls.items() if _is_safe_asset_url(v)}
 
     @classmethod
     def from_api(cls, payload: dict) -> "LichessAccount":
@@ -493,20 +567,25 @@ class LichessLoginParameters:
     username: str = ""
 
     def normalized_url(self) -> str:
-        url = (self.server_url or settings.DEFAULT_LICHESS_URL).strip().rstrip("/")
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in ("https", "http") or not parsed.netloc:
-            raise ValueError("Lichess server URL must start with https:// or http://.")
-        return url
+        raw = (self.server_url or settings.DEFAULT_LICHESS_URL).strip().rstrip("/")
+        clean = sanitize_external_url(raw, allow_localhost_http=True)
+        if not clean:
+            raise ValueError("Lichess server URL must start with https:// (or http:// for localhost only).")
+        return clean.rstrip("/")
 
     def normalized_client_id(self) -> str:
         cid = (self.client_id or settings.DEFAULT_LICHESS_CLIENT_ID).strip()
         if not cid:
             raise ValueError("Client ID cannot be empty.")
+        if len(cid) > 128 or any(ord(c) < 32 or ord(c) == 127 for c in cid):
+            raise ValueError("Client ID contains invalid characters.")
         return cid
 
     def normalized_token(self) -> str:
-        return (self.token or "").strip()
+        token = (self.token or "").strip()
+        if len(token) > 512 or any(ord(c) < 32 or ord(c) == 127 for c in token):
+            raise ValueError("Lichess token contains invalid characters.")
+        return token
 
 
 def parse_cli_login_args(argv=None) -> tuple[LichessLoginParameters | None, list[str]]:
@@ -577,8 +656,8 @@ class WindowsDPAPIProtector(CredentialProtector):
                 ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
             ]
 
-        crypt32 = ctypes.windll.crypt32
-        kernel32 = ctypes.windll.kernel32
+        crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         crypt32.CryptProtectData.argtypes = [
             ctypes.POINTER(_DATA_BLOB),
             wintypes.LPCWSTR,
@@ -633,7 +712,7 @@ class WindowsDPAPIProtector(CredentialProtector):
             )
 
         if not ok:
-            err = ctypes.GetLastError()
+            err = ctypes.get_last_error()
             action = "encryption" if encrypt else "decryption"
             raise CredentialProtectionError(f"Windows DPAPI {action} failed (code {err}).")
 
@@ -653,6 +732,8 @@ class WindowsDPAPIProtector(CredentialProtector):
     def unprotect(self, protected: str) -> str:
         if not isinstance(protected, str) or not protected.strip():
             raise CredentialProtectionError("Encrypted Lichess token payload is missing.")
+        if len(protected) > MAX_PROTECTED_TOKEN_CHARS:
+            raise CredentialProtectionError("Encrypted Lichess token payload exceeds maximum size.")
         try:
             encrypted = base64.b64decode(protected.strip().encode("ascii"), validate=True)
         except Exception as exc:
@@ -829,22 +910,28 @@ class _OAuthCallbackHandler(BaseHTTPRequestHandler):
         )
         success = bool(self.server.oauth_result.get("code") and not self.server.oauth_result.get("error"))
         title = "Login Successful" if success else "Login Cancelled"
-        error_desc = self.server.oauth_result.get("error_description") or self.server.oauth_result.get("error")
+        error_desc = str(
+            self.server.oauth_result.get("error_description") or self.server.oauth_result.get("error") or ""
+        )[:200]
         message = (
             "You are now signed in to Lichess in OTBMaster3D. You can close this browser tab."
             if success else f"Lichess authorization did not complete ({error_desc or 'cancelled'})."
         )
+        safe_title = html.escape(title, quote=True)
+        safe_message = html.escape(message, quote=True)
         body = (
             "<!DOCTYPE html><html><head><meta charset='utf-8'>"
-            f"<title>OTBMaster3D - {title}</title>"
+            f"<title>OTBMaster3D - {safe_title}</title>"
             "<style>body{background:#171b22;color:#e8eaf0;font-family:'Segoe UI',sans-serif;"
             "display:flex;align-items:center;justify-content:center;height:100vh;margin:0;}"
             ".card{background:#1e242e;border:1px solid #414b5b;border-radius:8px;padding:28px 36px;"
             "max-width:440px;text-align:center;}h2{color:#d5944a;margin-top:0;}</style></head>"
-            f"<body><div class='card'><h2>{title}</h2><p>{message}</p></div></body></html>"
+            f"<body><div class='card'><h2>{safe_title}</h2><p>{safe_message}</p></div></body></html>"
         ).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -907,12 +994,12 @@ class LichessClient:
         request = urllib.request.Request(url, data=body, headers=headers, method=method)
         try:
             with self._opener(request, timeout=timeout) as response:
-                raw = response.read().decode("utf-8")
+                raw = _read_bounded(response, MAX_JSON_BYTES).decode("utf-8")
                 return json.loads(raw) if raw.strip() else {}
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
-                error_body = exc.read().decode("utf-8")
+                error_body = _read_bounded(exc, MAX_ERROR_BYTES).decode("utf-8", errors="replace")
                 parsed = json.loads(error_body)
                 detail = parsed.get("error_description") or parsed.get("error") or ""
             except Exception:
@@ -1056,7 +1143,8 @@ class LichessClient:
         stored = load_stored_auth(path, protector=protector)
         if not stored:
             return None
-        self.server_url = str(stored.get("server_url") or self.server_url).rstrip("/")
+        safe_server = sanitize_external_url(str(stored.get("server_url") or ""), allow_localhost_http=True)
+        self.server_url = (safe_server or settings.DEFAULT_LICHESS_URL).rstrip("/")
         self.client_id = str(stored.get("client_id") or self.client_id).strip()
         self.token = str(stored["token"]).strip()
         account_data = stored.get("account")
@@ -1103,8 +1191,7 @@ class LichessClient:
         try:
             with self._opener(request, timeout=timeout) as response:
                 if hasattr(response, "read"):
-                    raw_data = response.read()
-                    text = raw_data.decode("utf-8", errors="replace") if isinstance(raw_data, bytes) else str(raw_data)
+                    text = _read_bounded(response, MAX_NDJSON_BYTES).decode("utf-8", errors="replace")
                     raw_lines = text.splitlines()
                 else:
                     raw_lines = [
@@ -1155,6 +1242,8 @@ class LichessClient:
         assets: dict[str, bytes] = {}
         downloaded_by_url: dict[str, bytes] = {}
         for key, asset_url in enriched.asset_urls().items():
+            if not _is_safe_asset_url(asset_url):
+                continue
             if asset_url in downloaded_by_url:
                 assets[key] = downloaded_by_url[asset_url]
                 continue
@@ -1165,8 +1254,8 @@ class LichessClient:
                     method="GET",
                 )
                 with self._opener(request, timeout=timeout) as response:
-                    raw = response.read() if hasattr(response, "read") else b""
-                    if isinstance(raw, bytes) and raw:
+                    raw = _read_bounded(response, MAX_ASSET_BYTES)
+                    if raw:
                         downloaded_by_url[asset_url] = raw
                         assets[key] = raw
             except Exception:
@@ -1374,7 +1463,7 @@ class LichessClient:
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
-                error_body = exc.read().decode("utf-8")
+                error_body = _read_bounded(exc, MAX_ERROR_BYTES).decode("utf-8", errors="replace")
                 parsed = json.loads(error_body)
                 detail = parsed.get("error_description") or parsed.get("error") or ""
             except Exception:
@@ -1491,7 +1580,7 @@ class LichessClient:
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
-                error_body = exc.read().decode("utf-8")
+                error_body = _read_bounded(exc, MAX_ERROR_BYTES).decode("utf-8", errors="replace")
                 parsed = json.loads(error_body)
                 detail = parsed.get("error_description") or parsed.get("error") or ""
             except Exception:
@@ -1655,6 +1744,7 @@ class LichessClient:
             target = self.account.username
         if not target:
             raise ValueError("Enter a Lichess username to load game history.")
+        target = validate_lichess_username(target)
 
         limit = max(1, min(int(max_games), 200))
         params: dict[str, str] = {
@@ -1685,8 +1775,7 @@ class LichessClient:
         try:
             with self._opener(request, timeout=timeout) as response:
                 if hasattr(response, "read"):
-                    raw_data = response.read()
-                    text = raw_data.decode("utf-8", errors="replace") if isinstance(raw_data, bytes) else str(raw_data)
+                    text = _read_bounded(response, MAX_NDJSON_BYTES).decode("utf-8", errors="replace")
                     raw_lines = text.splitlines()
                 else:
                     raw_lines = [
@@ -1716,9 +1805,7 @@ class LichessClient:
 
     def fetch_game_pgn(self, game_id: str, *, timeout: float = 10.0) -> str:
         """Fetch raw PGN for a single Lichess game from GET /game/export/{gameId}."""
-        gid = urllib.parse.quote((game_id or "").strip(), safe="")
-        if not gid:
-            raise ValueError("Game ID is required.")
+        gid = urllib.parse.quote(validate_game_id(game_id), safe="")
         url = f"{self.server_url}/game/export/{gid}?clocks=true&opening=true"
         headers = {
             "Accept": "application/x-chess-pgn, text/plain, */*",
@@ -1729,8 +1816,7 @@ class LichessClient:
         request = urllib.request.Request(url, headers=headers, method="GET")
         try:
             with self._opener(request, timeout=timeout) as response:
-                raw = response.read() if hasattr(response, "read") else b""
-                return raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+                return _read_bounded(response, MAX_JSON_BYTES).decode("utf-8", errors="replace") if hasattr(response, "read") else ""
         except urllib.error.HTTPError as exc:
             raise ValueError(f"Could not export Lichess game ({exc.code}).") from None
         except urllib.error.URLError as exc:
@@ -1767,15 +1853,41 @@ class LichessGameSummary:
         if self.moves.strip():
             return len(self.moves.split())
         if self.pgn.strip():
-            text = re.sub(r"\[[^\]]*\]", " ", self.pgn)
-            text = re.sub(r"\{[^}]*\}", " ", text)
-            text = re.sub(r";[^\n]*", " ", text)
-            # Strip parenthesized variations iteratively
-            while "(" in text:
-                updated = re.sub(r"\([^()]*\)", " ", text)
-                if updated == text:
-                    break
-                text = updated
+            # Strip headers [...], comments {...}, line comments ;..., and nested variations (...) in O(n)
+            buf: list[str] = []
+            bracket = False
+            brace = False
+            semicolon = False
+            paren_depth = 0
+            for ch in self.pgn:
+                if semicolon:
+                    if ch == "\n":
+                        semicolon = False
+                        buf.append(" ")
+                elif brace:
+                    if ch == "}":
+                        brace = False
+                        buf.append(" ")
+                elif bracket:
+                    if ch == "]":
+                        bracket = False
+                        buf.append(" ")
+                elif ch == "[":
+                    bracket = True
+                elif ch == "{":
+                    brace = True
+                elif ch == ";":
+                    semicolon = True
+                elif ch == "(":
+                    paren_depth += 1
+                elif ch == ")":
+                    if paren_depth > 0:
+                        paren_depth -= 1
+                        if paren_depth == 0:
+                            buf.append(" ")
+                elif paren_depth == 0:
+                    buf.append(ch)
+            text = "".join(buf)
             count = 0
             for token in text.split():
                 if token in ("1-0", "0-1", "1/2-1/2", "*"):

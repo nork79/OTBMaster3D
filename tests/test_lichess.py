@@ -1256,6 +1256,8 @@ class LichessUITests(unittest.TestCase):
         self.assertTrue(w.analysis_action.isEnabled())
         self.assertTrue(g.engine_enabled)
         self.assertTrue(g.analysis_enabled)
+        self.assertFalse(w.engine_panel.isVisible())
+        self.assertFalse(w.engine_toggle.isChecked())
 
     def test_rated_game_end_immediately_updates_clock_and_menu_ratings(self):
         w = self.window

@@ -6,6 +6,10 @@ from otb_chess.document_state import Document, History
 from otb_chess_core import Move
 
 
+MAX_PGN_BYTES = 10 * 1024 * 1024
+MAX_PGN_GAMES = 500
+
+
 def _owned_move(move):
     return Move(move.from_square, move.to_square, move.promotion)
 
@@ -23,10 +27,14 @@ def _serialize(game):
     return game.accept(_pgn.StringExporter(headers=True, variations=True, comments=True)) + '\n'
 
 
-def read_pgn(text):
+def read_pgn(text, *, max_games: int = MAX_PGN_GAMES):
+    if len(text) > MAX_PGN_BYTES:
+        raise ValueError('PGN content exceeds the 10 MB size limit.')
     stream = io.StringIO(text.lstrip('\ufeff'))
     documents = []
     while (game := _pgn.read_game(stream)) is not None:
+        if len(documents) >= max_games:
+            raise ValueError(f'PGN exceeds the maximum supported {max_games} games per file.')
         if game.errors or not game.board().is_valid():
             raise ValueError('The PGN contains an invalid position or illegal moves.')
         documents.append(Document(dict(game.headers), _history(game), _serialize(game)))

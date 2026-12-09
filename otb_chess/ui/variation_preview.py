@@ -9,6 +9,17 @@ from otb_chess_core import Move
 class VariationPreview:
     variation_preview = None
 
+    def _variations_dialog_active(self):
+        owner = getattr(self, "owner", None)
+        dlg = getattr(owner, "move_variations_dialog", None)
+        if dlg is None or not dlg.isVisible():
+            return False
+        if getattr(self, "online_session", None) is not None and self.online_session.active:
+            return False
+        if getattr(owner, "puzzle_session", None) is not None:
+            return False
+        return True
+
     def analysis_position_token(self):
         position = (id(self.board), self.position.history(),
                     id(self.history_board()), self.game_started, self.game_over)
@@ -59,13 +70,17 @@ class VariationPreview:
         exp = state.get('experiment')
         if exp and state['experiment_index'] > 0:
             n = state['experiment_index']
-            return f"Variation Preview · Variation {state['number']} — Exploring (+{n} move{'s' if n != 1 else ''})"
+            prefix = f"Variation Preview · Variation {state['number']}" if state['number'] else "Variation Preview"
+            return f"{prefix} — Exploring (+{n} move{'s' if n != 1 else ''})"
         return (f"Variation Preview · Variation {state['number']} — Move "
                 f"{state['index']}/{len(state['positions'])-1}")
 
     def clear_variation_experiment(self):
         state = self.variation_preview
         if state is not None:
+            if state['number'] == 0:
+                self.end_variation(resume=False)
+                return
             state['experiment'] = None
             state['experiment_index'] = 0
         self.selected = self.drag_piece = self.drag_world = None
@@ -79,6 +94,11 @@ class VariationPreview:
             if exp:
                 target = state['experiment_index'] + delta
                 if target <= 0:
+                    if state['number'] == 0:
+                        self.end_variation(resume=False)
+                        self.selected = self.drag_piece = self.drag_world = None
+                        self.was_drag = False
+                        return
                     state['experiment'] = None
                     state['experiment_index'] = 0
                     if target < 0:
@@ -111,17 +131,19 @@ class VariationPreview:
             self.end_variation(resume=False)
 
     def human_can_move(self):
-        if self.variation_preview is not None:
+        if self.variation_preview is not None or self._variations_dialog_active():
             return True
         return super().human_can_move()
 
     def try_move(self, fr, to, is_engine=False, promotion=None, is_remote=False, silent_illegal=False):
-        if self.variation_preview is not None:
+        sandbox_dialog = (self.variation_preview is None and not is_engine
+                          and not is_remote and self._variations_dialog_active())
+        if self.variation_preview is not None or sandbox_dialog:
             if is_engine or is_remote or fr is None or to is None or fr == to:
                 return False
             self.validate_variation()
             state = self.variation_preview
-            if state is None:
+            if state is None and not sandbox_dialog:
                 return False
             base = ChessPosition.from_board(self.display_board, copy=True)
             p = base.piece_at(fr)
@@ -134,9 +156,12 @@ class VariationPreview:
                         self.play_game_sound(self.sound_illegal)
                     return False
                 if promotion is None:
-                    token = state['token']
+                    token = state['token'] if state is not None else self.analysis_position_token()
                     promotion = self.choose_promotion(p.color, to)
-                    if self.variation_preview is not state or self.analysis_position_token() != token:
+                    if state is not None:
+                        if self.variation_preview is not state or self.analysis_position_token() != token:
+                            return False
+                    elif self.variation_preview is not None or not self._variations_dialog_active() or self.analysis_position_token() != token:
                         return False
                 if promotion not in choices:
                     return False
@@ -154,13 +179,25 @@ class VariationPreview:
             capture, castle = details.capture, details.castling
             base.apply(mv)
             next_board = base.legacy_board
-            exp = state.get('experiment')
-            if exp is None:
-                state['experiment'] = [state['positions'][state['index']].copy(), next_board]
-                state['experiment_index'] = 1
+            if state is None:
+                token = self.analysis_position_token()
+                clocks = {key: getattr(self, key) for key in
+                          ('white_time', 'black_time', 'active_clock_color', 'clock_paused')}
+                origin = self.board.copy()
+                self.variation_preview = dict(
+                    token=token, clocks=clocks, positions=[origin],
+                    index=0, number=0,
+                    experiment=[origin.copy(), next_board], experiment_index=1,
+                )
+                self.clock_paused = True
             else:
-                state['experiment'] = exp[:state['experiment_index'] + 1] + [next_board]
-                state['experiment_index'] += 1
+                exp = state.get('experiment')
+                if exp is None:
+                    state['experiment'] = [state['positions'][state['index']].copy(), next_board]
+                    state['experiment_index'] = 1
+                else:
+                    state['experiment'] = exp[:state['experiment_index'] + 1] + [next_board]
+                    state['experiment_index'] += 1
             self.selected = self.drag_piece = self.drag_world = None
             self.was_drag = False
             self.move_animation = None
@@ -179,7 +216,7 @@ class VariationPreview:
         return moved
 
     def legal_targets(self):
-        if self.variation_preview is not None:
+        if self.variation_preview is not None or self._variations_dialog_active():
             if self.selected is None:
                 return set()
             return {mv.to_square for mv in self.display_board.legal_moves if mv.from_square == self.selected}

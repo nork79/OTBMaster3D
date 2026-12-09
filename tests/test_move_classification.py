@@ -8,6 +8,7 @@ from otb_chess.core.move_classification import (
     BLUNDER,
     BRILLIANT,
     GREAT,
+    INACCURACY,
     INTERESTING,
     MISTAKE,
     classify_move,
@@ -43,46 +44,126 @@ class MoveClassificationTests(unittest.TestCase):
                                   mover_is_white=False, ply=10, played_move=other, best_move=best)
         self.assertEqual(mistake_b, MISTAKE)
 
-        # Interesting (!? - lightblue)
-        interesting_w = classify_move(EngineScore(centipawns=50), EngineScore(centipawns=-40),
-                                      mover_is_white=True, ply=10, played_move=other, best_move=best)
-        self.assertEqual(interesting_w, INTERESTING)
-        self.assertEqual((interesting_w.symbol, interesting_w.label, interesting_w.color),
-                         ("!?", "Interesting", "#64b5f6"))
+        # Inaccuracy (?! - lightblue)
+        inaccuracy_w = classify_move(EngineScore(centipawns=50), EngineScore(centipawns=-40),
+                                     mover_is_white=True, ply=10, played_move=other, best_move=best)
+        self.assertEqual(inaccuracy_w, INACCURACY)
+        self.assertIs(INTERESTING, INACCURACY)
+        self.assertEqual((inaccuracy_w.symbol, inaccuracy_w.label, inaccuracy_w.color),
+                         ("?!", "Inaccuracy", "#64b5f6"))
 
-        interesting_b = classify_move(EngineScore(centipawns=-50), EngineScore(centipawns=40),
-                                      mover_is_white=False, ply=10, played_move=other, best_move=best)
-        self.assertEqual(interesting_b, INTERESTING)
+        inaccuracy_b = classify_move(EngineScore(centipawns=-50), EngineScore(centipawns=40),
+                                     mover_is_white=False, ply=10, played_move=other, best_move=best)
+        self.assertEqual(inaccuracy_b, INACCURACY)
 
-        # Brilliant (!! - aqua)
-        brilliant_w = classify_move(EngineScore(centipawns=20), EngineScore(centipawns=250),
-                                    mover_is_white=True, ply=14, played_move=best, best_move=best,
-                                    material_delta=-320, is_tactical=True)
+        # Brilliant (!! - neon green): piece sacrifice that is best/needed and not already crushing
+        brilliant_w = classify_move(
+            EngineScore(centipawns=220), EngineScore(centipawns=250),
+            mover_is_white=True, ply=14, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=20), legal_move_count=20,
+            material_delta=-320, is_tactical=True,
+        )
         self.assertEqual(brilliant_w, BRILLIANT)
         self.assertEqual((brilliant_w.symbol, brilliant_w.label, brilliant_w.color),
                          ("!!", "Brilliant", "#76ff03"))
 
-        brilliant_b = classify_move(EngineScore(centipawns=-20), EngineScore(centipawns=-260),
-                                    mover_is_white=False, ply=14, played_move=best, best_move=best,
-                                    material_delta=-330, is_tactical=True)
+        brilliant_b = classify_move(
+            EngineScore(centipawns=-220), EngineScore(centipawns=-260),
+            mover_is_white=False, ply=14, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=10), legal_move_count=20,
+            material_delta=-330, is_tactical=True,
+        )
         self.assertEqual(brilliant_b, BRILLIANT)
 
-        # Great move (! - dark blue)
-        great_w = classify_move(EngineScore(centipawns=20), EngineScore(centipawns=180),
-                                mover_is_white=True, ply=12, played_move=best, best_move=best,
-                                material_delta=0, is_tactical=True)
+        # Great move (! - dark blue): genuine "only good move" with large gap over 2nd-best move
+        great_w = classify_move(
+            EngineScore(centipawns=220), EngineScore(centipawns=215),
+            mover_is_white=True, ply=12, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=0), legal_move_count=25,
+            is_tactical=True,
+        )
         self.assertEqual(great_w, GREAT)
         self.assertEqual((great_w.symbol, great_w.label, great_w.color),
                          ("!", "Great move", "#1e60d5"))
 
-        great_mate_b = classify_move(EngineScore(centipawns=-200), EngineScore(mate=-1),
-                                     mover_is_white=False, ply=20, played_move=best, best_move=best)
-        self.assertEqual(great_mate_b, GREAT)
+        great_save_b = classify_move(
+            EngineScore(centipawns=10), EngineScore(centipawns=10),
+            mover_is_white=False, ply=24, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=240), legal_move_count=15,
+        )
+        self.assertEqual(great_save_b, GREAT)
 
         # Routine / solid moves return None
         routine = classify_move(EngineScore(centipawns=30), EngineScore(centipawns=25),
-                                mover_is_white=True, ply=2, played_move=best, best_move=best)
+                                mover_is_white=True, ply=2, played_move=best, best_move=best,
+                                second_best_score=EngineScore(centipawns=20), legal_move_count=20)
         self.assertIsNone(routine)
+
+    def test_great_move_strict_chesscom_exclusions(self):
+        best = Move(chess.E2, chess.E4)
+
+        # Up +1.50 with close 2nd-best (+1.35): routine best move, NOT !
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=150), EngineScore(centipawns=150),
+            mover_is_white=True, ply=18, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=135), legal_move_count=24, is_tactical=True,
+        ))
+
+        # Only-move recapture is NOT !
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=220), EngineScore(centipawns=220),
+            mover_is_white=True, ply=18, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=0), legal_move_count=20,
+            is_recapture=True, is_tactical=True,
+        ))
+
+        # Forced single legal move (legal_move_count == 1) is NOT !
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=220), EngineScore(centipawns=220),
+            mover_is_white=True, ply=18, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=0), legal_move_count=1,
+        ))
+
+        # Opening book move is NOT ! or !!
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=220), EngineScore(centipawns=220),
+            mover_is_white=True, ply=8, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=0), legal_move_count=20,
+            is_book=True, is_sacrifice=True,
+        ))
+
+        # Ladder mate when 2nd-best move is already crushing (+10.0) is NOT !
+        self.assertIsNone(classify_move(
+            EngineScore(mate=1), EngineScore(mate=1),
+            mover_is_white=True, ply=40, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=1000), legal_move_count=18,
+        ))
+
+        # Missing best_move or second_best_score never hands out ! or !!
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=20), EngineScore(centipawns=250),
+            mover_is_white=True, ply=18, played_move=best, best_move=None,
+            second_best_score=EngineScore(centipawns=0), legal_move_count=20, is_sacrifice=True,
+        ))
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=220), EngineScore(centipawns=220),
+            mover_is_white=True, ply=18, played_move=best, best_move=best,
+            second_best_score=None, legal_move_count=20, is_sacrifice=True,
+        ))
+
+        # Confirmed best move never penalized by depth-to-depth search noise
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=200), EngineScore(centipawns=50),
+            mover_is_white=True, ply=18, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=0), legal_move_count=20,
+        ))
+
+        # Small drop while already crushing (+8.0 -> +6.5) is NOT a Mistake (?)
+        other = Move(chess.D2, chess.D4)
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=800), EngineScore(centipawns=650),
+            mover_is_white=True, ply=30, played_move=other, best_move=best,
+        ))
 
     def test_material_balance(self):
         board = chess.Board()
@@ -110,6 +191,13 @@ class MoveClassificationTests(unittest.TestCase):
         mv_trade = chess.Move.from_uci("b5c6")
         after_trade.push(mv_trade)
         self.assertFalse(is_piece_sacrifice(before_trade, after_trade, mv_trade, chess.WHITE))
+
+        # Leaving another piece en prise while making a quiet/attacking move counts as a sacrifice
+        before_hang = chess.Board("2r1k3/8/8/8/8/2B5/8/4K2N w - - 0 1")
+        after_hang = before_hang.copy()
+        mv_hang = chess.Move.from_uci("e1f1")
+        after_hang.push(mv_hang)
+        self.assertTrue(is_piece_sacrifice(before_hang, after_hang, mv_hang, chess.WHITE))
 
 
 if __name__ == "__main__":
