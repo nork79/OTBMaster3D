@@ -24,7 +24,10 @@ a = Analysis(
            (str(root/'books'/'README.md'),'books'),
            *[(str(p),'books') for p in sorted((root/'books').glob('lichess-*.bin'))]],
     binaries=collect_dynamic_libs('glfw'), hiddenimports=['cozy_chess'],
-    excludes=['PySide6.QtTest','PySide6.QtNetwork','OpenGL.GLUT','OpenGL.GLE'],
+    excludes=[
+        'PySide6.QtTest', 'PySide6.QtNetwork', 'OpenGL.GLUT', 'OpenGL.GLE',
+        'tests', 'tools', 'Cython', 'cython', 'pytest', 'chess',
+    ],
     module_collection_mode={'PySide6':'py','shiboken6':'py'},
     noarchive=False,
 )
@@ -44,10 +47,35 @@ a.binaries = [entry for entry in a.binaries
                    or Path(entry[0]).name.lower() in ('qwindows.dll', 'qico.dll'))]
 
 # Fail closed on unexpected Qt payload. Do not copy the whole Addons wheel.
+import os
 import sys
 sys.path.insert(0, str(root / 'tools'))
 from native_runtime_policy import apply_policy
 from check_external_runtime import forbidden_name
+
+# Replace otb_chess / otb_chess_core Python modules in PYZ with compiled native x64 .pyd extensions.
+native_root = root / 'build' / 'native-modules'
+native_manifest_path = native_root / 'native-manifest.json'
+require_native = os.environ.get('OTB_REQUIRE_NATIVE', '').strip().lower() in ('1', 'true', 'yes')
+if require_native and not native_manifest_path.is_file():
+    raise RuntimeError(
+        f'OTB_REQUIRE_NATIVE is set but native modules are missing: {native_manifest_path}. '
+        'Run tools/compile_native_modules.py first.'
+    )
+if native_manifest_path.is_file():
+    from compile_native_modules import verify_native_tree
+    native_manifest = verify_native_tree(native_root, root)
+    compiled_modules = native_manifest['modules']
+    a.pure = [entry for entry in a.pure if entry[0] not in compiled_modules]
+    existing_dests = {entry[0].replace('\\', '/').lower() for entry in a.binaries}
+    for mod_name, info in sorted(compiled_modules.items()):
+        dest = info['pyd']
+        if dest.replace('\\', '/').lower() not in existing_dests:
+            a.binaries.append((dest, str(native_root / dest), 'EXTENSION'))
+    leaked_pure = [entry[0] for entry in a.pure if entry[0] in compiled_modules]
+    if leaked_pure:
+        raise RuntimeError(f'Compiled modules remained in PYZ archive: {leaked_pure[:10]}')
+
 a.binaries = apply_policy(a.binaries, root)
 
 for destination,source,kind in a.binaries:
@@ -66,16 +94,32 @@ for destination,source,kind in a.binaries:
     if 'freeglut' in name or name.startswith(('gle32', 'gle64')):
         raise RuntimeError(f'Unneeded optional OpenGL library: {destination}')
 
-# Keep excluded resources out even if a hook collects them as data.
+# Keep excluded resources, debug symbols, and non-runtime directories out even if a hook collects them.
+_forbidden_top_dirs = {
+    'tests', 'tools', 'docs', '.git', '.github', '.venv', '.venv-test',
+    '.build-tools', 'source', 'build', 'installer-output', 'release-materials',
+    '.pytest_cache', '.vscode', '.idea', '__pycache__',
+}
+_forbidden_exts = ('.pdb', '.ilk', '.exp', '.lib', '.map', '.dbg', '.dmp', '.pxd', '.pyx', '.pyc', '.pyo', '.pyi')
 for collection in (a.binaries, a.datas):
     for destination, source, kind in collection:
         if forbidden_name(Path(destination).name) or forbidden_name(Path(source).name):
             raise RuntimeError(f'External Microsoft prerequisite must not be packaged: {destination}')
         normalized = destination.replace('\\', '/').lower()
+        top_dir = normalized.split('/', 1)[0]
+        if top_dir in _forbidden_top_dirs or '/__pycache__/' in f'/{normalized}/' or '/.git/' in f'/{normalized}/':
+            raise RuntimeError(f'Non-runtime directory must not be packaged: {destination}')
+        if normalized.endswith(_forbidden_exts):
+            raise RuntimeError(f'Debug symbol or non-runtime build artifact must not be packaged: {destination}')
         if (normalized.endswith('.pb.gz')
                 or Path(normalized).name in ('lc0.exe', 'libopenblas.dll')
                 or 'mimalloc' in Path(normalized).name):
             raise RuntimeError(f'Unsupported engine payload: {destination}')
+
+_forbidden_pyz_roots = {'tests', 'tools', 'Cython', 'cython', 'pytest', 'chess'}
+for mod_name, _, _ in a.pure:
+    if mod_name.split('.', 1)[0] in _forbidden_pyz_roots:
+        raise RuntimeError(f'Non-runtime module must not enter PYZ archive: {mod_name}')
 
 pyz = PYZ(a.pure)
 exe = EXE(pyz,a.scripts,[],exclude_binaries=True,name='OTBMaster3D',

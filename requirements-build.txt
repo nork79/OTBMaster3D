@@ -1,0 +1,3 @@
+# Build-only tools for native x64 commercial packaging (not runtime dependencies)
+Cython==3.3.2
+pyinstaller==6.22.3

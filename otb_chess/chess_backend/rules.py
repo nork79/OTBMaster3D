@@ -753,11 +753,9 @@ class Board:
         if (
             self.is_stalemate()
             or self.is_insufficient_material()
-            or self.is_seventyfive_moves()
-            or self.is_fivefold_repetition()
+            or self.is_fifty_moves()
+            or self.is_repetition(3)
         ):
-            return "1/2-1/2"
-        if claim_draw and self.can_claim_draw():
             return "1/2-1/2"
         return "*"
 
@@ -777,28 +775,22 @@ def snapshot_history(board: Board) -> History:
 
 
 def termination_reason(board: Board) -> str | None:
-    """Strict FIDE automatic endings (checkmate/stalemate/material precede 75-move & 5-fold)."""
+    """Automatic endings: checkmate, stalemate, insufficient material, 50-move, and threefold repetition."""
     if board.is_checkmate():
         return "Checkmate"
     if board.is_stalemate():
         return "Stalemate"
     if board.is_insufficient_material():
         return "Draw - insufficient material"
-    if board.is_seventyfive_moves():
-        return "Draw - seventy-five-move rule"
-    if board.is_fivefold_repetition():
-        return "Draw - fivefold repetition"
+    if board.is_fifty_moves():
+        return "Draw - fifty-move rule"
+    if board.is_repetition(3):
+        return "Draw - threefold repetition"
     return None
 
 
 def claimable_draw_reason(board: Board) -> str | None:
-    """Strict FIDE claimable draw reasons (50-move rule & threefold repetition)."""
-    if termination_reason(board) is not None:
-        return None
-    if board.can_claim_fifty_moves():
-        return "Draw - fifty-move rule"
-    if board.can_claim_threefold_repetition():
-        return "Draw - threefold repetition"
+    """All draws end automatically; no manual draw claim step is required."""
     return None
 
 

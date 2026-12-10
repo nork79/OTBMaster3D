@@ -377,7 +377,9 @@ class PieceRenderer:
         gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_AMBIENT_AND_DIFFUSE,(*color,1))
         gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_SPECULAR,(.23,.23,.23,1))
         gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,72 if spec.style == "staunton" else 38)
-        body,accent = self.cache[self.cache_key(spec)][2*(piece.piece_type-1):2*piece.piece_type]
+        lists = self.cache[self.cache_key(spec)]
+        slot = 2 * (piece.piece_type - 1)
+        body, accent = lists[slot], lists[slot + 1]
         gl.glCallList(body)
         gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_AMBIENT_AND_DIFFUSE,(*spec.accent,1))
         gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,85)

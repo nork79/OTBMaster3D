@@ -24,9 +24,9 @@ offline tactical puzzles, and optional online play through Lichess.
     (`uci.py` standalone UCI subprocess transport, `books.py` Polyglot `.bin` reader
     & Zobrist hasher, `notation.py` PGN/SAN lexer/parser/serializer & `[%clk]`
     extractor, and `rules.py` backed by MIT-licensed `otb_chess_core` / `cozy-chess-py`).
-  - Enforced **strict FIDE draw rules**: automatic draws at 75 moves (`150` halfmoves)
-    and fivefold repetition (subject to checkmate precedence), with 50-move (`100`
-    halfmoves) and threefold repetition claimable via the `=` draw control.
+  - Automatic endings for checkmate, stalemate, insufficient material, 50-move
+    rule (`100` halfmoves), and threefold repetition (checkmate always takes
+    precedence).
 - **Milestone 2 — Licensing, Notices & Commercial Packaging (Complete):**
   - **Bundled Engines (Option B — Standalone Aggregate):** Stockfish 19,
     Fairy-Stockfish 14, and Rodent IV 0.33 are packaged as separate standalone
@@ -53,10 +53,9 @@ offline tactical puzzles, and optional online play through Lichess.
   board**), move animations, and **View → Blindfold Modes** (Blindfold,
   Half-Blindfold Black/White, Pawns, Major & Minor Pieces, plus an independent
   **Remove Squares** toggle) across 2D and 3D sets.
-- Strict FIDE chess rules: automatic endings on checkmate, stalemate,
-  insufficient material, 75-move rule (`150` halfmoves), and fivefold repetition;
-  claimable 50-move (`100` halfmoves) and threefold-repetition draws via `=`
-  (status displays **Draw Claimable** when eligible).
+- Automatic chess endings for checkmate, stalemate, insufficient material,
+  50-move rule (`100` halfmoves), and threefold repetition (with checkmate
+  always taking precedence).
 - Play against standalone UCI engines, including Stockfish 19, Fairy-Stockfish 14,
   and Rodent IV 0.33 personality opponents. Engine difficulty and style controls
   are approximate and vary by engine.
@@ -133,8 +132,7 @@ required or installed. PyInstaller and Inno Setup are separate build tools.
 Move by clicking a piece and destination square or by dragging. Use **View** to
 switch board modes, flip the board, lock orientation, or toggle blindfold modes.
 Configure board, piece, clock, sound, and interface preferences in **Settings**.
-Use **File** to open or save PGN games and FEN positions, and use `=` to offer a
-draw or claim an eligible FIDE 50-move or threefold-repetition draw. Add and
+Use **File** to open or save PGN games and FEN positions. Add and
 organize saved positions with **Bookmarks**, or open **Puzzles > Puzzle
 Trainer…** (`Ctrl+Shift+P`).
 

@@ -42,24 +42,20 @@ def host(board=None):
 
 
 class RepetitionTests(unittest.TestCase):
-    def test_fivefold_ends_automatically_and_threefold_is_claimable(self):
+    def test_threefold_ends_game_automatically(self):
         board = play(rules.Board(), CYCLE * 2)
         game = host(board)
         game.update_game_end()
-        self.assertFalse(game.game_over)
-        self.assertEqual(game.position.claimable_draw().reason, 'Draw - threefold repetition')
-        self.assertTrue(game.claim_draw())
         self.assertTrue(game.game_over)
         self.assertEqual(game.result_text, 'Draw - threefold repetition')
         self.assertFalse(game.game_started)
         game.play_game_sound.assert_called_once_with('end')
         self.assertFalse(game.try_move(12, 28, is_engine=True))
-        board_five = play(rules.Board(), CYCLE * 4)
-        game = host(board_five)
+        play(board, CYCLE * 2)
+        game = host(board)
         game.awaiting_clock_press = True
         game.update_game_end()
-        self.assertTrue(game.game_over)
-        self.assertEqual(game.result_text, 'Draw - fivefold repetition')
+        self.assertEqual(game.result_text, 'Draw - threefold repetition')
         self.assertFalse(game.awaiting_clock_press)
         game.update_game_end()
         game.play_game_sound.assert_called_once_with('end')
@@ -138,27 +134,13 @@ class TerminationTests(unittest.TestCase):
             self.assertTrue(game.game_over)
             self.assertEqual(game.result_text, reason)
 
-    def test_fifty_move_claimable_and_seventyfive_move_automatic_threshold(self):
+    def test_fifty_move_automatic_threshold(self):
         for half in (98, 99, 100, 149, 150):
             with self.subTest(half=half):
                 board = rules.Board(f'7k/8/8/8/8/8/8/KR6 w - - {half} 30')
                 game = host(board)
                 game.update_game_end()
-                self.assertEqual(game.game_over, half >= 150)
-                if half >= 150:
-                    self.assertEqual(board.result(), '1/2-1/2')
-                    self.assertEqual(game.result_text, 'Draw - seventy-five-move rule')
-                    self.assertIsNone(game.position.claimable_draw())
-                elif half >= 100:
-                    self.assertEqual(board.result(), '*')
-                    self.assertEqual(board.result(claim_draw=True), '1/2-1/2')
-                    self.assertEqual(game.position.claimable_draw().reason, 'Draw - fifty-move rule')
-                    game.offer_draw()
-                    self.assertTrue(game.game_over)
-                    self.assertEqual(game.result_text, 'Draw - fifty-move rule')
-                else:
-                    self.assertEqual(board.result(), '*')
-                    self.assertIsNone(game.position.claimable_draw())
+                self.assertEqual(game.game_over, half >= 100)
 
     def test_pawn_moves_and_captures_reset_halfmove_clock(self):
         for fen, move in (
@@ -239,7 +221,7 @@ class EnPassantTests(unittest.TestCase):
 
 class RestorationTests(unittest.TestCase):
     def test_automatic_draw_and_resignation_are_exported_as_pgn_results(self):
-        game = host(play(rules.Board(), CYCLE * 4))
+        game = host(play(rules.Board(), CYCLE * 2))
         game.update_game_end()
         self.assertTrue(game.game_over)
         document = notation.read_pgn(game.export_pgn())[0]
@@ -287,7 +269,7 @@ class RestorationTests(unittest.TestCase):
 
     def test_loading_terminal_position_stops_play(self):
         for board, over in ((rules.Board('7k/6Q1/6K1/8/8/8/8/8 b - - 0 1'), True),
-                            (play(rules.Board(), CYCLE * 2), False),
+                            (play(rules.Board(), CYCLE * 2), True),
                             (play(rules.Board(), CYCLE * 4), True)):
             game = host()
             game.load_document(rules.snapshot_history(board))
@@ -326,5 +308,5 @@ class RestorationTests(unittest.TestCase):
             self.assertTrue(store.restore(game))
         self.assertTrue(game.game_over)
         self.assertFalse(game.game_started)
-        self.assertIn('fivefold repetition', game.result_text)
+        self.assertIn('threefold repetition', game.result_text)
 

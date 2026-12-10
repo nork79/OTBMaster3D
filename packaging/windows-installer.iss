@@ -40,8 +40,8 @@ Name: "engines"; Description: "Standalone GPLv3 Chess Engines (Stockfish 19, Fai
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\OTBMaster3D\*"; DestDir: "{app}"; Excludes: "engines\*"; Components: main; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\OTBMaster3D\engines\*"; DestDir: "{app}\engines"; Components: engines; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\OTBMaster3D\*"; DestDir: "{app}"; Excludes: "engines\*,*.pdb,*.ilk,*.exp,*.lib,*.map,*.pxd,*.pyx,*.pyc,*.pyo,*.pyi,__pycache__\*,tests\*,tools\*,docs\*,.git\*"; Components: main; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\OTBMaster3D\engines\*"; DestDir: "{app}\engines"; Excludes: "*.pdb,*.ilk,*.exp,*.lib,*.map,__pycache__\*,.git\*"; Components: engines; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\OTBMaster3D.exe"; WorkingDir: "{app}"; AppUserModelID: "OTBMaster3D.Desktop"

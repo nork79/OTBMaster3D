@@ -200,22 +200,6 @@ class ChessPosition:
     def is_repetition(self, count=3):
         return self._board.is_repetition(count)
 
-    def is_fifty_moves(self):
-        return self._board.is_fifty_moves()
-
-    def is_seventyfive_moves(self):
-        return self._board.is_seventyfive_moves()
-
-    def is_fivefold_repetition(self):
-        return self._board.is_fivefold_repetition()
-
-    def claimable_draw(self):
-        """Strict FIDE claimable draws (fifty-move rule or threefold repetition)."""
-        reason = rules.claimable_draw_reason(self._board)
-        if reason is None:
-            return None
-        return Termination(reason, '1/2-1/2')
-
     def termination(self):
         """Automatic endings only; preserve the established rules.py priority."""
         reason = rules.termination_reason(self._board)

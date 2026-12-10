@@ -64,14 +64,15 @@ def prepare() -> None:
     from check_external_runtime import check_folder
     check_folder(target)
 
-    # Commercial builds must never ship application source archives or legacy GPL root files.
+    # Commercial builds must never ship application source archives, legacy GPL files, or dev dirs.
     for obsolete in ("LICENSE", "SOURCE_ACCESS.md"):
         obsolete_path = target / obsolete
         if obsolete_path.is_file():
             obsolete_path.unlink()
-    source_dir = target / "source"
-    if source_dir.exists():
-        shutil.rmtree(source_dir)
+    for non_runtime_dir in ("source", "tests", "tools", "docs", ".git", "__pycache__"):
+        non_runtime_path = target / non_runtime_dir
+        if non_runtime_path.exists():
+            shutil.rmtree(non_runtime_path)
 
     for name in DOCUMENTS:
         shutil.copy2(ROOT / name, target / name)
@@ -114,7 +115,7 @@ def prepare() -> None:
         "python": sys.version,
         "packages": versions,
         "commit": revision,
-        "working_tree_status": status,
+        "working_tree_clean": len(status) == 0,
         "bundled_engines_notice": "engines/GPL_ENGINES_NOTICE.md",
     }
     (target / "build-info.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

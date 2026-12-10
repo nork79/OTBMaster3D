@@ -116,7 +116,7 @@ class ChessPositionTests(unittest.TestCase):
             ('7k/6Q1/6K1/8/8/8/8/8 b - - 150 1', 'Checkmate', '1-0'),
             ('7k/5Q2/6K1/8/8/8/8/8 b - - 150 1', 'Stalemate', '1/2-1/2'),
             ('7k/8/8/8/8/8/8/K7 w - - 150 1', 'Draw - insufficient material', '1/2-1/2'),
-            ('7k/8/8/8/8/8/8/KR6 w - - 150 1', 'Draw - seventy-five-move rule', '1/2-1/2'),
+            ('7k/8/8/8/8/8/8/KR6 w - - 150 1', 'Draw - fifty-move rule', '1/2-1/2'),
         )
         for fen, reason, result in cases:
             with self.subTest(reason=reason):
@@ -130,14 +130,10 @@ class ChessPositionTests(unittest.TestCase):
         position = play(ChessPosition(), CYCLE * 2)
         restored = ChessPosition.from_history(position.history())
         self.assertTrue(restored.is_repetition())
-        self.assertIsNone(restored.termination())
-        self.assertEqual(restored.claimable_draw().reason, 'Draw - threefold repetition')
-        self.assertEqual(restored.claimable_draw().result, '1/2-1/2')
+        self.assertEqual(restored.termination().reason, 'Draw - threefold repetition')
         play(restored, CYCLE * 2)
-        self.assertTrue(restored.is_fivefold_repetition())
-        self.assertEqual(restored.termination().reason, 'Draw - fivefold repetition')
+        self.assertEqual(restored.termination().reason, 'Draw - threefold repetition')
         self.assertEqual(restored.termination().result, '1/2-1/2')
-        self.assertIsNone(restored.claimable_draw())
 
 
     def test_fifty_moves_is_automatic_after_actual_move(self):
@@ -146,15 +142,7 @@ class ChessPositionTests(unittest.TestCase):
         self.assertIsNone(position.termination())
         self.assertEqual(position.history(), before)
         position.apply(position.parse_uci('b1b2'))
-        self.assertIsNone(position.termination())
-        self.assertEqual(position.claimable_draw().reason, 'Draw - fifty-move rule')
-        seventyfive = ChessPosition('7k/8/8/8/8/8/8/KR6 w - - 149 1')
-        self.assertEqual(seventyfive.claimable_draw().reason, 'Draw - fifty-move rule')
-        self.assertIsNone(seventyfive.termination())
-        seventyfive.apply(seventyfive.parse_uci('b1b2'))
-        self.assertEqual(seventyfive.termination().reason, 'Draw - seventy-five-move rule')
-        self.assertEqual(seventyfive.termination().result, '1/2-1/2')
-        self.assertIsNone(seventyfive.claimable_draw())
+        self.assertEqual(position.termination().reason, 'Draw - fifty-move rule')
 
     def test_repetition_distinguishes_only_legal_ep_and_castling_rights(self):
         for placement, repeated in (

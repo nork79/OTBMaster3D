@@ -62,33 +62,20 @@ class ClockFeedbackTests(unittest.TestCase):
         self.assertEqual(layout.indexOf(self.window.game_actions_row) + 1, layout.indexOf(self.window.clock_summary))
 
 
-    def test_threefold_claimable_and_fivefold_ends_automatically(self):
+    def test_threefold_ends_after_played_move_without_claim_controls(self):
         g, w = self.game, self.window
         g.start_game()
         self.assertNotIn('claim_draw', w.clock_actions)
-        moves_three = ('g1f3', 'g8f6', 'f3g1', 'f6g8') * 2
-        for uci in moves_three:
+        from PySide6.QtGui import QAction
+        self.assertNotIn('Claim draw', [a.text() for a in w.findChildren(QAction)])
+        moves = ('g1f3', 'g8f6', 'f3g1', 'f6g8') * 2
+        for index, uci in enumerate(moves):
             move = chess.Move.from_uci(uci)
             self.assertTrue(g.try_move(move.from_square, move.to_square))
-            self.assertFalse(g.game_over)
+            self.assertEqual(g.game_over, index == len(moves) - 1)
         w.refresh_game_actions()
-        self.assertEqual(w.game_status.text(), 'Draw Claimable')
-        self.assertIn('threefold repetition', w.clock_actions['draw'].toolTip())
-        w.human_game_action('draw')
-        self.assertTrue(g.game_over)
         self.assertEqual(g.result_text, 'Draw - threefold repetition')
         self.assertEqual(w.game_status.text(), 'Game Drawn - threefold repetition')
-
-        # Playing through fivefold repetition ends automatically under strict FIDE rules.
-        g.start_game()
-        moves_five = ('g1f3', 'g8f6', 'f3g1', 'f6g8') * 4
-        for index, uci in enumerate(moves_five):
-            move = chess.Move.from_uci(uci)
-            self.assertTrue(g.try_move(move.from_square, move.to_square))
-            self.assertEqual(g.game_over, index == len(moves_five) - 1)
-        w.refresh_game_actions()
-        self.assertEqual(g.result_text, 'Draw - fivefold repetition')
-        self.assertEqual(w.game_status.text(), 'Game Drawn - fivefold repetition')
         self.assertFalse(g.game_started)
         draw_fen = g.board.fen()
         with patch.object(g, 'play_game_sound'):
@@ -96,8 +83,8 @@ class ClockFeedbackTests(unittest.TestCase):
             self.assertTrue(g.try_move(chess.E2, chess.E4))
             self.assertTrue(g.try_move(chess.E7, chess.E5))
         self.assertTrue(g.game_over)
-        self.assertEqual(g.result_text, 'Draw - fivefold repetition')
-        self.assertEqual(len(g.history_board().move_stack), len(moves_five))
+        self.assertEqual(g.result_text, 'Draw - threefold repetition')
+        self.assertEqual(len(g.history_board().move_stack), len(moves))
         g.return_to_live()
         self.assertEqual(g.board.fen(), draw_fen)
 

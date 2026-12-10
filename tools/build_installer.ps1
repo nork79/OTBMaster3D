@@ -102,9 +102,22 @@ try {
         Invoke-BuildStep 'Rodent IV setup' $Python @('tools/install_rodent.py', '--ensure')
         Invoke-BuildStep 'Native GLFW build' $Python @('tools/build_native_runtime.py')
         Invoke-BuildStep 'Icon build' $Python @('tools/build_icon.py')
-        Invoke-BuildStep 'Application build' $Python @('-m', 'PyInstaller', '--noconfirm', 'packaging/windows-folder.spec')
+        Invoke-BuildStep 'Native module compilation' $Python @('tools/compile_native_modules.py', '--clean')
+        $previousRequireNative = $env:OTB_REQUIRE_NATIVE
+        $env:OTB_REQUIRE_NATIVE = '1'
+        try {
+            Invoke-BuildStep 'Application build' $Python @('-m', 'PyInstaller', '--noconfirm', 'packaging/windows-folder.spec')
+        } finally {
+            if ($null -eq $previousRequireNative) {
+                Remove-Item Env:OTB_REQUIRE_NATIVE -ErrorAction SilentlyContinue
+            } else {
+                $env:OTB_REQUIRE_NATIVE = $previousRequireNative
+            }
+        }
         Invoke-BuildStep 'Commercial EULA and licence staging' $Python @('tools/prepare_installer_payload.py')
         Invoke-BuildStep 'External runtime policy check' $Python @('tools/check_external_runtime.py', 'dist/OTBMaster3D')
+        Invoke-BuildStep 'Distribution payload audit' $Python @('tools/audit_dist.py', 'dist/OTBMaster3D')
+        Invoke-BuildStep 'Frozen smoke test' $Python @('tools/run_frozen_smoke.py', 'dist/OTBMaster3D')
         Invoke-BuildStep 'Installer compilation' $Compiler @('packaging/windows-installer.iss')
         if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
             throw "Compiler completed but the installer was not found: $outputPath"

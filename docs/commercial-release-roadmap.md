@@ -101,11 +101,17 @@ Production imports `chess` **only** inside `otb_chess/chess_backend/` (enforced 
 ## 3. Milestone 3 — Code Protection (Closing the Source)
 
 PyInstaller's default `PYZ` bundles easily reversible `.pyc` files. Before distributing a paid binary:
-1. **Native compilation with Nuitka (or Cython):**
-   - Compile `otb_chess/` and `otb_chess_core/` into native x64 binaries (`--standalone` or compiled `.pyd` extension modules) using MSVC 2022.
-   - Keep PySide6/Shiboken6 external (LGPLv3 dynamic replacement requirement).
-2. **Strip non-runtime files:** Exclude `tests/`, `tools/`, `docs/releases/`, `.git/`, and debug symbols (`.pdb`) from `dist/`.
-3. **Verify frozen execution:** Update `otb_chess/packaging_smoke.py` and run clean-VM smoke tests (startup, OpenGL 2D/3D, audio, puzzles, bookmarks, Lichess OAuth, engine subprocesses, `%LOCALAPPDATA%\OTBMaster3D` isolation).
+1. **Native compilation with Cython + MSVC 2022 — Implemented (3.1):**
+   - `tools/compile_native_modules.py` compiles all 67 implementation modules under `otb_chess/` and `otb_chess_core/` into native x64 `.pyd` extension modules using Cython 3.3.2 (`docstrings=False`, `emit_code_comments=False`, `emit_linenums=False`) and MSVC 2022 (`/O2 /MD /DNDEBUG /DEBUG:NONE`), leaving only thin `__init__.py` / `__main__.py` package markers.
+   - `packaging/windows-folder.spec` verifies `build/native-modules/native-manifest.json` (fail-closed when `OTB_REQUIRE_NATIVE=1`), removes all compiled module names from `a.pure` (`PYZ`), packages the `.pyd` files as `EXTENSION` entries, rejects `.pdb` debug symbols, and keeps `PySide6` / `shiboken6` / Qt 6.11.2 external for LGPLv3 dynamic replacement.
+   - `tools/build_installer.ps1` runs `tools/compile_native_modules.py --clean` before PyInstaller with `OTB_REQUIRE_NATIVE=1`; build-only tools are pinned in `requirements-build.txt` and verified by `tests/test_native_compilation.py`.
+2. **Strip non-runtime files & audit `dist/` — Implemented (3.2):**
+   - `packaging/windows-folder.spec` excludes `tests`, `tools`, `Cython`, `pytest`, and `chess` from `Analysis`/`PYZ` and fails closed on any non-runtime directories (`tests/`, `tools/`, `docs/`, `.git/`, `source/`, `__pycache__/`) or debug/build artifacts (`.pdb`, `.ilk`, `.exp`, `.lib`, `.map`, `.pxd`, `.pyx`, `.pyc`, `.pyo`, `.pyi`).
+   - `packaging/windows-installer.iss` adds defensive `Excludes:` guards against debug symbols and non-runtime directories; `tools/prepare_installer_payload.py` strips obsolete/non-runtime paths and omits raw local `working_tree_status` file paths from `build-info.json`.
+   - `tools/audit_dist.py` (wired into `tools/build_installer.ps1` before Inno Setup and tested by `tests/test_dist_audit.py`) audits both the `dist/OTBMaster3D/` filesystem and `OTBMaster3D.exe`'s embedded `PYZ` archive to enforce zero proprietary `.py`/`.pyc` leaks, zero non-runtime/debug leaks, external LGPLv3 `PySide6`/`shiboken6`, valid native x64 `.pyd` modules, external CRT compliance, and standalone GPLv3 engine verification.
+3. **Verify frozen execution — Implemented (3.3; clean-VM test deferred to manual release QA):**
+   - Extended `otb_chess/packaging_smoke.py` (`--smoke-test`) to verify `%LOCALAPPDATA%\OTBMaster3D` isolation, 3D & 2D OpenGL framebuffers, commercial `EULA.txt` & `engines/GPL_ENGINES_NOTICE.md`, all 3 standalone GPLv3 engines (Stockfish 19, Fairy-Stockfish 14, Rodent IV), opening books, PGN roundtrip, puzzles DB + progress store, bookmarks persistence, offline Lichess PKCE + Windows DPAPI roundtrip, `waveOut` audio, native `.pyd` provenance, and external LGPLv3 `PySide6`/`shiboken6` module loading.
+   - Added `tools/run_frozen_smoke.py` (wired into `tools/build_installer.ps1` before Inno Setup) and `tests/test_frozen_smoke.py`. Clean-VM / no-dev-tools installer QA remains manual prior to public release.
 
 ---
 

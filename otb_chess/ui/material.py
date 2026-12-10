@@ -22,7 +22,7 @@ def captured_piece_image(symbol, size=25, device_pixel_ratio=1):
 
     white = symbol in SYMBOLS[chess.WHITE]
     kind = 6 - SYMBOLS[white].index(symbol)
-    fill = (1, 1, 1) if white else (.125, .125, .125)
+    fill = (1.0, 1.0, 1.0) if white else (0.125, 0.125, 0.125)
     source = piece_image(kind, fill, white)
     pixels = max(1, round(size * device_pixel_ratio))
     source = source.resize((pixels, pixels), Image.Resampling.LANCZOS)

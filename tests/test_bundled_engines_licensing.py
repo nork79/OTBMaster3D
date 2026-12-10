@@ -106,7 +106,7 @@ class BundledEnginesLicensingTests(unittest.TestCase):
         self.assertIn("[Components]", iss_text)
         self.assertIn('Name: "main";', iss_text)
         self.assertIn('Name: "engines";', iss_text)
-        self.assertIn('Excludes: "engines\\*"', iss_text)
+        self.assertRegex(iss_text, r'Excludes:\s*"engines\\\*[,"]')
         self.assertIn("Standalone GPLv3 Chess Engines", iss_text)
 
         spec_text = (ROOT / "packaging/windows-folder.spec").read_text(encoding="utf-8")
