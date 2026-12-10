@@ -8,8 +8,7 @@ AppVersion={#AppVersion}
 AppPublisher=nork79
 AppCopyright=Copyright (C) 2026 nork79
 AppPublisherURL=https://github.com/nork79/OTBMaster3D
-InfoBeforeFile=..\SOURCE_ACCESS.md
-LicenseFile=..\LICENSE
+LicenseFile=..\EULA.txt
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
@@ -28,11 +27,21 @@ CloseApplications=yes
 RestartApplications=no
 VersionInfoVersion=1.9.5.0
 
+[Types]
+Name: "full"; Description: "Full installation (OTBMaster3D + standalone GPLv3 chess engines)"
+Name: "core"; Description: "OTBMaster3D application only (no bundled GPLv3 engines)"
+Name: "custom"; Description: "Custom installation"; Flags: iscustom
+
+[Components]
+Name: "main"; Description: "OTBMaster3D Application"; Types: full core custom; Flags: fixed
+Name: "engines"; Description: "Standalone GPLv3 Chess Engines (Stockfish 19, Fairy-Stockfish 14, Rodent IV — separate GNU GPLv3 terms)"; Types: full
+
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "..\dist\OTBMaster3D\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\OTBMaster3D\*"; DestDir: "{app}"; Excludes: "engines\*"; Components: main; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\OTBMaster3D\engines\*"; DestDir: "{app}\engines"; Components: engines; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\OTBMaster3D.exe"; WorkingDir: "{app}"; AppUserModelID: "OTBMaster3D.Desktop"

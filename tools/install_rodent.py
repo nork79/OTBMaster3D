@@ -15,6 +15,18 @@ SOURCE_SHA256 = "5d35c65bfccd58fe74a73b58434ec1542f4aabc45b343163b277870c681f777
 SOURCE_URL = f"https://codeload.github.com/nescitus/rodent-iv/zip/{REVISION}"
 
 
+def sync_notices(target=None, notices_dir=None):
+    """Mirror Rodent IV GPLv3 licence and credits into licenses/Rodent-IV/."""
+    target = Path(target) if target is not None else ROOT / "engines/rodent-iv"
+    notices_dir = Path(notices_dir) if notices_dir is not None else ROOT / "licenses/Rodent-IV"
+    notices_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("LICENSE", "UPSTREAM-README.md"):
+        src = target / name
+        if not src.is_file():
+            raise RuntimeError(f"Missing Rodent IV notice file: {src}")
+        shutil.copy2(src, notices_dir / name)
+
+
 def verify_installation(target=None):
     """Reject incomplete or changed engine payloads before building an installer."""
     target = Path(target) if target is not None else ROOT / "engines/rodent-iv"
@@ -82,6 +94,7 @@ def install(archive=None, compiler=None):
                 "files": {str(path.relative_to(target)): hashlib.sha256(path.read_bytes()).hexdigest()
                           for path in sorted(target.rglob("*")) if path.is_file() and path.name != "manifest.json"}}
     (target / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    sync_notices(target)
     verify_installation(target)
     print(f"Rodent IV ready: {target}")
 
@@ -98,6 +111,7 @@ if __name__ == "__main__":
         except RuntimeError:
             pass
         else:
+            sync_notices()
             print("Rodent IV payload verified")
             raise SystemExit(0)
     install(args.archive, args.compiler)

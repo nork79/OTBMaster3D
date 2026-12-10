@@ -25,6 +25,12 @@ Latest evidence: [blocker recheck](BLOCKER_RECHECK.md). Exact libyuv source is n
 Visual Studio Community 2022 and its C++ toolset were found. Earlier download and
 PATH-only findings below are superseded by that report.
 
+## Current LGPLv3 Dynamic Compliance Status (Python 3.13 / Qt 6.11.2)
+
+- **Active runtime wheels:** `CPython 3.13.12`, `PySide6==6.11.2`, `PySide6_Essentials==6.11.2`, `PySide6_Addons==6.11.2`, `shiboken6==6.11.2`, `cozy-chess-py==0.1.1` (MIT), `glfw==2.10.2` (MIT + native GLFW 3.4), `PyOpenGL==3.1.10`, `Pillow==12.3.0`. (`python-chess` has been completely removed.)
+- **Dynamic `onedir` deployment:** `packaging/windows-folder.spec` keeps `PySide6/` and `shiboken6/` external to `OTBMaster3D.exe` (`exclude_binaries=True`, `COLLECT(...)`, `module_collection_mode={'PySide6':'py','shiboken6':'py'}`) with only the 5 reviewed LGPLv3 Qt modules (`QtCore`, `QtGui`, `QtWidgets`, `QtOpenGL`, `QtOpenGLWidgets`) and 2 plugins (`qwindows.dll`, `qico.dll`).
+- **EULA reverse-engineering carve-out (LGPLv3 Section 4(a)):** Any proprietary OTBMaster3D EULA explicitly permits users to modify the LGPLv3 libraries (`Qt`, `PySide6`, `shiboken6`) and to reverse-engineer OTBMaster3D **solely** to the extent necessary to debug their modifications to those LGPLv3 libraries.
+
 ## Source bundle
 
 Run with the pinned Python 3.13 environment:
@@ -50,9 +56,8 @@ availability and local source completeness are independently recorded.
 | Component | Build material in the source bundle | Remaining verification |
 | --- | --- | --- |
 | Qt 6.11.2 | Official qtbase-everywhere source, CMake/configure scripts, embedded third-party sources, module licences and attribution files | QtCore/Gui/Widgets/OpenGL/OpenGLWidgets and qwindows/qico are in qtbase. Installed binaries identify MSVC 2022; exact upstream compiler patch level, options and reproducible build comparison remain unverified |
-| PySide/Shiboken 6.11.2 | Official pyside-setup source, setup.py/CMake, binding type systems and build documentation | Build against the same Qt version, x64 architecture and Python limited API. Shiboken generator/Clang are build tools; do not bundle them merely to build the runtime |
-| python-chess 1.11.2 | PyPI sdist with source/build metadata and GPL | No native rebuild needed; retain original notices |
-| cozy-chess-py 0.1.1 | sdist, Cargo.toml/Cargo.lock and every registry crate in that lock with matching checksum | Use the manifest's pinned versions and upstream maturin build recipe; verify compiler/target provenance for the actual wheel |
+| PySide/Shiboken 6.11.2 | Official pyside-setup source, setup.py/CMake, binding type systems and build documentation | Build against the same Qt 6.11.2 version, x64 architecture and Python 3.13 limited API. Shiboken generator/Clang are build tools; do not bundle them merely to build the runtime |
+| cozy-chess-py 0.1.1 | sdist, Cargo.toml/Cargo.lock and every registry crate in that lock with matching checksum | MIT licence (`licenses/cozy-chess-py/LICENSE`); provides the owned orthodox chess rules backend (`otb_chess_core`, replacing `python-chess`) |
 | PyOpenGL 3.1.10 / GLFW 3.4 | Exact PyPI sdist and native GLFW source/CMake | Wrapper source is present. Native GLFW reports VisualC DLL; verify original toolchain options. Keep Windows graphics drivers external |
 | Pillow 12.3.0 | PyPI sdist plus complete upstream archive, winbuild/build_prepare.py, dependency version pins and codec source releases | Upstream Windows patches/options are retained. libavif's libaom 3.14.1 and dav1d 1.5.3 collected; libyuv commit 644251f25 failed twice with HTTP 503. Audit exact static codec configuration before claiming closure |
 | CPython 3.13.12 | Official source, PCbuild build files, required identified OpenSSL/libffi/Tcl/Tk/bzip2/xz/zlib/mpdecimal source versions | Build with a compatible supported MSVC environment; exact native binary provenance and Microsoft entitlement remain separate checks |

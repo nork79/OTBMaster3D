@@ -5,20 +5,21 @@ from PyInstaller.utils.hooks import collect_dynamic_libs
 root = Path(SPECPATH).parent
 import sys
 sys.path.insert(0, str(root / 'tools'))
-from install_fairy_stockfish import verify_installation
-verify_installation()
-from install_rodent import verify_installation as verify_rodent
-verify_rodent()
+from verify_bundled_engines import verify_all as verify_bundled_engines
+verify_bundled_engines(root)
+
+
 qt_modules = {'QtCore','QtGui','QtWidgets','QtOpenGL','QtOpenGLWidgets'}
 a = Analysis(
     [str(root/'main.py')], pathex=[str(root)],
     datas=[(str(root/'assets'),'assets'), (str(root/'licenses'),'licenses'),
-           *[(str(root/name),'.') for name in ('LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md', 'SOURCE_ACCESS.md')],
+           *[(str(root/name),'.') for name in ('EULA.txt', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md')],
            (str(root/'THIRD_PARTY_NOTICES.md'),'.'), (str(root/'third_party_bom.json'),'.'),
            (str(root/'engines'/'stockfish-19'),'engines/stockfish-19'),
            (str(root/'engines'/'fairy-stockfish-14'),'engines/fairy-stockfish-14'),
            (str(root/'engines'/'rodent-iv'),'engines/rodent-iv'),
            (str(root/'engines'/'README.md'),'engines'),
+           (str(root/'engines'/'GPL_ENGINES_NOTICE.md'),'engines'),
            (str(root/'books'/'sources'),'books/sources'),
            (str(root/'books'/'README.md'),'books'),
            *[(str(p),'books') for p in sorted((root/'books').glob('lichess-*.bin'))]],

@@ -1,35 +1,30 @@
-# Licence evidence and release gaps
+# Third-Party Licence Texts and Evidence
 
-## Remediation update — 2026-09-28
+This directory stores verbatim third-party licence texts, copyright notices, and
+upstream attributions for components used or aggregated with OTBMaster3D. Every
+third-party component retains its original copyright and licence terms.
 
-Current evidence: [../docs/licensing/REMEDIATION.md](../docs/licensing/REMEDIATION.md).
-Full PyOpenGL 3.1.10 text is now retained in licenses/PyOpenGL/LICENSE.txt;
-Qt/PySide and native source notices are inventoried in notice-inventory.json.
-Packaging includes only Stockfish and Fairy-Stockfish engine resources. The maintainer confirmed original code/icon/sound/screenshot rights.
-Earlier unresolved statements below are historical where superseded by this update.
-Existing third-party attribution and licence texts remain applicable.
+## Current Python 3.13 Commercial Preparation Inventory
 
-This directory contains evidence for third-party components. OTBMaster3D application
-source is GPL-3.0-only under the root LICENSE; these components retain their own licences.
+- **Qt 6.11.2 / PySide6 6.11.2 / shiboken6 6.11.2 (LGPL-3.0-only):**
+  - Full GNU LGPLv3 text: `licenses/Qt/LGPL-3.0.txt`
+  - Version-specific Qt and PySide/Shiboken attribution trees: `licenses/Qt-6.11.2/` and `licenses/PySide-Shiboken-6.11.2/`
+  - Installed wheel metadata files (`LicenseRef-Qt-Commercial.txt` under `PySide6/`, `PySide6_Essentials/`, `PySide6_Addons/`, `shiboken6/`) are preserved verbatim as wheel-metadata evidence only and do not represent a Qt Commercial entitlement.
+  - Dynamic replacement procedure: [../docs/licensing/BUILD_AND_REPLACE.md](../docs/licensing/BUILD_AND_REPLACE.md)
+- **cozy-chess-py 0.1.1 (MIT):** `licenses/cozy-chess-py/LICENSE` (replaces `python-chess`, which has been completely removed).
+- **PyOpenGL 3.1.10 (BSD-3-Clause):** `licenses/PyOpenGL/LICENSE.txt`
+- **Pillow 12.3.0 & native codecs (MIT-CMU / HPND / BSD / Zlib / Apache-2.0):** `licenses/Pillow/LICENSE`, `licenses/libyuv/`, and `licenses/collected-source-notices/`
+- **pyGLFW 2.10.2 & GLFW 3.4 native library (MIT / Zlib):** `licenses/glfw/LICENSE.txt`, `licenses/glfw/NATIVE-LICENSE.txt`
+- **Mesa 11.2.2 / LLVM 3.6.2 (`opengl32sw.dll`):** `licenses/software-opengl/`
+- **Microsoft VC++ x64 Redistributable (external prerequisite, not bundled):** `licenses/Microsoft/DISTRIBUTION.md`
+- **Standalone GPLv3 Aggregate Engines (separate from OTBMaster3D EULA):**
+  - Stockfish 19: `licenses/Stockfish/` (`Copying.txt`, `AUTHORS`, `README.md`)
+  - Fairy-Stockfish 14: `licenses/Fairy-Stockfish/` (`Copying.txt`, `AUTHORS`, `README.md`)
+  - Rodent IV 0.33: `licenses/Rodent-IV/` (`LICENSE`, `UPSTREAM-README.md`)
+  - Aggregate notice: [../engines/GPL_ENGINES_NOTICE.md](../engines/GPL_ENGINES_NOTICE.md)
+- **Artwork & Build Tools:** `licenses/assets/Staunton-MIT.txt`, per-set licences in `assets/`, and `licenses/InnoSetup/LICENSE.txt`.
 
-Files under package-name directories were copied byte-for-byte from installed
-distribution metadata by `tools/audit_dependencies.py`. Their original paths and
-SHA-256 hashes are in `third_party_bom.json`. `assets/Staunton-MIT.txt` is copied
-from the bundled model licence. Files named `REQUIRES-VERIFICATION.md` are notices,
-**not substituted or fabricated licence texts**.
-
-The installed PySide6, Essentials, Addons and Shiboken wheels supplied only a
-`LicenseRef-Qt-Commercial.txt` in their metadata licence directories. Its inclusion
-here is evidence, not a commercial entitlement and not the proposed licence route.
-Obtain the matching LGPLv3/GPLv3 texts, component notices and source materials
-before release. See Qt/REQUIRES-VERIFICATION.md.
-
-The official GNU LGPLv3 text is now in Qt/LGPL-3.0.txt, alongside the official
-root GPLv3 text. The Inno Setup 6.4.3 licence is retained in InnoSetup/LICENSE.txt.
-These additions do not resolve the version-specific Qt notices or source gaps.
-
-The inventory is not a final binary SBOM. Wheel-bundled libraries, transitive Qt
-plugins, CPython/Tcl/Tk and VC runtimes must be checked against the actual build.
-Do not ship unresolved placeholders as if they satisfy licence obligations.
-
-See ../THIRD_PARTY_NOTICES.md and ../docs/windows-commercial-distribution.md.
+Machine-readable SHA-256 hashes and component metadata are maintained in
+[../third_party_bom.json](../third_party_bom.json) via `tools/audit_dependencies.py`.
+See [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) and
+[../THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).

@@ -1,5 +1,9 @@
 # Supported engines
 
+## Licensing & Standalone Aggregate Separation
+
+Stockfish 19, Fairy-Stockfish 14, and Rodent IV 0.33 are bundled as **separate, standalone GPLv3 aggregate components** inside `engines/` (and as an independent optional component in the Windows installer). OTBMaster3D communicates with them solely via standard UCI subprocess pipes and does not link against them. Full GPLv3 licence texts, upstream credits, pinned checksums, and offline corresponding source locations are documented in [GPL_ENGINES_NOTICE.md](GPL_ENGINES_NOTICE.md) and mirrored under `licenses/`.
+
 The current Windows packaging configuration includes Stockfish 19,
 Fairy-Stockfish 14, and Rodent IV with its personality resources. In a source
 workspace, install Stockfish and Fairy-Stockfish from the project folder using
@@ -28,7 +32,7 @@ engine is retained if restoring a bookmark engine fails.
 
 Sources: [Stockfish 19](https://github.com/official-stockfish/Stockfish/tree/sf_19)
 and [Fairy-Stockfish 14](https://github.com/fairy-stockfish/Fairy-Stockfish/tree/fairy_sf_14).
-See [component evidence](../docs/licensing/FAIRY_STOCKFISH.md).
+See [Stockfish 19 evidence](../docs/licensing/STOCKFISH_19.md) and [Fairy-Stockfish 14 evidence](../docs/licensing/FAIRY_STOCKFISH.md).
 
 ## Rodent IV personality opponents
 

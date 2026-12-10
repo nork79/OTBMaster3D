@@ -320,7 +320,7 @@ class DesktopTests(unittest.TestCase):
             try:
                 seen.append((dialog.objectName(),dialog.findChild(QPlainTextEdit).toPlainText()))
                 selector = dialog.findChild(QComboBox)
-                for name in ('LICENSE', 'COPYRIGHT.md', 'SOURCE_ACCESS.md', 'licenses/chess/LICENSE.txt'):
+                for name in ('EULA.txt', 'COPYRIGHT.md', 'engines/GPL_ENGINES_NOTICE.md', 'licenses/cozy-chess-py/LICENSE', 'licenses/Qt/LGPL-3.0.txt'):
                     index = selector.findText(name)
                     if index >= 0:
                         selector.setCurrentIndex(index)
@@ -331,8 +331,8 @@ class DesktopTests(unittest.TestCase):
         action.trigger()
         self.assertEqual(seen[0][0],'openSourceLicencesDialog')
         self.assertIn('PySide6',seen[0][1])
-        self.assertIn('chess',seen[0][1])
-        for name in ('LICENSE', 'COPYRIGHT.md', 'SOURCE_ACCESS.md', 'licenses/chess/LICENSE.txt'):
+        self.assertIn('cozy-chess-py',seen[0][1])
+        for name in ('EULA.txt', 'COPYRIGHT.md', 'engines/GPL_ENGINES_NOTICE.md', 'licenses/cozy-chess-py/LICENSE', 'licenses/Qt/LGPL-3.0.txt'):
             self.assertEqual(documents.get(name), (APP_DIR/name).read_text(encoding='utf-8-sig'))
         for name in ('THIRD_PARTY_NOTICES.md','licenses/README.md','third_party_bom.json'):
             self.assertTrue((APP_DIR/name).is_file())

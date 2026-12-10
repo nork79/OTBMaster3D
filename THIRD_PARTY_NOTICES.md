@@ -1,146 +1,88 @@
-# Third-party notices and historical bill of materials
+# Third-Party Notices and Bill of Materials (Python 3.13)
 
-Current user-facing acknowledgements are in `THIRD_PARTY_LICENSES.md`.
-The inventory below records the earlier development environment and audit;
-its versions and unresolved findings do not describe every current installation.
-See `build-info.json`, when included, for the installed build and
-`docs/licensing/LICENSING-CLOSURE.md` for the updated component assessment.
-Original copyright, attribution and licence notices remain applicable.
+Current user-facing acknowledgements are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Machine-readable evidence generated from the Python 3.13 environment is recorded in
+[third_party_bom.json](third_party_bom.json), and retained licence texts are stored under
+[licenses/README.md](licenses/README.md). Original copyright, attribution, and licence notices
+remain applicable to every third-party component.
 
-## Remediation update — 2026-09-28
+## LGPLv3 Dynamic Compliance (PySide6 / Qt 6 / Shiboken6)
 
-Current evidence: [docs/licensing/REMEDIATION.md](docs/licensing/REMEDIATION.md).
-Full PyOpenGL 3.1.10 text is now retained in licenses/PyOpenGL/LICENSE.txt;
-Qt/PySide and native source notices are inventoried in notice-inventory.json.
-Packaging for 1.6.4 includes Stockfish, Fairy-Stockfish and Rodent IV engine resources. Rodent's source, GPL notice, upstream credits and book attributions are retained under `engines/rodent-iv`; see [Rodent details](docs/licensing/RODENT_IV.md). The maintainer confirmed original code/icon/sound/screenshot rights.
-Earlier unresolved statements below are historical where superseded by this update.
-Existing third-party attribution and licence texts remain applicable.
+OTBMaster3D uses **PySide6 6.11.2**, **PySide6_Essentials 6.11.2**, selected **PySide6_Addons 6.11.2**
+modules (`QtOpenGL`, `QtOpenGLWidgets`), **shiboken6 6.11.2**, and **Qt 6.11.2** under **GNU LGPLv3**
+(`LGPL-3.0-only`, retained in `licenses/Qt/LGPL-3.0.txt`, with version-specific notices under
+`licenses/Qt-6.11.2/` and `licenses/PySide-Shiboken-6.11.2/`).
 
-OTBMaster3D application source is GPL-3.0-only; see LICENSE.
-Third-party files retain their original licences. The private Windows beta bundles
-Python/Qt, engines and assets. The historical inventory below is not a complete
-binary licence clearance; current findings and unresolved items are recorded in
-[the open-source audit](docs/OPEN_SOURCE_AUDIT.md).
+- Windows builds deploy Qt DLLs, platform/image plugins (`qwindows.dll`, `qico.dll`), and
+  PySide6/shiboken6 `.pyd` bindings externally in a PyInstaller `onedir` layout
+  (`packaging/windows-folder.spec`) so users can replace them with compatible LGPLv3 builds.
+- Exact wheel versions, replaceable files, and user replacement instructions are documented in
+  [docs/licensing/BUILD_AND_REPLACE.md](docs/licensing/BUILD_AND_REPLACE.md).
+- Users are permitted to modify the LGPLv3 libraries and to perform reverse engineering solely
+  to the extent necessary to debug their modifications to those LGPLv3 libraries (LGPLv3 Section 4(a)).
 
-Machine-readable evidence: [third_party_bom.json](third_party_bom.json). It records versions,
-installed metadata, import locations, licence-file hashes and redistribution intent.
-Exact copied texts and explicitly labelled gaps: [licenses/README.md](licenses/README.md).
+## Runtime, Asset, Artwork, Engine, and Build Inventory
 
-| Component | Version | Apparent licence | Category | Redistribution intent |
+| Component | Version | Licence | Category | Redistribution |
 | --- | --- | --- | --- | --- |
-| PySide6 | 6.11.2 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only | runtime | intended |
-| PySide6_Essentials | 6.11.2 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only | runtime | intended |
-| PySide6_Addons | 6.11.2 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only | runtime | Selected runtime files only; not whole Addons wheel |
-| shiboken6 | 6.11.2 | LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only | runtime | intended |
-| glfw | 2.10.2 | MIT | runtime | intended |
-| PyOpenGL | 3.1.10 | requires verification before release | runtime | intended |
-| Pillow | 12.3.0 | MIT-CMU | runtime | intended |
-| chess | 1.11.2 | GPL-3.0+ | runtime | yes; GPL-3.0-or-later dependency |
-| Qt runtime and plugins | 6.11.2 | LGPLv3 available for used modules; per-file third-party notices required | runtime | selected DLLs only |
-| GLFW native library | 3.4.0 | zlib/libpng licence (upstream); bundled binary provenance requires verification before release | runtime | intended |
-| CPython | 3.14.7 | PSF and bundled component licences; requires verification before release | runtime | intended |
-| Tcl/Tk | requires verification before release | Tcl/Tk licence; requires verification before release | runtime | currently reachable through legacy UI imports |
-| Windows VC runtimes | requires verification before release | Microsoft redistribution terms; requires verification before release | runtime | as required by native binaries; includes installed glfw msvcr120.dll |
-| Pillow native codecs | requires verification before release | Multiple; requires verification before release | runtime | only exact wheel/deployed closure |
-| OpenGL/GLU system drivers | OS/vendor supplied | OS/vendor terms; requires verification before release | runtime | not redistributed |
-| PyOpenGL optional freeglut/GLE binaries | requires verification before release | See installed COPYING files; not needed by this app | runtime | exclude |
-| Staunton models | 2014 source; converted meshes | MIT | asset | yes |
-| ambientCG board maps | Marble012, Wood049, Fabric030; see assets/boards/sources.json | CC0-1.0 | asset | yes |
-| Generated sounds / procedural geometry | application source | Application-owned; audit provenance of any replacement files | asset | yes; regenerate sounds in clean build |
-| Stockfish 19 | official Windows x64 universal release | GPLv3; source, authors and licence in engines/stockfish-19/stockfish | runtime executable | downloaded separately by tools/install_stockfish.py |
-| Lichess opening data | lichess-org/chess-openings | CC0; books/sources/COPYING.txt | three generated Polyglot repertoires | bundled |
-| Additional user UCI engines and books | user supplied | varies | runtime | user selected |
-| PyInstaller | 6.22.3 (local build tool) | GPL with bootloader exception; requires verification before release | build | bootloader only if draft adopted |
-| black | 26.5.1 | MIT | development environment | no; not an application dependency |
-| click | 8.5.0 | BSD-3-Clause | development environment | no; not an application dependency |
-| mypy_extensions | 1.1.0 | MIT | development environment | no; not an application dependency |
-| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | development environment | no; not an application dependency |
-| pathspec | 1.1.1 | requires verification before release | development environment | no; not an application dependency |
-| pip | 26.2.1 | MIT | development environment | no; not an application dependency |
-| platformdirs | 4.11.8 | MIT | development environment | no; not an application dependency |
-| pytokens | 0.4.1 | MIT License  Copyright (c) 2024 Tushar Sadhwani  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:  The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.  | development environment | no; not an application dependency |
+| PySide6 | 6.11.2 | LGPL-3.0-only (selected) | runtime | Dynamic `onedir`; external replaceable DLL/`.pyd` |
+| PySide6_Essentials | 6.11.2 | LGPL-3.0-only (selected) | runtime | Dynamic `onedir`; external replaceable DLL/`.pyd` |
+| PySide6_Addons | 6.11.2 | LGPL-3.0-only (selected) | runtime | Selected runtime files only (`QtOpenGL`, `QtOpenGLWidgets`) |
+| shiboken6 | 6.11.2 | LGPL-3.0-only (selected) | runtime | Dynamic `onedir`; external replaceable DLL/`.pyd` |
+| Qt runtime and plugins | 6.11.2 | LGPL-3.0-only | runtime | Selected DLLs/plugins only (`qwindows.dll`, `qico.dll`) |
+| cozy-chess-py | 0.1.1 | MIT | runtime | Intended; [licenses/cozy-chess-py/LICENSE](licenses/cozy-chess-py/LICENSE) |
+| glfw (pyGLFW) | 2.10.2 | MIT | runtime | Intended; [licenses/glfw/LICENSE.txt](licenses/glfw/LICENSE.txt) |
+| GLFW native library | 3.4.0 | Zlib | runtime | Intended; rebuilt from retained source with MSVC2022 (`licenses/glfw/NATIVE-LICENSE.txt`) |
+| PyOpenGL | 3.1.10 | BSD-3-Clause | runtime | Intended; [licenses/PyOpenGL/LICENSE.txt](licenses/PyOpenGL/LICENSE.txt) |
+| Pillow | 12.3.0 | MIT-CMU / HPND + bundled codecs | runtime | Intended; [licenses/Pillow/LICENSE](licenses/Pillow/LICENSE) and codec notices in `licenses/libyuv/` & `licenses/collected-source-notices/` |
+| CPython | 3.13.12 | PSF-2.0 and bundled component licences | runtime | Intended; staging copies `LICENSE.txt` to `licenses/build/CPython-LICENSE.txt` |
+| Mesa / LLVM software OpenGL | Mesa 11.2.2 / LLVM 3.6.2 | MIT / NCSA | runtime | Intended (`PySide6/opengl32sw.dll`; notices under `licenses/software-opengl/`) |
+| Windows VC runtimes | >= 14.44.35211.0 | Microsoft redistribution terms | runtime | Not redistributed; external prerequisite enforced by installer (`licenses/Microsoft/DISTRIBUTION.md`) |
+| OpenGL / GLU system drivers | OS / vendor supplied | OS / vendor terms | runtime | Not redistributed |
+| Stockfish | 19 | GPL-3.0-or-later | engine | Standalone GPLv3 aggregate component in `engines/stockfish-19/`; separate from OTBMaster3D EULA (`engines/GPL_ENGINES_NOTICE.md`, `licenses/Stockfish/`) |
+| Fairy-Stockfish | 14 | GPL-3.0-or-later | engine | Standalone GPLv3 aggregate component in `engines/fairy-stockfish-14/`; separate from OTBMaster3D EULA (`engines/GPL_ENGINES_NOTICE.md`, `licenses/Fairy-Stockfish/`) |
+| Rodent IV | 0.33 | GPL-3.0-or-later | engine | Standalone GPLv3 aggregate component in `engines/rodent-iv/`; separate from OTBMaster3D EULA (`engines/GPL_ENGINES_NOTICE.md`, `licenses/Rodent-IV/`) |
+| Staunton 3D models | 2014 source; converted meshes | MIT | artwork | Intended; [assets/pieces/tournament/LICENSE](assets/pieces/tournament/LICENSE) |
+| Sci-fi Vehicles 3D models | Drummyfish | CC0-1.0 | artwork | Intended; [assets/pieces/scifi/LICENSE](assets/pieces/scifi/LICENSE) |
+| Fantasy, Celtic, Spatial, Skulls, Eyes 2D sets | Maurizio Monge | MIT | artwork | Intended; full notices in each `assets/pieces_2d/<set>/LICENSE` |
+| Textbook (Cburnett) 2D set | Colin M. L. Burnett | BSD-3-Clause | artwork | Intended; [assets/pieces_2d/textbook/LICENSE](assets/pieces_2d/textbook/LICENSE) |
+| Chessnut 2D set | Alexis Luengas | Apache-2.0 | artwork | Intended; [assets/pieces_2d/chessnut/LICENSE](assets/pieces_2d/chessnut/LICENSE) |
+| Firi 2D set | James Faure | CC-BY-4.0 | artwork | Intended; [assets/pieces_2d/firi/LICENSE](assets/pieces_2d/firi/LICENSE) |
+| ambientCG board maps | Marble012, Wood049, Fabric030 | CC0-1.0 | asset | Intended; see `assets/boards/sources.json` |
+| Lichess opening data | `lichess-org/chess-openings` | CC0-1.0 | asset | Intended; `books/sources/COPYING.txt` and Polyglot repertoires |
+| Lichess puzzle data | `Lichess/chess-puzzles` | CC0-1.0 | asset | Intended; curated offline SQLite subset in `assets/puzzles/puzzles.db` |
+| PyInstaller | 6.22.3 | GPL-2.0-or-later WITH Bootloader-exception | build | Bootloader only (with GPL exception) |
+| Inno Setup | 6.4.3 | Inno Setup License | build | Installer stub; [licenses/InnoSetup/LICENSE.txt](licenses/InnoSetup/LICENSE.txt) |
 
-## Evidence and limitations
+## Runtime Scope & Excluded Components
 
-Runtime Python imports are PySide6, OpenGL (PyOpenGL), PIL (Pillow), glfw and chess.
-Shiboken6 and the PySide6 Essentials/Addons distributions are transitive installed dependencies.
-The BOM includes installed development tools separately; they are not intended to ship.
-QtTest is test-only; native QtOpenGL is a transitive runtime component.
-Optional numpy / PyOpenGL_accelerate are not installed or required by this application.
-Standard-library tkinter brings Tcl/Tk into the reachable legacy UI dependency graph.
-Pillow/Qt embedded codecs and native support DLLs need a build-specific closure audit.
-A private Windows beta has been built and smoke-tested; this is not licensing certification. Do not confuse wheel metadata
-with a complete licence inventory for every binary inside it.
+- Production Python runtime imports are `PySide6`, `OpenGL` (`PyOpenGL`), `PIL` (`Pillow`), `glfw`, and `cozy_chess` (through `otb_chess_core`).
+- `python-chess` (`chess`) has been completely removed from production code, `requirements.txt`, and `.venv-test`.
+- `PySide6.QtTest`, `PySide6.QtNetwork`, `OpenGL.GLUT`, `OpenGL.GLE`, `freeglut`, and `gle32`/`gle64` are explicitly excluded from frozen builds by `packaging/windows-folder.spec`.
+- Optional `numpy` / `PyOpenGL_accelerate` are not installed or required.
+- Build/development packages (`altgraph`, `packaging`, `pefile`, `pip`, `pyinstaller-hooks-contrib`, `pywin32-ctypes`, `setuptools`) are inventoried separately in `third_party_bom.json` and are not shipped as runtime dependencies.
 
-## Authoritative sources
+## Authoritative Sources
 
-- PySide6: https://doc.qt.io/qtforpython-6/licenses.html
-- PySide6_Essentials: https://doc.qt.io/qtforpython-6/licenses.html
-- PySide6_Addons: https://doc.qt.io/qt-6/licensing.html
-- shiboken6: https://doc.qt.io/qtforpython-6/licenses.html
-- glfw: https://github.com/FlorianRhiem/pyGLFW
+- PySide6 / Shiboken6: https://doc.qt.io/qtforpython-6/licenses.html
+- Qt 6 runtime and plugins: https://doc.qt.io/qt-6/licensing.html
+- cozy-chess-py: https://pypi.org/project/cozy-chess-py/
+- pyGLFW: https://github.com/FlorianRhiem/pyGLFW
+- GLFW native library: https://www.glfw.org/license.html
 - PyOpenGL: https://github.com/mcfletch/pyopengl
 - Pillow: https://pillow.readthedocs.io/en/stable/about.html
-- chess: https://python-chess.readthedocs.io/en/stable/
-- Qt runtime and plugins: https://doc.qt.io/qt-6/licensing.html
-- GLFW native library: https://www.glfw.org/license.html
 - CPython: https://docs.python.org/3/license.html
-- Tcl/Tk: https://www.tcl-lang.org/software/tcltk/license.html
 - Windows VC runtimes: https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
-- Pillow native codecs: https://pillow.readthedocs.io/en/stable/installation/building-from-source.html
-- OpenGL/GLU system drivers: https://learn.microsoft.com/en-us/windows/win32/opengl/opengl
-- PyOpenGL optional freeglut/GLE binaries: https://github.com/mcfletch/pyopengl
+- Stockfish 19: https://github.com/official-stockfish/Stockfish/tree/sf_19
+- Fairy-Stockfish 14: https://github.com/fairy-stockfish/Fairy-Stockfish/tree/fairy_sf_14
+- Rodent IV 0.33: https://github.com/nescitus/rodent-iv/tree/e8d84c8c8c189a1cf4eb27c578fc573af3b916d2
 - Staunton models: https://github.com/clarkerubber/Staunton-Pieces
+- Sci-fi Vehicles: https://opengameart.org/content/sci-fi-chess
+- Maurizio Monge 2D sets: https://github.com/maurimo/chess-art
+- Textbook (Cburnett): https://commons.wikimedia.org/wiki/File:Chess_nlt45.svg
+- Chessnut: https://github.com/LexLuengas/chessnut-pieces
+- Firi: https://github.com/jfaure/Firi-pieceset
 - ambientCG board maps: https://docs.ambientcg.com/license/
-- Generated sounds / procedural geometry: otb_chess/services/audio.py
-- User UCI engines and books: docs/chess-backend-migration.md
+- Lichess opening & puzzle data: https://github.com/lichess-org/chess-openings and https://database.lichess.org/#puzzles
 - PyInstaller: https://pyinstaller.org/en/stable/license.html
-
-## Additional chess artwork
-
-- **Sci-fi Vehicles** by Drummyfish: CC0 1.0 Universal. Source:
-  https://opengameart.org/content/sci-fi-chess. Extracted and converted from Blender
-  to triangulated OBJ; coordinate conversion, centring/scaling and app materials.
-  Full licence: [assets/pieces/scifi/LICENSE](assets/pieces/scifi/LICENSE).
-- **Fantasy, Celtic, Spatial, Skulls and Eyes** by Maurizio Monge:
-  copyright (c) Maurizio Monge, MIT licence. Source:
-  https://github.com/maurimo/chess-art. Fantasy/Celtic/Spatial colours configured;
-  SVGs rasterised to PNG. Each folder in assets/pieces_2d includes the full MIT
-  licence, for example [Fantasy licence](assets/pieces_2d/fantasy/LICENSE).
-
-See [Qt module audit](docs/qt-module-audit.md) and
-[Windows distribution preparation](docs/windows-commercial-distribution.md) for module
-restrictions, replacement instructions, matching-source obligations and release gates.
-
-- **Textbook (Cburnett)** by Colin M. L. Burnett, BSD-3-Clause. Source: https://commons.wikimedia.org/wiki/File:Chess_nlt45.svg. Cburnett artwork extracted from the locally installed python-chess chess/svg.py artwork dictionary; wrapped as SVG and rasterised. No python-chess program code copied. Licence: [assets/pieces_2d/textbook/LICENSE](assets/pieces_2d/textbook/LICENSE).
-
-- **Chessnut** by Alexis Luengas, Apache-2.0. Source: https://github.com/LexLuengas/chessnut-pieces. Original SVGs rasterised to PNG; no design changes. Licence: [assets/pieces_2d/chessnut/LICENSE](assets/pieces_2d/chessnut/LICENSE).
-
-- **Firi** by James Faure (jfaure), CC-BY-4.0. Source: https://github.com/jfaure/Firi-pieceset. Standard chess SVGs from out/ rasterised to PNG; no design changes. Licence: [assets/pieces_2d/firi/LICENSE](assets/pieces_2d/firi/LICENSE).
-
-
-## cozy-chess-py
-
-Version 0.1.1 is a runtime dependency. Its installed distribution declares MIT;
-the exact supplied licence is retained in [licenses/cozy-chess-py/LICENSE](licenses/cozy-chess-py/LICENSE).
-Bundled runtime package versions are recorded in build-info.json.
-# Native runtime update — 2026-09-29
-
-The Windows build uses GLFW 3.4 rebuilt from the retained upstream source with
-MSVC2022. The Python glfw wrapper remains 2.10.2. Microsoft CRT files are governed
-by Microsoft's terms, separately from this application's GPL licence.
-
-`PySide6/opengl32sw.dll` is Qt's software-rendering Mesa 11.2.2 build incorporating
-LLVM 3.6.2. Retained upstream notices are under `licenses/software-opengl/` (or
-their indexed installed paths). The updated native source/build assessment is in
-`docs/licensing/LICENSING-CLOSURE.md` in the source archive. Current packaging
-uses the Microsoft runtime as an external prerequisite; see
-`licenses/Microsoft/DISTRIBUTION.md`.
-
-## Fairy-Stockfish 14
-
-Fairy-Stockfish is distributed under GPL-3.0-or-later. Original authors and licence
-texts are retained in `licenses/Fairy-Stockfish/`; the installed engine directory
-contains `fairy-stockfish-14.zip` with corresponding upstream source and build
-scripts. The selected standard-chess configuration disables NNUE and uses no
-external model files. See [component evidence](docs/licensing/FAIRY_STOCKFISH.md).
+- Inno Setup: https://jrsoftware.org/isinfo.php

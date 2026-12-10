@@ -103,7 +103,7 @@ try {
         Invoke-BuildStep 'Native GLFW build' $Python @('tools/build_native_runtime.py')
         Invoke-BuildStep 'Icon build' $Python @('tools/build_icon.py')
         Invoke-BuildStep 'Application build' $Python @('-m', 'PyInstaller', '--noconfirm', 'packaging/windows-folder.spec')
-        Invoke-BuildStep 'Source and licence staging' $Python @('tools/prepare_installer_payload.py')
+        Invoke-BuildStep 'Commercial EULA and licence staging' $Python @('tools/prepare_installer_payload.py')
         Invoke-BuildStep 'External runtime policy check' $Python @('tools/check_external_runtime.py', 'dist/OTBMaster3D')
         Invoke-BuildStep 'Installer compilation' $Compiler @('packaging/windows-installer.iss')
         if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {

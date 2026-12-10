@@ -49,8 +49,8 @@ def install():
     print(f'Fairy-Stockfish {VERSION} and matching source ready: {target}')
 
 
-def verify_installation():
-    target = ROOT / 'engines/fairy-stockfish-14'
+def verify_installation(target=None):
+    target = Path(target) if target is not None else ROOT / 'engines/fairy-stockfish-14'
     for name, digest in ((EXE_NAME, EXE_SHA256), (SOURCE_NAME, SOURCE_SHA256)):
         if not (target / name).is_file() or hashlib.sha256((target / name).read_bytes()).hexdigest() != digest:
             raise RuntimeError('Missing or changed Fairy-Stockfish input; run tools/install_fairy_stockfish.py')

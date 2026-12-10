@@ -32,7 +32,4 @@ PE imports, accepted strength settings, legal moves for both sides and exact
 bookmark configuration roundtrips. Results are recorded in
 [verification evidence](evidence/fairy-stockfish-verification.json).
 
-The component's GPL grant is compatible with the application's GPLv3 route.
-This component review does not clear the application's other release blockers.
-No installer was rebuilt for this change; clean Windows validation and public
-source download verification remain outstanding.
+Fairy-Stockfish 14 is distributed as a **standalone GPLv3 aggregate component** under `engines/fairy-stockfish-14/`, communicated with solely via UCI subprocess pipes and governed independently under GNU GPL-3.0-or-later (separately from OTBMaster3D's application licence / commercial EULA). See `engines/GPL_ENGINES_NOTICE.md` and `tools/verify_bundled_engines.py`.

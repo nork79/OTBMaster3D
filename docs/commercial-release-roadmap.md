@@ -80,20 +80,21 @@ Production imports `chess` **only** inside `otb_chess/chess_backend/` (enforced 
 
 ## 2. Milestone 2 — Third-Party Licensing, Notices & Installer Cleanup
 
-1. **Bundled Engines (`engines/`):**
-   - Stockfish, Fairy-Stockfish, and Rodent IV are **GPLv3** standalone binaries (`subprocess`, not linked).
-   - **Decision required before shipping:**
-     - **Option A (Recommended):** Do **not** bundle GPL engine executables inside the commercial installer; offer a one-click in-app engine downloader/manager on first run (fetching official Stockfish releases over HTTPS + SHA-256 verification) or let users point to engines.
-     - **Option B:** Bundle them as clearly separated standalone aggregate components in `engines/`, retaining full GPLv3 licence texts and exact corresponding engine source/archive links per GPLv3 Section 6, separate from the proprietary OTBMaster3D EULA.
-2. **LGPLv3 Compliance for PySide6 / Qt 6 / Shiboken6** *(unless purchasing a Qt Commercial licence)*:
-   - Keep PyInstaller `onedir` dynamic deployment (`packaging/windows-folder.spec`) with Qt DLLs/plugins/`.pyd` external to the app executable.
-   - Ship complete `THIRD_PARTY_NOTICES.md`, `third_party_bom.json`, and `licenses/` (regenerated for Python 3.13 final wheels, including `cozy-chess-py-MIT.txt`, Pillow, PyOpenGL, GLFW, OpenJPEG, etc.).
-   - Keep `docs/licensing/BUILD_AND_REPLACE.md` up to date with exact Qt/PySide6/Shiboken wheel versions and replacement instructions.
-   - Ensure the commercial EULA explicitly permits reverse engineering **solely** to debug user-modified LGPLv3 libraries.
-3. **Remove GPL Open-Source Packaging Artifacts:**
-   - Replace `LICENSE` (GPL-3.0) with commercial EULA (`EULA.txt`).
-   - Remove `SOURCE_ACCESS.md` and `source/OTBMaster3D-source.zip` generation/packaging from `packaging/windows-installer.iss` and `tools/build_installer.ps1`.
-   - Rewrite [otb_chess/ui/licenses_dialog.py](file:///c:/Users/norch/Documents/Code/otb_3d_chess_py314_v7_2/otb_chess/ui/licenses_dialog.py): update `Help > About` (remove "Free and open-source software / GPL-3.0" copy, show proprietary copyright + licence status / activation tier) while keeping `Help > Open Source Licences` displaying third-party LGPL/MIT/CC0 notices.
+1. **Bundled Engines (`engines/`) — Selected: Option B (Implemented):**
+   - Stockfish 19, Fairy-Stockfish 14, and Rodent IV 0.33 are **GPLv3** standalone binaries (`subprocess`, not linked).
+   - **Selected Option B:** Bundled as clearly separated standalone aggregate components in `engines/` (and as an independent optional Inno Setup `[Components]` entry `engines`), governed separately from the proprietary OTBMaster3D EULA:
+     - `engines/GPL_ENGINES_NOTICE.md` documents GPLv3 Section 5 aggregate separation and GPLv3 Section 6 corresponding source paths/URLs/SHA-256 checksums for all three engines (surfaced offline in `Help > Open Source Licences`).
+     - Notice mirrors retained in `licenses/Stockfish/`, `licenses/Fairy-Stockfish/`, and `licenses/Rodent-IV/`.
+     - Unified build/staging verification gate `tools/verify_bundled_engines.py` wired into `packaging/windows-folder.spec` and `tools/prepare_installer_payload.py`.
+2. **LGPLv3 Compliance for PySide6 / Qt 6 / Shiboken6 — Implemented (EULA clause wired in 2.3)** *(unless purchasing a Qt Commercial licence)*:
+   - Kept PyInstaller `onedir` dynamic deployment (`packaging/windows-folder.spec`) with Qt DLLs/plugins/`.pyd` external to the app executable (enforced by `tests/test_lgpl_bom_compliance.py`).
+   - Updated `tools/audit_dependencies.py` and regenerated `third_party_bom.json`, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.md`, and `licenses/` for Python 3.13.12 without `python-chess` (covering `cozy-chess-py` MIT, PySide6/Shiboken6/Qt 6.11.2 LGPLv3, Pillow, PyOpenGL, GLFW, OpenJPEG, artwork, and the 3 standalone GPLv3 aggregate engines).
+   - Updated `docs/licensing/BUILD_AND_REPLACE.md` for Python 3.13 / Qt 6.11.2 / PySide6 / Shiboken6 wheel versions and replacement instructions (and removed obsolete `python-chess`).
+   - Documented the LGPLv3 Section 4(a) reverse-engineering carve-out for debugging user-modified LGPLv3 libraries (to be included verbatim in `EULA.txt` in Milestone 2.3).
+3. **Remove GPL Open-Source Packaging Artifacts — Implemented:**
+   - Replaced root `LICENSE` (GPL-3.0) with commercial EULA (`EULA.txt`, including LGPLv3 Section 4(a) debugging reverse-engineering carve-out and standalone GPLv3 aggregate engine carve-out) and updated `COPYRIGHT.md`, `otb_chess/__init__.py`, `otb_chess_core/__init__.py`, and `packaging/version-info.txt`.
+   - Removed `SOURCE_ACCESS.md` and `source/OTBMaster3D-source.zip` generation/packaging from `packaging/windows-folder.spec`, `packaging/windows-installer.iss`, and `tools/prepare_installer_payload.py`.
+   - Rewrote [otb_chess/ui/licenses_dialog.py](file:///c:/Users/norch/Documents/Code/otb_3d_chess_py314_v7_2/otb_chess/ui/licenses_dialog.py): updated `Help > About` with proprietary copyright, licence status placeholder (ready for Milestone 4), EULA/Open Source Licences/GPLv3 Engine Notices buttons while keeping `Help > Open Source Licences` displaying all LGPL/MIT/CC0/GPLv3-engine notices.
 
 ---
 

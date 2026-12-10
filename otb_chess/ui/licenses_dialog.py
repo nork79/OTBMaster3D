@@ -1,25 +1,30 @@
 # Copyright (C) 2026 nork79
-# SPDX-License-Identifier: GPL-3.0-only
-"""Offline application licence, source information and third-party notices."""
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
+# SPDX-License-Identifier: LicenseRef-OTBMaster3D-Proprietary
+"""Offline application EULA, About dialog, and third-party open-source notices."""
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPlainTextEdit, QDialogButtonBox, QComboBox
 from otb_chess.services.settings import APP_DIR
 from otb_chess.version import __version__
 
-REPOSITORY_URL = 'https://github.com/nork79/OTBMaster3D'
-
 
 def licence_documents(root=APP_DIR):
-    """Include notices stored beside bundled assets and engines."""
-    paths = [root / name for name in (
-        'LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md',
-        'THIRD_PARTY_NOTICES.md', 'SOURCE_ACCESS.md',
-    )]
+    """Collect EULA and all offline third-party notices stored beside assets and engines."""
+    paths = [
+        root / name
+        for name in (
+            'EULA.txt',
+            'COPYRIGHT.md',
+            'THIRD_PARTY_LICENSES.md',
+            'THIRD_PARTY_NOTICES.md',
+        )
+        if (root / name).is_file()
+    ]
     if (root / 'build-info.json').is_file():
         paths.append(root / 'build-info.json')
     for folder in ('licenses', 'assets', 'books', 'engines'):
-        for path in sorted((root / folder).rglob('*')):
+        base = root / folder
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob('*')):
             if path.is_file() and (
                 folder == 'licenses'
                 or any(word in path.name.lower() for word in ('license', 'licence', 'copying', 'copyright', 'notice'))
@@ -35,7 +40,7 @@ def show_licenses(parent, initial='THIRD_PARTY_LICENSES.md'):
     dialog.setWindowTitle('Open Source Licences')
     dialog.resize(740, 540)
     layout = QVBoxLayout(dialog)
-    layout.addWidget(QLabel('Complete licence texts and notices stored with this installation.'))
+    layout.addWidget(QLabel('End User Licence Agreement and third-party open-source notices stored with this installation.'))
     selector = QComboBox()
     selector.setAccessibleName('Licence document')
     text = QPlainTextEdit()
@@ -46,6 +51,9 @@ def show_licenses(parent, initial='THIRD_PARTY_LICENSES.md'):
 
     def display(index):
         path = selector.itemData(index)
+        if path is None:
+            text.setPlainText('No licence documents available.')
+            return
         try:
             content = path.read_bytes()
             try:
@@ -69,23 +77,28 @@ def show_licenses(parent, initial='THIRD_PARTY_LICENSES.md'):
     dialog.deleteLater()
 
 
-def show_about(parent):
+def show_about(parent, *, licence_status: str | None = None):
     dialog = QDialog(parent)
+    dialog.setObjectName('aboutDialog')
     dialog.setWindowTitle('About OTBMaster3D')
+    status_text = licence_status or 'Evaluation / Unactivated'
     layout = QVBoxLayout(dialog)
     layout.addWidget(QLabel(
-        f'OTBMaster3D\nVersion {__version__}\n\nCopyright (C) 2026 nork79\n\n'
-        'Licensed under GNU GPL version 3.\nFree and open-source software.\n\n'
-        'Uses Qt, PySide6 and Shiboken under LGPL version 3.\n'
+        f'OTBMaster3D\nVersion {__version__}\n\n'
+        'Copyright (C) 2026 nork79. All rights reserved.\n'
+        f'Licence status: {status_text}\n'
+        'Commercial proprietary software — see EULA.txt.\n\n'
+        'Uses Qt, PySide6 and Shiboken6 under GNU LGPL version 3.\n'
         'Copyright The Qt Company Ltd. and contributors.\n'
-        'Licence texts and notices: Help > Open Source Licences.'
+        'Optional bundled UCI engines (Stockfish 19, Fairy-Stockfish 14,\n'
+        'Rodent IV) are separate standalone GNU GPLv3 programs.\n\n'
+        'Third-party notices: Help > Open Source Licences.'
     ))
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
     for title, action in (
-        ('GNU GPL version 3', lambda: show_licenses(dialog, 'LICENSE')),
+        ('End User Licence (EULA)', lambda: show_licenses(dialog, 'EULA.txt')),
         ('Open Source Licences', lambda: show_licenses(dialog, 'THIRD_PARTY_LICENSES.md')),
-        ('Corresponding source', lambda: show_licenses(dialog, 'SOURCE_ACCESS.md')),
-        ('GitHub repository', lambda: QDesktopServices.openUrl(QUrl(REPOSITORY_URL))),
+        ('GPLv3 Engine Notices', lambda: show_licenses(dialog, 'engines/GPL_ENGINES_NOTICE.md')),
     ):
         buttons.addButton(title, QDialogButtonBox.ButtonRole.ActionRole).clicked.connect(action)
     buttons.rejected.connect(dialog.reject)

@@ -25,7 +25,4 @@ and per-directory attribution files are retained. The player-book attribution
 file credits Pawel Hase, the Robinson jeux collection, Brendan J. Norman and
 Pawel Koziol. The two default books come from the upstream `exe` directory.
 
-The 1.6.4 frozen build includes the complete `engines/rodent-iv` directory alongside
-Stockfish and Fairy-Stockfish. Build preparation verifies the source revision and
-all manifest file hashes, and payload staging verifies the copied directory again.
-Previously produced installers and historical inventories remain unchanged.
+The frozen build includes the complete `engines/rodent-iv` directory as a **standalone GPLv3 aggregate component** alongside Stockfish 19 and Fairy-Stockfish 14, governed independently under GNU GPL-3.0-or-later (separately from OTBMaster3D's application licence / commercial EULA; see `engines/GPL_ENGINES_NOTICE.md`). Build preparation verifies the source revision, all manifest file hashes, and `licenses/Rodent-IV/` notice mirrors, and payload staging re-verifies the staged engine directory via `tools/verify_bundled_engines.py`.

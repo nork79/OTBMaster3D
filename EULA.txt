@@ -1,0 +1,71 @@
+OTBMaster3D End User License Agreement (EULA)
+==============================================
+Copyright (C) 2026 nork79. All rights reserved.
+
+[DRAFT COMMERCIAL EULA — REVIEW WITH SOFTWARE LICENSING COUNSEL PRIOR TO SALE]
+
+IMPORTANT: PLEASE READ THIS END USER LICENSE AGREEMENT ("EULA") CAREFULLY BEFORE
+INSTALLING OR USING OTBMASTER3D ("THE SOFTWARE"). BY INSTALLING, COPYING, OR
+USING THE SOFTWARE, YOU AGREE TO BE BOUND BY THE TERMS OF THIS EULA.
+
+1. GRANT OF LICENCE
+Subject to your compliance with this EULA and payment of any applicable licence
+fee for paid tiers, nork79 ("Licensor") grants you a limited, non-exclusive,
+non-transferable, revocable licence to install and use the compiled binary copy
+of OTBMaster3D on Windows computers that you own or control for personal or
+internal non-redistribution use.
+
+2. OWNERSHIP & RESTRICTIONS
+OTBMaster3D (excluding third-party libraries, artwork, data, and standalone chess
+engines identified in Section 3 and Section 4) is proprietary commercial software
+protected by copyright and intellectual property laws. Except as expressly
+permitted by this EULA or by applicable law, you may not:
+  (a) redistribute, sell, rent, lease, sublicense, or publish the Software;
+  (b) remove or obscure copyright, trademark, or licensing notices; or
+  (c) decompile, disassemble, or reverse engineer the proprietary portions of
+      the Software, EXCEPT as explicitly permitted in Section 3 below.
+
+3. LGPLv3 LIBRARIES — MODIFICATION & DEBUGGING CARVE-OUT (LGPLv3 SECTION 4(a))
+OTBMaster3D dynamically uses Qt 6, PySide6, and Shiboken6 under the GNU Lesser
+General Public License, version 3 (LGPL-3.0-only; full text in
+licenses/Qt/LGPL-3.0.txt). Consistent with LGPLv3 Section 4:
+  - Nothing in this EULA restricts your right to modify, rebuild, or replace
+    the external Qt, PySide6, or Shiboken6 library files deployed alongside
+    OTBMaster3D (see docs/licensing/BUILD_AND_REPLACE.md).
+  - You are explicitly permitted to perform reverse engineering of OTBMaster3D
+    SOLELY to the extent necessary for debugging your own modifications to
+    those LGPLv3 libraries.
+
+4. STANDALONE GPLv3 CHESS ENGINES — SEPARATE AGGREGATE COMPONENTS
+If installed, the optional chess engine executables under the engines/ directory
+(Stockfish 19, Fairy-Stockfish 14, and Rodent IV 0.33) are independent,
+standalone third-party programs executed solely as external UCI subprocesses.
+They are NOT covered by this EULA. Each engine is governed exclusively by its
+own GNU General Public License version 3 (or later) terms. Full GPLv3 licence
+texts, upstream attributions, and corresponding source locations are retained in
+engines/GPL_ENGINES_NOTICE.md, engines/<engine>/, and licenses/. Nothing in this
+EULA limits any right granted to you under the GNU GPLv3 for those engines.
+
+5. OTHER THIRD-PARTY OPEN-SOURCE COMPONENTS
+OTBMaster3D incorporates permissive open-source software and assets (including
+cozy-chess-py under MIT, Pillow, PyOpenGL, GLFW, CPython, Mesa/LLVM software
+OpenGL, chess artwork, and Lichess CC0 opening/puzzle datasets). Each component
+retains its original copyright and licence terms as listed in
+THIRD_PARTY_LICENSES.md, THIRD_PARTY_NOTICES.md, and licenses/.
+
+6. DISCLAIMER OF WARRANTY
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+7. LIMITATION OF LIABILITY
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL LICENSOR BE
+LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES,
+OR ANY LOSS OF DATA OR PROFITS, ARISING OUT OF OR RELATED TO USE OF THE SOFTWARE.
+Licensor's aggregate liability under this EULA shall not exceed the amount you
+actually paid for the Software licence.
+
+8. TERMINATION
+This EULA is effective until terminated. Your rights under Section 1 terminate
+automatically if you breach any material term of this EULA, without affecting
+your independent rights under third-party open-source licences (Sections 3–5).

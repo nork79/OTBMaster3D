@@ -4,7 +4,7 @@ VSVersionInfo(
   kids=[StringFileInfo([StringTable('040904B0', [
     StringStruct('CompanyName', 'nork79'),
     StringStruct('LegalCopyright', 'Copyright (C) 2026 nork79'),
-    StringStruct('Comments', 'Licensed under GNU GPL version 3 (GPL-3.0-only)'),
+    StringStruct('Comments', 'Commercial Software — see EULA.txt and THIRD_PARTY_LICENSES.md'),
     StringStruct('FileDescription', 'OTBMaster3D — Desktop Chess'),
     StringStruct('FileVersion', '1.9.5'),
     StringStruct('InternalName', 'OTBMaster3D'),
