@@ -584,8 +584,25 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             self.result_text, self._declared_result = ending.reason, ending.result
             self.play_game_sound(self.sound_game_end)
 
+    def claim_draw(self):
+        """Claim a FIDE fifty-move or threefold-repetition draw if currently eligible."""
+        if not self.game_started or self.game_over:
+            return False
+        claim = self.position.claimable_draw()
+        if claim is None:
+            return False
+        self.game_started = False
+        self.game_over = True
+        self.awaiting_clock_press = False
+        self.awaiting_clock_color = None
+        self.result_text, self._declared_result = claim.reason, claim.result
+        self.play_game_sound(self.sound_game_end)
+        return True
+
     def offer_draw(self):
         if self.game_started and not self.game_over:
+            if self.claim_draw():
+                return
             self.result_text = "Draw offered"
 
 

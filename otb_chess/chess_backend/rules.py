@@ -727,20 +727,37 @@ class Board:
     def is_fifty_moves(self) -> bool:
         return self._core is not None and self.halfmove_clock >= 100 and bool(self._core.legal_moves())
 
+    def is_seventyfive_moves(self) -> bool:
+        return self._core is not None and self.halfmove_clock >= 150 and bool(self._core.legal_moves())
+
     def is_repetition(self, count: int = 3) -> bool:
         if not self._rep_stack:
             return False
         return self._rep_stack.count(self._rep_stack[-1]) >= count
 
-    def result(self) -> str:
+    def is_fivefold_repetition(self) -> bool:
+        return self.is_repetition(5)
+
+    def can_claim_fifty_moves(self) -> bool:
+        return self.is_fifty_moves()
+
+    def can_claim_threefold_repetition(self) -> bool:
+        return self.is_repetition(3)
+
+    def can_claim_draw(self) -> bool:
+        return self.can_claim_fifty_moves() or self.can_claim_threefold_repetition()
+
+    def result(self, *, claim_draw: bool = False) -> str:
         if self.is_checkmate():
             return "0-1" if self.turn == WHITE else "1-0"
         if (
             self.is_stalemate()
             or self.is_insufficient_material()
-            or self.is_fifty_moves()
-            or self.is_repetition(3)
+            or self.is_seventyfive_moves()
+            or self.is_fivefold_repetition()
         ):
+            return "1/2-1/2"
+        if claim_draw and self.can_claim_draw():
             return "1/2-1/2"
         return "*"
 
@@ -760,16 +777,27 @@ def snapshot_history(board: Board) -> History:
 
 
 def termination_reason(board: Board) -> str | None:
-    """Application endings, including automatic threefold and fifty-move draws."""
+    """Strict FIDE automatic endings (checkmate/stalemate/material precede 75-move & 5-fold)."""
     if board.is_checkmate():
         return "Checkmate"
     if board.is_stalemate():
         return "Stalemate"
     if board.is_insufficient_material():
         return "Draw - insufficient material"
-    if board.is_fifty_moves():
+    if board.is_seventyfive_moves():
+        return "Draw - seventy-five-move rule"
+    if board.is_fivefold_repetition():
+        return "Draw - fivefold repetition"
+    return None
+
+
+def claimable_draw_reason(board: Board) -> str | None:
+    """Strict FIDE claimable draw reasons (50-move rule & threefold repetition)."""
+    if termination_reason(board) is not None:
+        return None
+    if board.can_claim_fifty_moves():
         return "Draw - fifty-move rule"
-    if board.is_repetition(3):
+    if board.can_claim_threefold_repetition():
         return "Draw - threefold repetition"
     return None
 
@@ -818,5 +846,6 @@ __all__ = [
     "provider_move",
     "snapshot_history",
     "termination_reason",
+    "claimable_draw_reason",
     "restore_history",
 ] + [f"{chr(ord('A') + f)}{r + 1}" for r in range(8) for f in range(8)]

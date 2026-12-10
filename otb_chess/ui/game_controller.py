@@ -121,6 +121,12 @@ class GameActions:
         can_switch = self.can_switch_sides()
         board_stack = getattr(g.board, "move_stack", ())
         in_check = g.position.is_check() if not g.game_over else False
+        claimable = (
+            g.position.claimable_draw()
+            if (not online_active and g.game_started and not g.game_over)
+            else None
+        )
+        claimable_reason = claimable.reason if claimable is not None else None
         action_state = (
             online_active,
             human_color,
@@ -138,6 +144,7 @@ class GameActions:
             g.engine_enabled,
             getattr(g, "_declared_result", None),
             in_check,
+            claimable_reason,
         )
         if getattr(self, "_last_game_actions_state", None) == action_state:
             return
@@ -145,6 +152,7 @@ class GameActions:
         side = "White" if human_color else "Black"
         draw_label = (
             f"Accept draw offer as {side}" if online_active and online.opponent_offered_draw
+            else f"Claim draw ({claimable_reason.removeprefix('Draw -').strip()})" if claimable_reason
             else f"Offer draw as {side}"
         )
         takeback_label = (
@@ -187,6 +195,8 @@ class GameActions:
             status = 'Takeback Requested'
         elif reason == 'Draw offered':
             status = 'Draw Offered'
+        elif claimable_reason is not None:
+            status = 'Draw Claimable'
         elif in_check:
             status = 'Check'
         elif online_active:
