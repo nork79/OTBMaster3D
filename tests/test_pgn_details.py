@@ -79,7 +79,7 @@ class DetailsTests(unittest.TestCase):
 
     def test_untimed_play_recovery_and_button_position(self):
         import time
-        import chess
+        from otb_chess.chess_backend import rules as chess
         g, w = self.game, self.window
         layout = w.sidebar.layout()
         self.assertEqual(layout.indexOf(w.play_button), layout.indexOf(w.clocks_row) + 1)

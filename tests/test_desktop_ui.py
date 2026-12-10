@@ -7,8 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
 
-import chess
-import chess.engine
+from otb_chess.chess_backend import rules as chess
 from PySide6.QtCore import Qt, QPoint, QPointF, QTimer, QCoreApplication, QEvent
 import shiboken6
 from PySide6.QtGui import QWheelEvent, QColor

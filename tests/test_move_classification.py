@@ -2,7 +2,7 @@
 
 import unittest
 
-import chess
+from otb_chess.chess_backend import rules as chess
 
 from otb_chess.core.move_classification import (
     BLUNDER,

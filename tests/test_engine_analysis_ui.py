@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import Mock, patch
 
-import chess
+from otb_chess.chess_backend import rules as chess
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle, QStyleOptionSpinBox

@@ -1123,7 +1123,7 @@ class LichessUITests(unittest.TestCase):
         dialog.deleteLater()
 
     def test_live_lichess_game_playback_clock_sync_and_fair_play_lock(self):
-        import chess
+        from otb_chess.chess_backend import rules as chess
         w = self.window
         g = w.game
         w.lichess.token = "lip_live_play_token"
@@ -1357,7 +1357,7 @@ class LichessUITests(unittest.TestCase):
         self.assertIn("Bullet 1550", w.lichess_menu.status_action.text())
 
     def test_premove_one_move_right_click_abort_and_auto_execution(self):
-        import chess
+        from otb_chess.chess_backend import rules as chess
         w = self.window
         g = w.game
         w.lichess.token = "lip_premove_token"
@@ -1456,7 +1456,7 @@ class LichessUITests(unittest.TestCase):
         self.assertTrue(any("/api/board/game/premoveGame555/move/e7e5" in u for u in sent_urls))
 
     def test_engine_minimum_thinking_time_setting_and_move_delay(self):
-        import chess
+        from otb_chess.chess_backend import rules as chess
         import time
         from otb_chess_core import Move
         from otb_chess.engine_state import EngineResult

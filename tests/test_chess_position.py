@@ -233,7 +233,7 @@ assert ChessPosition.read_pgn(p.export_pgn())[0].history == p.history()
 
     def test_domain_import_allowlist_prevents_deferred_reverse_dependencies(self):
         root = Path(__file__).resolve().parents[1] / 'otb_chess'
-        allowed = {'collections', 'dataclasses', 'io', 'chess', 'chess.pgn',
+        allowed = {'collections', 'dataclasses', 'io',
                    'otb_chess_core', 'otb_chess.document_state',
                    'otb_chess.chess_backend.values'}
         for file in ('chess_backend/position.py', 'chess_backend/rules.py',

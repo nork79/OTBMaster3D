@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import chess
+from otb_chess.chess_backend import rules as chess
 from otb_chess.chess_backend.rules import Board
 from otb_chess.graphics import rendering
 from otb_chess.services.settings import SELECT

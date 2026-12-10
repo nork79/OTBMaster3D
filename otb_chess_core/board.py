@@ -57,8 +57,10 @@ class Board:
         fields = self._position.fen().split()
         return ' '.join(fields[:4] + [str(self._half), str(self._full)])
 
-    def fen(self):
-        """Six-field FEN; EP target only when a legal EP capture exists."""
+    def fen(self, *, raw_ep: bool = False):
+        """Six-field FEN; EP target only when a legal EP capture exists unless raw_ep=True."""
+        if raw_ep:
+            return self._snapshot()
         fields = self._snapshot().split()
         if fields[3] != '-' and not any(self._is_ep(move) for move in self.legal_moves()):
             fields[3] = '-'

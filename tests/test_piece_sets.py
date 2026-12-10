@@ -15,7 +15,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-import chess
+from otb_chess.chess_backend import rules as chess
 import glfw
 from otb_chess.core import game
 from otb_chess.services import settings

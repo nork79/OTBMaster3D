@@ -5,10 +5,9 @@ import tempfile
 import unittest
 from unittest.mock import patch, Mock
 
-import chess
-import chess.polyglot
+from otb_chess.chess_backend import rules as chess
 
-from otb_chess.chess_backend import rules, uci
+from otb_chess.chess_backend import books, rules, uci
 from otb_chess.services import settings
 
 
@@ -54,26 +53,26 @@ class EngineFeatureTests(unittest.TestCase):
 
     def test_books_contain_legal_opening_moves_and_sorted_keys(self):
         for name, expected in (("all", None), ("e4", "e2e4"), ("d4", "d2d4")):
-            with self.subTest(book=name), chess.polyglot.open_reader(settings.BOOK_DIR / f"lichess-{name}.bin") as book:
+            with self.subTest(book=name), books.open_reader(settings.BOOK_DIR / f"lichess-{name}.bin") as book:
                 entries = list(book)
                 self.assertGreater(len(entries), 1000)
                 self.assertEqual([e.key for e in entries], sorted(e.key for e in entries))
-                board = chess.Board()
+                board = rules.Board()
                 first = list(book.find_all(board))
                 self.assertTrue(first)
-                self.assertTrue(all(e.move in board.legal_moves for e in first))
+                self.assertTrue(all(rules.provider_move(e.move) in board.legal_moves for e in first))
                 if expected:
                     self.assertEqual({e.move.uci() for e in first}, {expected})
                 for _ in range(24):
                     moves = list(book.find_all(board))
                     if not moves:
                         break
-                    self.assertTrue(all(e.move in board.legal_moves for e in moves))
-                    board.push(max(moves, key=lambda e: e.weight).move)
+                    self.assertTrue(all(rules.provider_move(e.move) in board.legal_moves for e in moves))
+                    board.push(rules.provider_move(max(moves, key=lambda e: e.weight).move))
 
     def test_style_prefers_active_or_quiet_moves(self):
-        board = chess.Board("4k3/8/8/8/8/8/4R3/4K3 w - - 0 1")
-        check, quiet = chess.Move.from_uci("e2e7"), chess.Move.from_uci("e2a2")
+        board = chess.Board("4k3/8/8/8/8/8/3R4/4K3 w - - 0 1")
+        check, quiet = chess.Move.from_uci("d2e2"), chess.Move.from_uci("d2a2")
         self.assertGreater(uci.Engine.style_preference(board, check, "Active"),
                            uci.Engine.style_preference(board, quiet, "Active"))
         self.assertLess(uci.Engine.style_preference(board, check, "Quiet"),

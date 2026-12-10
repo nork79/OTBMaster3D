@@ -1,13 +1,12 @@
 """Build Polyglot repertoire books from the CC0 Lichess opening TSV files."""
 from collections import Counter
 import csv
-import io
 from pathlib import Path
 import struct
 
-import chess
-import chess.pgn
-import chess.polyglot
+from otb_chess.chess_backend.books import encode_move, zobrist_hash
+from otb_chess.chess_backend.notation import read_pgn
+from otb_chess_core import Board
 
 
 def build(folder):
@@ -15,21 +14,15 @@ def build(folder):
     lines = 0
     for source in sorted((folder / "sources").glob("*.tsv")):
         for row in csv.DictReader(source.open(encoding="utf-8"), delimiter="\t"):
-            game = chess.pgn.read_game(io.StringIO(row["pgn"]))
-            if game.errors:
-                raise ValueError(game.errors)
-            moves = list(game.mainline_moves())
+            doc = read_pgn(row["pgn"] + " *\n")[0]
+            moves = doc.history.moves
             if not moves:
                 continue
             group = {"e2e4": "e4", "d2d4": "d4"}.get(moves[0].uci())
-            board = game.board()
+            board = Board(doc.history.root_fen)
             for move in moves[:24]:
-                target = move.to_square
-                if board.is_castling(move):
-                    target = chess.square(7 if board.is_kingside_castling(move) else 0,
-                                          chess.square_rank(move.from_square))
-                raw = target | (move.from_square << 6) | (((move.promotion or 1) - 1) << 12)
-                key = (chess.polyglot.zobrist_hash(board), raw)
+                raw = encode_move(board, move)
+                key = (zobrist_hash(board), raw)
                 entries["all"][key] += 1
                 if group:
                     entries[group][key] += 1

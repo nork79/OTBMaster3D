@@ -1,7 +1,10 @@
 """Deterministic UCI subprocess for protocol integration tests, not a chess engine."""
 
+from pathlib import Path
 import sys
-import chess
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from otb_chess.chess_backend import rules as chess
 
 board = chess.Board()
 for line in sys.stdin:

@@ -285,8 +285,7 @@ class RestorationTests(unittest.TestCase):
         self.assertEqual(notation.read_pgn(game.export_pgn())[0].headers['Result'], '1-0')
 
     def test_illegal_history_is_rejected_even_if_final_fen_matches(self):
-        board = rules.Board()
-        board.push(rules.Move.from_uci('e2e5'))
+        board = rules.Board('rnbqkbnr/pppppppp/8/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1')
         history = History(rules.Board().fen(), (Move(12, 36),), board.fen())
         with self.assertRaisesRegex(ValueError, 'illegal'):
             rules.restore_history(history)

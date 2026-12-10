@@ -1,5 +1,6 @@
-"""Migration boundary for chess rules, notation, UCI and opening books.
+"""Owned chess domain boundary: rules, notation, UCI engine transport, and opening books.
 
-This package currently uses python-chess. It does not change its licence.
-Application modules must not import the third-party chess package directly.
+This package is self-contained on otb_chess_core (MIT) and standard library modules,
+with zero dependency on python-chess. Application modules must use this boundary
+rather than importing internal rule primitives directly.
 """

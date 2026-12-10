@@ -3,7 +3,7 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-import chess
+from otb_chess.chess_backend import rules as chess
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton, QMessageBox

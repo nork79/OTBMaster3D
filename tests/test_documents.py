@@ -2,7 +2,7 @@
 
 import unittest
 from unittest.mock import Mock
-import chess
+from otb_chess.chess_backend import rules as chess
 from otb_chess.core.documents import GameDocuments, read_pgn, read_fen
 
 

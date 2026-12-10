@@ -62,3 +62,14 @@ class BackendContractTests(unittest.TestCase):
                 if any(name == 'chess' or name.startswith('chess.') for name in modules):
                     violations.append(str(path.relative_to(root)))
         self.assertEqual(violations,[])
+
+    def test_no_python_chess_imports_in_production(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        violations = []
+        for folder in ('otb_chess', 'otb_chess_core'):
+            for path in (repo_root / folder).rglob('*.py'):
+                for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+                    modules = [n.name for n in node.names] if isinstance(node, ast.Import) else [node.module or ''] if isinstance(node, ast.ImportFrom) else []
+                    if any(name == 'chess' or name.startswith('chess.') for name in modules):
+                        violations.append(str(path.relative_to(repo_root)))
+        self.assertEqual(violations, [])
