@@ -115,18 +115,15 @@ PyInstaller's default `PYZ` bundles easily reversible `.pyc` files. Before distr
 
 ---
 
-## 4. Milestone 4 — Monetization, Licence Activation & Commercial Ops
+## 4. Milestone 4 — Distribution, Code Signing & Commercial Ops
 
-Recommended positioning based on market economics: **Freemium or Free Trial + \$15–\$25 Pro Unlock** (e.g., Free local 3D/2D OTB play + puzzles; Paid Pro unlocks MultiPV=2 post-game review, Evaluation Graph, Move Variations, Rodent IV personalities, custom themes/backgrounds).
+Commercial model: **One-time purchase, perpetual installer (`OTBMaster3D-<ver>-Setup.exe`) — no licensing modules, DRM, or online activation.** Once purchased, the customer receives the full unlocked installer for life.
 
-1. **Payment / Merchant of Record (MoR):**
-   - Use **Paddle** or **Lemon Squeezy** (handles global VAT/GST/sales tax, invoicing, refunds, webhooks, and licence key issuance) — or **Microsoft Store** (`StoreContext` entitlement APIs) if targeting Store distribution.
-2. **Licence Entitlement Module (`otb_chess/services/licensing.py`):**
-   - **Signed offline-verifiable keys (Ed25519)** or **machine-bound HTTPS activation** with a cached signed entitlement token stored via `WindowsDPAPIProtector` (already implemented in `otb_chess/services/lichess.py`—extract a shared DPAPI helper so both Lichess auth and licence state reuse it).
-   - Support an offline grace window so paying users can play/analyse without an active internet connection.
-   - Gate selected Pro features cleanly behind `LicenseManager.is_pro()` + add `Help > Activate / Manage Licence…` dialog.
-3. **Windows Authenticode Code Signing:**
+1. **Payment & Digital Delivery (Merchant of Record / Storefront):**
+   - Sell the full Windows installer as a one-time purchase via a Merchant of Record such as **Lemon Squeezy**, **Paddle**, **Gumroad**, **itch.io**, or **Microsoft Store** (handles global VAT/GST/sales tax, invoicing, refunds, and lifetime re-download links for buyers).
+   - **No in-app licensing/activation module:** All features (MultiPV=2 post-game review, Evaluation Graph, Move Variations, Rodent IV personalities, custom themes/backgrounds) are unlocked out of the box with no `licensing.py`, licence keys, or telemetry.
+2. **Windows Authenticode Code Signing:**
    - Sign both `OTBMaster3D.exe` and `OTBMaster3D-<ver>-Setup.exe` (e.g., via Azure Trusted Signing or an EV/OV Authenticode certificate + timestamp server) inside `tools/build_installer.ps1` so Windows SmartScreen does not block paid downloads.
-4. **Legal & Ops Checklist:**
-   - Publish hosted **EULA / Terms of Service** and **Privacy Policy** (covering payment webhooks, licence telemetry if any, and Lichess OAuth client usage).
-   - Add an in-app update check (`Help > Check for Updates…`) pointing to your commercial download/release endpoint.
+3. **Legal & Ops Checklist:**
+   - Publish hosted **EULA / Terms of Service** and **Privacy Policy** (covering storefront/payment processing and Lichess OAuth client usage).
+   - Optionally add an in-app update check (`Help > Check for Updates…`) or customer portal link so existing buyers can download new releases.
