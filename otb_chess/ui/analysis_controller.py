@@ -24,11 +24,17 @@ class AnalysisController:
         from otb_chess.ui.evaluation_graph import EvaluationGraph
         if not hasattr(self, "evaluation_graph"):
             self.evaluation_graph = EvaluationGraph(self)
-        else:
-            self.evaluation_graph.refresh()
-        self.evaluation_graph.show()
-        self.evaluation_graph.raise_()
-        self.evaluation_graph.activateWindow()
+        if hasattr(self, "sidebar_action") and not self.sidebar_action.isChecked():
+            self.sidebar_action.setChecked(True)
+            self.apply_visibility()
+        if hasattr(self, "focus_action") and self.focus_action.isChecked():
+            self.focus_action.setChecked(False)
+            self.apply_visibility()
+        if hasattr(self, "sidebar_tabs"):
+            self.sidebar_tabs.setCurrentWidget(self.evaluation_graph)
+        self.evaluation_graph.refresh()
+        if not self.evaluation_graph.timer.isActive():
+            self.evaluation_graph.timer.start()
 
     def navigate_history(self, step):
         cur_moves = self.game.position.moves
@@ -304,6 +310,141 @@ class AnalysisController:
             return EngineScore(centipawns=static_eval.centipawns or 0)
         return None
 
+    def _build_static_move_rows(self, root_fen, move_stack, annotate):
+        move_ucis = tuple(move.uci() for move in move_stack)
+        cache_key = (root_fen, move_ucis, bool(annotate))
+        cached = getattr(self, "_move_list_static_cache", None)
+        if cached is not None and cached[0] == cache_key:
+            return cached[1]
+        pos = ChessPosition(root_fen)
+        is_standard_root = False
+        book_prefixes = frozenset()
+        if annotate:
+            from otb_chess.chess_backend.openings import opening_prefixes
+            is_standard_root = (root_fen.split()[:4] == ChessPosition().legacy_board.fen().split()[:4])
+            if is_standard_root:
+                book_prefixes = opening_prefixes(str(APP_DIR / "books" / "sources"))
+        starts_black = bool(move_stack) and pos.legacy_board.turn == chess.BLACK
+        rows = []
+        san_history = []
+        prev_move = None
+        prev_was_capture = False
+        row = -1
+        for ply, move in enumerate(move_stack, 1):
+            board = pos.legacy_board
+            mover = board.turn
+            if row < 0 or mover == chess.WHITE:
+                row += 1
+            column = 1 if mover == chess.WHITE else 2
+            fullmove_number = board.fullmove_number
+            owned_mv = chess.owned_move(move)
+            board_before_fen = board.fen()
+            san_text = notation.san(board_before_fen, owned_mv)
+            entry = {
+                "ply": ply,
+                "row": row,
+                "column": column,
+                "fullmove_number": fullmove_number,
+                "mover": mover,
+                "owned_mv": owned_mv,
+                "san_text": san_text,
+                "board_before_fen": board_before_fen,
+            }
+            if annotate:
+                before_key = (root_fen, pos.moves)
+                before_eval = evaluate_position(board)
+                before_is_mate = bool(before_eval.result and pos.is_checkmate())
+                board_before = pos.copy().legacy_board
+                legal_move_count = board_before.legal_moves.count()
+                is_recapture = prev_was_capture and prev_move is not None and owned_mv.to_square == prev_move.to_square
+                san_history.append(san_text)
+                is_book = is_standard_root and tuple(san_history) in book_prefixes
+                details = pos.move_details(owned_mv)
+                pos.apply(owned_mv)
+                after_key = (root_fen, pos.moves)
+                after_eval = evaluate_position(pos.legacy_board)
+                after_is_mate = bool(after_eval.result and pos.is_checkmate())
+                sacrificed = is_piece_sacrifice(board_before, pos.legacy_board, owned_mv, mover)
+                is_tactical = details.capture or owned_mv.promotion is not None or pos.is_check()
+                prev_move = owned_mv
+                prev_was_capture = details.capture
+                entry.update(
+                    before_key=before_key,
+                    after_key=after_key,
+                    before_eval=before_eval,
+                    before_is_mate=before_is_mate,
+                    before_turn=mover,
+                    after_eval=after_eval,
+                    after_is_mate=after_is_mate,
+                    after_turn=pos.turn,
+                    legal_move_count=legal_move_count,
+                    is_recapture=is_recapture,
+                    is_book=is_book,
+                    is_sacrifice=sacrificed,
+                    is_tactical=is_tactical,
+                )
+            else:
+                pos.apply(owned_mv)
+            rows.append(entry)
+        result = (starts_black, rows)
+        self._move_list_static_cache = (cache_key, result)
+        self._move_list_best_san_cache = {}
+        return result
+
+    def _cached_eval_score(self, key, static_eval, is_mate, turn, *, allow_static_fallback: bool):
+        if static_eval.result:
+            if is_mate:
+                return EngineScore(mate=-1 if turn == chess.WHITE else 1)
+            return EngineScore(centipawns=0)
+        cached = self._stockfish_scores.get(key)
+        if cached is not None:
+            return cached[0]
+        if allow_static_fallback:
+            return EngineScore(centipawns=static_eval.centipawns or 0)
+        return None
+
+    def _apply_active_move_highlight(self, active_ply, palette):
+        prev_ply = getattr(self, "_move_list_active_ply", None)
+        ply_coords = getattr(self, "_move_list_ply_coords", {})
+        best_arrows = getattr(self, "_move_list_best_arrows", {})
+        prev_row = None
+        if prev_ply is not None and prev_ply in ply_coords:
+            prev_row, prev_col = ply_coords[prev_ply]
+            prev_item = self.moves.item(prev_row, prev_col)
+            if prev_item is not None:
+                f = prev_item.font()
+                f.setBold(False)
+                prev_item.setFont(f)
+            prev_num = self.moves.item(prev_row, 0)
+            if prev_num is not None:
+                nf = prev_num.font()
+                nf.setBold(False)
+                prev_num.setFont(nf)
+                prev_num.setForeground(QColor(palette["muted"]))
+        current = None
+        if active_ply is not None and active_ply in ply_coords:
+            row, col = ply_coords[active_ply]
+            item = self.moves.item(row, col)
+            if item is not None:
+                f = item.font()
+                f.setBold(True)
+                item.setFont(f)
+                current = item
+            num_item = self.moves.item(row, 0)
+            if num_item is not None:
+                nf = num_item.font()
+                nf.setBold(True)
+                num_item.setFont(nf)
+                num_item.setForeground(QColor("#ffffff"))
+        self._move_list_active_ply = active_ply
+        active_best_arrow = best_arrows.get(active_ply) if active_ply is not None else None
+        if getattr(self.game, "best_move_arrow", None) != active_best_arrow:
+            self.game.best_move_arrow = active_best_arrow
+            if hasattr(self, "board_widget"):
+                self.board_widget.update()
+        if current is not None:
+            self.moves.scrollToItem(current)
+
     def refresh_moves(self):
         self.refresh_position_evaluation()
         self.refresh_navigation()
@@ -312,7 +453,6 @@ class AnalysisController:
             self.black_clock.refresh(self.game)
         history = self.game.history_board()
         root_fen = history.root().fen()
-        pos = ChessPosition(root_fen)
         cur_moves = self.game.position.moves
         hist_moves = self.game.history_position().moves
         diverged = self.game._review_live is not None and (
@@ -323,130 +463,141 @@ class AnalysisController:
         online_active = self.game.online_session is not None and self.game.online_session.active
         annotate = bool(self.game.game_over and not online_active)
         fallback = bool(self._game_review_error)
-        is_standard_root = False
-        book_prefixes = frozenset()
-        if annotate:
-            from otb_chess.chess_backend.openings import opening_prefixes
-            is_standard_root = (root_fen.split()[:4] == ChessPosition().legacy_board.fen().split()[:4])
-            if is_standard_root:
-                book_prefixes = opening_prefixes(str(APP_DIR / "books" / "sources"))
-        starts_black = bool(history.move_stack) and pos.legacy_board.turn == chess.BLACK
+        move_ucis = tuple(move.uci() for move in history.move_stack)
+        rendered_key = (
+            root_fen,
+            move_ucis,
+            annotate,
+            fallback,
+            self._stockfish_scores_version,
+            self.interface_theme,
+        )
+        if getattr(self, "_move_list_rendered_key", None) == rendered_key:
+            if getattr(self, "_move_list_active_ply", object()) != active_ply:
+                self._apply_active_move_highlight(active_ply, palette)
+            return
+
+        starts_black, static_rows = self._build_static_move_rows(root_fen, history.move_stack, annotate)
         needed_rows = ((len(history.move_stack) + (2 if starts_black else 1)) // 2) if history.move_stack else 0
-        if self.moves.rowCount() != needed_rows:
-            self.moves.setRowCount(needed_rows)
-        current = None
-        active_row = None
-        active_best_arrow = None
-        last_column = None
-        san_history = []
-        prev_move = None
-        prev_was_capture = False
-        row = -1
-        for ply, move in enumerate(history.move_stack, 1):
-            board = pos.legacy_board
-            mover = board.turn
-            if row < 0 or mover == chess.WHITE:
-                row += 1
-                num_item = self.moves.item(row, 0)
-                if num_item is None:
-                    num_item = QTableWidgetItem()
-                    self.moves.setItem(row, 0, num_item)
-                num_item.setText(str(board.fullmove_number))
-                num_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                num_item.setData(Qt.ItemDataRole.BackgroundRole, None)
-                num_item.setForeground(QColor(palette["muted"]))
-                num_font = num_item.font()
-                num_font.setBold(False)
-                num_item.setFont(num_font)
-            column = 1 if mover == chess.WHITE else 2
-            last_column = column
-            owned_mv = chess.owned_move(move)
-            san_text = notation.san(board.fen(), owned_mv)
-            classification = None
-            best_san = ""
-            best_move_candidate = None
-            if annotate:
-                before_key = (root_fen, pos.moves)
-                before_score = self._ply_eval_score(pos, before_key, allow_static_fallback=fallback)
-                best_move = self._stockfish_best_moves.get(before_key)
-                second_best_score = self._stockfish_second_scores.get(before_key)
-                board_before = pos.copy().legacy_board
-                legal_move_count = board_before.legal_moves.count()
-                is_recapture = prev_was_capture and prev_move is not None and owned_mv.to_square == prev_move.to_square
-                san_history.append(san_text)
-                is_book = is_standard_root and tuple(san_history) in book_prefixes
-                details = pos.move_details(owned_mv)
-                if best_move is not None and best_move != owned_mv and pos.is_legal(best_move):
-                    best_san = notation.san(board.fen(), best_move)
-                    best_move_candidate = (best_move.from_square, best_move.to_square)
-                pos.apply(owned_mv)
-                after_key = (root_fen, pos.moves)
-                after_score = self._ply_eval_score(pos, after_key, allow_static_fallback=fallback)
-                sacrificed = is_piece_sacrifice(board_before, pos.legacy_board, owned_mv, mover)
-                is_tactical = details.capture or owned_mv.promotion is not None or pos.is_check()
-                prev_move = owned_mv
-                prev_was_capture = details.capture
-                if before_score is not None and after_score is not None:
-                    classification = classify_move(
-                        before_score,
-                        after_score,
-                        mover_is_white=mover,
-                        ply=ply,
-                        played_move=owned_mv,
-                        best_move=best_move,
-                        second_best_score=second_best_score,
-                        legal_move_count=legal_move_count,
-                        is_book=is_book,
-                        is_recapture=is_recapture,
-                        is_sacrifice=sacrificed,
-                        is_tactical=is_tactical,
+        self.moves.setUpdatesEnabled(False)
+        try:
+            if self.moves.rowCount() != needed_rows:
+                self.moves.setRowCount(needed_rows)
+            best_san_cache = getattr(self, "_move_list_best_san_cache", None)
+            if best_san_cache is None:
+                best_san_cache = {}
+                self._move_list_best_san_cache = best_san_cache
+            ply_coords = {}
+            best_arrows = {}
+            seen_rows = set()
+            last_row = -1
+            last_column = None
+            for entry in static_rows:
+                ply = entry["ply"]
+                row = entry["row"]
+                column = entry["column"]
+                ply_coords[ply] = (row, column)
+                last_row = row
+                last_column = column
+                if row not in seen_rows:
+                    seen_rows.add(row)
+                    num_item = self.moves.item(row, 0)
+                    if num_item is None:
+                        num_item = QTableWidgetItem()
+                        self.moves.setItem(row, 0, num_item)
+                    num_item.setText(str(entry["fullmove_number"]))
+                    num_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    num_item.setData(Qt.ItemDataRole.BackgroundRole, None)
+                    num_item.setForeground(QColor(palette["muted"]))
+                    num_font = num_item.font()
+                    num_font.setBold(False)
+                    num_item.setFont(num_font)
+                san_text = entry["san_text"]
+                owned_mv = entry["owned_mv"]
+                classification = None
+                best_san = ""
+                best_move_candidate = None
+                if annotate:
+                    before_key = entry["before_key"]
+                    before_score = self._cached_eval_score(
+                        before_key, entry["before_eval"], entry["before_is_mate"],
+                        entry["before_turn"], allow_static_fallback=fallback,
                     )
-            else:
-                pos.apply(owned_mv)
-            label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
-            item = self.moves.item(row, column)
-            if item is None:
-                item = QTableWidgetItem()
-                self.moves.setItem(row, column, item)
-            item.setText(label_text)
-            item.setData(Qt.ItemDataRole.UserRole, ply)
-            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            if classification is not None:
-                item.setForeground(QColor(classification.color))
-                tip = f"{classification.label} ({classification.symbol})"
-                if best_san:
-                    tip += f" · Best: {best_san}"
-                item.setToolTip(tip)
-            else:
-                item.setData(Qt.ItemDataRole.ForegroundRole, None)
-                item.setToolTip("")
-            is_active = active_ply is not None and ply == active_ply
-            font = item.font()
-            font.setBold(is_active)
-            item.setFont(font)
-            if is_active:
-                active_row = row
-                current = item
-                if (classification is not None and classification.symbol not in ("!", "!!")
-                        and best_move_candidate is not None):
-                    active_best_arrow = best_move_candidate
-        if starts_black and self.moves.item(0, 1) is not None:
-            self.moves.takeItem(0, 1)
-        if needed_rows and last_column == 1 and self.moves.item(row, 2) is not None:
-            self.moves.takeItem(row, 2)
-        if active_row is not None:
-            num_item = self.moves.item(active_row, 0)
-            if num_item is not None:
-                num_font = num_item.font()
-                num_font.setBold(True)
-                num_item.setFont(num_font)
-                num_item.setForeground(QColor("#ffffff"))
-        if getattr(self.game, "best_move_arrow", None) != active_best_arrow:
-            self.game.best_move_arrow = active_best_arrow
-            if hasattr(self, "board_widget"):
-                self.board_widget.update()
-        if current:
-            self.moves.scrollToItem(current)
+                    after_score = self._cached_eval_score(
+                        entry["after_key"], entry["after_eval"], entry["after_is_mate"],
+                        entry["after_turn"], allow_static_fallback=fallback,
+                    )
+                    best_move = self._stockfish_best_moves.get(before_key)
+                    second_best_score = self._stockfish_second_scores.get(before_key)
+                    if best_move is not None and best_move != owned_mv:
+                        san_cache_key = (ply, best_move)
+                        if san_cache_key in best_san_cache:
+                            best_san, best_move_candidate = best_san_cache[san_cache_key]
+                        else:
+                            pos_before = ChessPosition(entry["board_before_fen"])
+                            if pos_before.is_legal(best_move):
+                                best_san = notation.san(entry["board_before_fen"], best_move)
+                                best_move_candidate = (best_move.from_square, best_move.to_square)
+                            best_san_cache[san_cache_key] = (best_san, best_move_candidate)
+                    if before_score is not None and after_score is not None:
+                        classification = classify_move(
+                            before_score,
+                            after_score,
+                            mover_is_white=entry["mover"],
+                            ply=ply,
+                            played_move=owned_mv,
+                            best_move=best_move,
+                            second_best_score=second_best_score,
+                            legal_move_count=entry["legal_move_count"],
+                            is_book=entry["is_book"],
+                            is_recapture=entry["is_recapture"],
+                            is_sacrifice=entry["is_sacrifice"],
+                            is_tactical=entry["is_tactical"],
+                        )
+                label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
+                item = self.moves.item(row, column)
+                if item is None:
+                    item = QTableWidgetItem()
+                    self.moves.setItem(row, column, item)
+                item.setText(label_text)
+                item.setData(Qt.ItemDataRole.UserRole, ply)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                if classification is not None:
+                    item.setForeground(QColor(classification.color))
+                    tip = f"{classification.label} ({classification.symbol})"
+                    if best_san:
+                        tip += f" · Best: {best_san}"
+                    item.setToolTip(tip)
+                    if classification.symbol not in ("!", "!!") and best_move_candidate is not None:
+                        best_arrows[ply] = best_move_candidate
+                else:
+                    item.setData(Qt.ItemDataRole.ForegroundRole, None)
+                    item.setToolTip("")
+                font = item.font()
+                font.setBold(False)
+                item.setFont(font)
+            if starts_black and self.moves.item(0, 1) is not None:
+                self.moves.takeItem(0, 1)
+            if needed_rows and last_column == 1 and self.moves.item(last_row, 2) is not None:
+                self.moves.takeItem(last_row, 2)
+            self._move_list_rendered_key = rendered_key
+            self._move_list_ply_coords = ply_coords
+            self._move_list_best_arrows = best_arrows
+            self._move_list_active_ply = None
+            self._apply_active_move_highlight(active_ply, palette)
+        finally:
+            self.moves.setUpdatesEnabled(True)
+
+    def trigger_engine_analysis(self, checked):
+        if self.game.online_session is not None and self.game.online_session.active:
+            self.analysis_action.setChecked(False)
+            self.analysis_button.setChecked(False)
+            self.game.result_text = "Engine analysis is disabled during live Lichess play."
+            return
+        if hasattr(self, "engine_panel") and not self.engine_panel.isVisible():
+            self.toggle_analysis(True, open_window=True)
+            return
+        self.toggle_analysis(bool(checked), open_window=bool(checked))
 
     def toggle_analysis(self, enabled, *, open_window=True):
         if enabled and self.game.online_session is not None and self.game.online_session.active:
@@ -478,15 +629,26 @@ class AnalysisController:
         else:
             self.engine_metrics.setText("Analysis paused")
 
-    def open_engine_analysis(self):
+    def open_engine_analysis(self, *, exit_focus=True):
         if self.game.online_session is not None and self.game.online_session.active:
             self.engine_toggle.setChecked(False)
             self.game.result_text = "Engine analysis is disabled during live Lichess play."
             return
+        if hasattr(self, "sidebar_action") and not self.sidebar_action.isChecked():
+            self.sidebar_action.setChecked(True)
+            self.apply_visibility()
+        if exit_focus and hasattr(self, "focus_action") and self.focus_action.isChecked():
+            self.focus_action.setChecked(False)
+            self.apply_visibility()
+        self.engine_toggle.blockSignals(True)
         self.engine_toggle.setChecked(True)
-        self.engine_panel.show()
-        self.engine_panel.raise_()
-        self.engine_panel.activateWindow()
+        self.engine_toggle.blockSignals(False)
+        if hasattr(self, "sidebar_tabs"):
+            self.sidebar_tabs.setCurrentWidget(self.engine_panel)
+        else:
+            self.engine_panel.show()
+            self.engine_panel.raise_()
+            self.engine_panel.activateWindow()
 
     def set_analysis_window_visible(self, visible):
         if visible and self.game.online_session is not None and self.game.online_session.active:
@@ -494,8 +656,7 @@ class AnalysisController:
             self.game.result_text = "Engine analysis is disabled during live Lichess play."
             return
         if visible:
-            self.engine_panel.show()
-            self.engine_panel.raise_()
+            self.open_engine_analysis(exit_focus=False)
         else:
             self.engine_panel.close()
 

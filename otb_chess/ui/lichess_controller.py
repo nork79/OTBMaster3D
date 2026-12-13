@@ -105,6 +105,7 @@ class LichessController:
             try:
                 for event in self.lichess.iter_game_stream(gid):
                     self.lichess_events.put(("stream_event", gid, event))
+                self.lichess_events.put(("stream_closed", gid, None))
             except Exception as exc:
                 self.lichess_events.put(("stream_error", gid, str(exc)))
 
@@ -210,6 +211,10 @@ class LichessController:
         self.engine_toggle.setChecked(False)
         if hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible():
             self.evaluation_graph.close()
+        if hasattr(self, "sidebar_tabs"):
+            self.sidebar_tabs.setCurrentIndex(0)
+            self.sidebar_tabs.setTabEnabled(1, False)
+            self.sidebar_tabs.setTabEnabled(2, False)
 
     def get_lichess_chat_dialog(self):
         if self.lichess_chat_dialog is None:
@@ -263,6 +268,9 @@ class LichessController:
         self.analysis_button.setText("Stop analysis" if self.game.analysis_enabled else "Start analysis")
         if hasattr(self, "eval_bar_action"):
             self.eval_bar_action.setEnabled(True)
+        if hasattr(self, "sidebar_tabs"):
+            self.sidebar_tabs.setTabEnabled(1, True)
+            self.sidebar_tabs.setTabEnabled(2, True)
         self.apply_visibility()
         if saved is not None:
             self.game.engine_enabled = bool(saved.get("engine_enabled", True))
@@ -347,9 +355,32 @@ class LichessController:
                     g.refresh_move_list()
                 g.result_text = f"Lichess move rejected: {payload}"
                 self.statusBar().showMessage(g.result_text)
+            elif kind == "stream_closed":
+                g = self.game
+                session = g.online_session
+                if session is not None and session.active:
+                    ending = g.position.termination()
+                    if ending is not None or g.game_over:
+                        session.status = "finished"
+                        g.game_started = False
+                        g.game_over = True
+                        if ending is not None and not g.result_text:
+                            g.result_text = ending.reason
+                        self._release_lichess_fair_play_lock()
+                        if hasattr(self, "lichess_menu"):
+                            self.lichess_menu.refresh()
             elif kind in ("stream_error", "action_error"):
-                self.game.result_text = str(payload)
-                self.statusBar().showMessage(self.game.result_text)
+                g = self.game
+                g.result_text = str(payload)
+                self.statusBar().showMessage(g.result_text)
+                if kind == "stream_error" and g.online_session is not None and g.online_session.active:
+                    if g.position.termination() is not None or g.game_over:
+                        g.online_session.status = "finished"
+                        g.game_started = False
+                        g.game_over = True
+                        self._release_lichess_fair_play_lock()
+                        if hasattr(self, "lichess_menu"):
+                            self.lichess_menu.refresh()
             elif kind == "chat_failed":
                 if self.lichess_chat_dialog is not None:
                     self.lichess_chat_dialog.set_error(str(payload))

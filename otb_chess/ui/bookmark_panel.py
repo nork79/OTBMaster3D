@@ -86,7 +86,7 @@ class BookmarkMenu(QMenu):
                 else:
                     action = menu.addAction(name)
                     action.setData(node_id)
-                    action.triggered.connect(lambda checked=False, key=node_id: self.open_bookmark(key))
+                    action.triggered.connect(lambda *_, key=node_id: self.open_bookmark(key))
 
 
 class BookmarkTree(QTreeWidget):

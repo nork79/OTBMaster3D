@@ -1,7 +1,10 @@
 """Non-modal presentation of engine results; no engine lifecycle ownership."""
 from PySide6.QtCore import Qt, Signal, QByteArray, QPoint
 from PySide6.QtGui import QShortcut, QKeySequence, QTextCursor, QColor
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit, QTextEdit, QFormLayout, QSpinBox, QDoubleSpinBox, QSplitter, QWidget
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QPlainTextEdit,
+    QTextEdit, QFormLayout, QSpinBox, QDoubleSpinBox, QSplitter, QStackedWidget, QWidget,
+)
 from otb_chess.chess_backend.position import ChessPosition
 
 
@@ -21,89 +24,164 @@ class VariationText(QPlainTextEdit):
                         return
 
 
-class EngineAnalysisWindow(QDialog):
+class EngineAnalysisWindow(QWidget):
+    """Docked Engine Analysis tab panel with inline settings toggle and variation preview."""
+
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
         self.setObjectName('engineAnalysisDialog')
-        self.setWindowTitle('Engine Analysis')
-        self.setModal(False)
-        self.resize(780, 1160)
-        self.setMinimumSize(380, 230)
         self.lines = []
         self.best_lines = []
         self.candidates = {}
         self.candidate_position = None
-        layout = QVBoxLayout(self)
-        self.content_layout = layout
+
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(8, 8, 8, 8)
+        root_layout.setSpacing(6)
+
+        self.header_row = QHBoxLayout()
+        self.header_row.setContentsMargins(0, 0, 0, 0)
+        self.header_row.setSpacing(6)
+        self.settings_button = QPushButton('⚙')
+        self.settings_button.setObjectName('analysisSettingsToggle')
+        self.settings_button.setCheckable(True)
+        self.settings_button.setFixedHeight(28)
+        self.settings_button.setToolTip('Configure Stockfish analysis options (lines, depth, time, threads, hash).')
+        self.settings_button.clicked.connect(lambda *_: self.set_settings_open(self.settings_button.isChecked()))
+        root_layout.addLayout(self.header_row)
+
+        self.mode_stack = QStackedWidget()
+        root_layout.addWidget(self.mode_stack, 1)
+
+        self.analysis_page = QWidget()
+        self.content_layout = QVBoxLayout(self.analysis_page)
+        self.content_layout.setContentsMargins(0, 0, 0, 0)
+        self.content_layout.setSpacing(6)
+        self.mode_stack.addWidget(self.analysis_page)
+
+        self.settings_page = QWidget()
+        self.settings_layout = QVBoxLayout(self.settings_page)
+        self.settings_layout.setContentsMargins(2, 4, 2, 2)
+        self.settings_layout.setSpacing(6)
+        self.mode_stack.addWidget(self.settings_page)
+
         self.line_view = VariationText()
-        self.line_view.setMinimumHeight(150)
+        self.line_view.setMinimumHeight(90)
         self.line_view.setReadOnly(True)
         self.line_view.viewport().setCursor(Qt.CursorShape.ArrowCursor)
-        self.line_view.setPlaceholderText('Engine variations will appear here. Click a move to preview its position.')
+        self.line_view.setPlaceholderText('Engine variations will appear here. Click a move to preview.')
         self.line_view.selected_move.connect(self.select_move)
         self.best_view = VariationText()
-        self.best_view.setMinimumHeight(150)
+        self.best_view.setMinimumHeight(90)
         self.best_view.setReadOnly(True)
         self.best_view.viewport().setCursor(Qt.CursorShape.ArrowCursor)
-        self.best_view.setPlaceholderText('The best three moves found for this position will appear here.')
+        self.best_view.setPlaceholderText('Best three moves found for this position.')
         self.best_view.selected_move.connect(lambda index, ply: self.select_move(index, ply, best=True))
         self.selected_variation = None
         self.context = QLabel('Click a variation move to preview its position on the board.')
+        self.context.setObjectName('hint')
         self.context.setWordWrap(True)
-        self.previous = QPushButton('Previous Move')
-        self.next = QPushButton('Next Move')
-        self.return_button = QPushButton('Return to Current Position')
-        self.previous.clicked.connect(lambda: self.step(-1))
-        self.next.clicked.connect(lambda: self.step(1))
-        self.return_button.clicked.connect(self.return_to_current)
+        self.previous = QPushButton('◀')
+        self.previous.setObjectName('moveNavigation')
+        self.previous.setFixedHeight(26)
+        self.previous.setToolTip('Previous variation move')
+        self.next = QPushButton('▶')
+        self.next.setObjectName('moveNavigation')
+        self.next.setFixedHeight(26)
+        self.next.setToolTip('Next variation move')
+        self.return_button = QPushButton('Return')
+        self.return_button.setObjectName('moveNavigation')
+        self.return_button.setFixedHeight(26)
+        self.return_button.setToolTip('Return to current board position')
+        self.previous.clicked.connect(lambda *_: self.step(-1))
+        self.next.clicked.connect(lambda *_: self.step(1))
+        self.return_button.clicked.connect(lambda *_: self.return_to_current())
         self.navigation = QHBoxLayout()
-        for button in (self.previous, self.next, self.return_button):
-            self.navigation.addWidget(button)
+        self.navigation.setSpacing(4)
+        self.navigation.addWidget(self.previous, 1)
+        self.navigation.addWidget(self.next, 1)
+        self.navigation.addWidget(self.return_button, 2)
         for key, callback in (('Left', lambda: self.step(-1)), ('Right', lambda: self.step(1)),
                               ('Escape', self.return_to_current)):
             shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(callback)
-        geometry = owner.game.cfg.get('engine_analysis_geometry')
-        if isinstance(geometry, str):
-            self.restoreGeometry(QByteArray.fromHex(geometry.encode('ascii', errors='ignore')))
+
+    @staticmethod
+    def isModal():
+        return False
+
+    def set_settings_open(self, open_settings: bool):
+        is_open = bool(open_settings)
+        self.settings_button.blockSignals(True)
+        self.settings_button.setChecked(is_open)
+        self.settings_button.blockSignals(False)
+        self.mode_stack.setCurrentIndex(1 if is_open else 0)
+
+    def _update_settings_badge(self):
+        opts = self.owner.game.cfg.get('analysis_options', {})
+        pv = opts.get('multipv', 3)
+        depth = opts.get('depth', 20)
+        secs = opts.get('seconds', 1.0)
+        self.settings_button.setText(f'⚙ {pv}PV · D{depth} · {secs:g}s')
 
     def finish_layout(self):
         self.analysis_splitter = QSplitter(Qt.Orientation.Vertical)
-        for title, view in (('Best three moves found', self.best_view), ('Live analysis', self.line_view)):
+        for title, view in (('Best three moves', self.best_view), ('Live analysis', self.line_view)):
             pane = QWidget()
             layout = QVBoxLayout(pane)
             layout.setContentsMargins(0, 0, 0, 0)
-            layout.addWidget(QLabel(title))
+            layout.setSpacing(3)
+            lbl = QLabel(title)
+            lbl.setObjectName('section')
+            layout.addWidget(lbl)
             layout.addWidget(view)
             self.analysis_splitter.addWidget(pane)
         self.analysis_splitter.setChildrenCollapsible(False)
-        self.analysis_splitter.setSizes([300, 300])
+        self.analysis_splitter.setSizes([140, 140])
         self.analysis_splitter.setStretchFactor(0, 1)
         self.analysis_splitter.setStretchFactor(1, 1)
         self.content_layout.addWidget(self.analysis_splitter, 1)
         self.content_layout.addWidget(self.context)
         self.content_layout.addLayout(self.navigation)
+
+        title = QLabel('Analysis Engine Settings')
+        title.setObjectName('section')
+        self.settings_layout.addWidget(title)
         form = QFormLayout()
+        form.setSpacing(6)
         self.options = {}
         saved = self.owner.game.cfg.get('analysis_options', {})
-        for key, label, low, high, default in (
-                ('multipv', 'Variation lines', 1, 20, 3),
-                ('depth', 'Maximum depth (0 = unlimited)', 0, 99, 20),
-                ('seconds', 'Time per search (seconds)', .1, 60, 1),
-                ('threads', 'CPU threads', 1, 64, 1),
-                ('hash_mb', 'Hash memory (MB)', 16, 4096, 64)):
+        for key, label, tip, low, high, default in (
+                ('multipv', 'Lines', 'Number of variation lines (MultiPV)', 1, 20, 3),
+                ('depth', 'Max depth', 'Maximum search depth (0 = unlimited)', 0, 99, 20),
+                ('seconds', 'Time (s)', 'Maximum search time in seconds', .1, 60, 1),
+                ('threads', 'Threads', 'CPU threads used by Stockfish', 1, 64, 1),
+                ('hash_mb', 'Hash (MB)', 'Hash table memory in megabytes', 16, 4096, 64)):
             control = QDoubleSpinBox() if key == 'seconds' else QSpinBox()
             # Reserve space for Windows' side-by-side arrows in the themed stylesheet.
             control.setObjectName('analysisOption')
             control.setRange(low, high)
             control.setValue(saved.get(key, default))
+            control.setToolTip(tip)
             control.setKeyboardTracking(False)
             control.valueChanged.connect(self.change_options)
             self.options[key] = control
-            form.addRow(label, control)
-        self.content_layout.addLayout(form)
-        self.content_layout.addWidget(QLabel('Search stops at the time or depth limit, whichever comes first.'))
+            lbl = QLabel(label)
+            lbl.setToolTip(tip)
+            form.addRow(lbl, control)
+        self.settings_layout.addLayout(form)
+        note = QLabel('Search stops at the time or depth limit, whichever comes first.')
+        note.setObjectName('hint')
+        note.setWordWrap(True)
+        self.settings_layout.addWidget(note)
+        done_btn = QPushButton('Back to Analysis')
+        done_btn.setObjectName('primary')
+        done_btn.clicked.connect(lambda *_: self.set_settings_open(False))
+        self.settings_layout.addWidget(done_btn)
+        self.settings_layout.addStretch(1)
+        self._update_settings_badge()
         self.refresh_preview()
 
     def change_options(self):
@@ -115,6 +193,7 @@ class EngineAnalysisWindow(QDialog):
         game.analysis_stamp = 0
         if game.analysis_engine is not None:
             game.analysis_engine.stop_search()
+        self._update_settings_badge()
         game.persist()
 
     def present(self, source, evaluations, token, prefix=''):
@@ -268,7 +347,7 @@ class EngineAnalysisWindow(QDialog):
     def remember_geometry(self):
         self.owner.game.cfg['engine_analysis_geometry'] = bytes(self.saveGeometry().toHex()).decode('ascii')
 
-    def closeEvent(self, event):
+    def _on_panel_closed(self):
         import time as _time
         self.return_to_current()
         self.remember_geometry()
@@ -284,11 +363,17 @@ class EngineAnalysisWindow(QDialog):
         self.owner.engine_toggle.setChecked(False)
         self.owner.engine_toggle.blockSignals(False)
         game.persist()
-        event.accept()
 
-    def reject(self):
-        # Escape returns to play without closing the analysis window.
-        self.return_to_current()
+    def close(self):
+        self._on_panel_closed()
+        tabs = getattr(self.owner, 'sidebar_tabs', None)
+        if tabs is not None and tabs.currentWidget() is self:
+            tabs.setCurrentIndex(0)
+        return True
+
+    def closeEvent(self, event):
+        self._on_panel_closed()
+        event.accept()
 
 
 class MoveVariationsDialog(QDialog):
@@ -317,7 +402,7 @@ class MoveVariationsDialog(QDialog):
         self.after_button = QPushButton('After move (continuations)')
         for btn, mode in ((self.before_button, 'before'), (self.after_button, 'after')):
             btn.setCheckable(True)
-            btn.clicked.connect(lambda _checked=False, m=mode: self.set_mode(m))
+            btn.clicked.connect(lambda *_, m=mode: self.set_mode(m))
             header.addWidget(btn)
         layout.addLayout(header)
 

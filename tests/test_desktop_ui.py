@@ -1508,7 +1508,8 @@ class DesktopTests(unittest.TestCase):
         from otb_chess.ui.interface_themes import THEMES
         w, g = self.window, self.game
         for symbol, button in w.move_navigation.items():
-            self.assertEqual((button.width(), button.height()), (34, 24), msg=symbol)
+            self.assertEqual(button.height(), 28, msg=symbol)
+            self.assertGreaterEqual(button.width(), 34, msg=symbol)
         self.assertIn('QPushButton#moveNavigation { background:', w.styleSheet())
         self.assertIn('border: 1px solid', w.styleSheet())
         self.assertEqual(w.moves.objectName(), 'moveList')

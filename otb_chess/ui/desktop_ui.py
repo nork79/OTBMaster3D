@@ -8,8 +8,8 @@ import time
 from PySide6.QtCore import Qt, QSize, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
-    QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget,
+    QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget, QTabWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -178,12 +178,13 @@ class MainWindow(
     def build_sidebar(self):
         layout = QVBoxLayout(self.sidebar)
         layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(6)
+        layout.setSpacing(8)
         self.preview_status = QLabel()
         self.preview_status.setWordWrap(True)
         self.preview_status.setStyleSheet('font-weight: bold; color: #d5944a;')
         self.preview_status.hide()
         clock_heading = QHBoxLayout()
+        clock_heading.setContentsMargins(0, 0, 0, 0)
         self.game_status = QLabel()
         self.game_status.setObjectName("gameStatus")
         self.game_status.setWordWrap(True)
@@ -193,13 +194,18 @@ class MainWindow(
         layout.addWidget(self.preview_status)
         self.black_clock = ClockCard("Black", chess.BLACK, self)
         self.white_clock = ClockCard("White", chess.WHITE, self)
-        self.clocks_row = QWidget()
+        self.clocks_row = QFrame()
+        self.clocks_row.setObjectName("clockHousing")
         clocks_layout = QHBoxLayout(self.clocks_row)
-        clocks_layout.setContentsMargins(0, 0, 0, 0)
-        clocks_layout.setSpacing(6)
+        clocks_layout.setContentsMargins(7, 7, 7, 7)
+        clocks_layout.setSpacing(7)
         clocks_layout.addWidget(self.white_clock, 1)
         clocks_layout.addWidget(self.black_clock, 1)
         layout.addWidget(self.clocks_row)
+        self.play_button = QPushButton("Start game")
+        self.play_button.setObjectName("primary")
+        self.play_button.clicked.connect(self.play_pause)
+        layout.addWidget(self.play_button)
         from otb_chess.ui.material import CapturedPieces
         self.captured_white = CapturedPieces()
         self.captured_black = CapturedPieces()
@@ -230,71 +236,66 @@ class MainWindow(
         self.refresh_material()
         self.engine_enabled_button = QPushButton()
         self.engine_enabled_button.setObjectName("humanGameAction")
-        self.engine_enabled_button.setFixedSize(28, 24)
-        self.engine_enabled_button.setIconSize(QSize(22, 22))
+        self.engine_enabled_button.setFixedHeight(30)
+        self.engine_enabled_button.setIconSize(QSize(20, 20))
         self.engine_enabled_button.setCheckable(True)
         self.engine_enabled_button.setChecked(self.game.engine_enabled)
         self.engine_enabled_button.toggled.connect(self.game.set_engine_enabled)
         self.refresh_engine_toggle()
-        self.engine_enabled_button.toggled.connect(lambda _: self.refresh_engine_toggle())
+        self.engine_enabled_button.toggled.connect(lambda *_: self.refresh_engine_toggle())
         self.game_actions_row = QWidget()
         actions = QHBoxLayout(self.game_actions_row)
         actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(3)
+        actions.setSpacing(5)
         self.clock_actions = {}
         for key, symbol in (("resign", "⚑"), ("draw", "="), ("takeback", "−"), ("switch_sides", "⇄")):
             button = QPushButton(symbol)
             button.setObjectName("humanGameAction")
-            button.setFixedSize(28, 24)
-            button.setStyleSheet("QPushButton#humanGameAction { font-size: 18px; } QToolTip { font-size: 12px; padding: 4px 6px; }")
-            button.clicked.connect(lambda checked=False, action=key: self.invoke(self.human_game_action, action))
+            button.setFixedHeight(30)
+            button.setStyleSheet("QPushButton#humanGameAction { font-size: 16px; } QToolTip { font-size: 12px; padding: 4px 6px; }")
+            button.clicked.connect(lambda *_, action=key: self.invoke(self.human_game_action, action))
             self.clock_actions[key] = button
-            actions.addWidget(button)
+            actions.addWidget(button, 1)
         self.reset_board_button = QPushButton()
         self.reset_board_button.setObjectName("humanGameAction")
-        self.reset_board_button.setFixedSize(28, 24)
-        self.reset_board_button.setIconSize(QSize(22, 22))
+        self.reset_board_button.setFixedHeight(30)
+        self.reset_board_button.setIconSize(QSize(20, 20))
         self.reset_board_button.setIcon(reset_icon())
         self.reset_board_button.setToolTip(
             "Reset board to the latest saved/opened bookmark or setup position and reset both clocks.\n"
             "If unavailable, reset to the initial chess position. Clocks stay paused.")
         self.reset_board_button.setAccessibleName("Reset board and clocks")
         self.reset_board_button.clicked.connect(lambda: self.invoke(self.reset_board_and_clocks))
-        actions.addWidget(self.reset_board_button)
-        actions.addWidget(self.engine_enabled_button)
-        actions.addStretch()
+        actions.addWidget(self.reset_board_button, 1)
+        actions.addWidget(self.engine_enabled_button, 1)
         layout.addWidget(self.game_actions_row)
         self.refresh_game_actions()
         self.clock_summary = QLabel("")
         self.clock_summary.setObjectName("hint")
+        self.clock_summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.clock_summary.setWordWrap(True)
         layout.addWidget(self.clock_summary)
-        self.play_button = QPushButton("Start game")
-        self.play_button.setObjectName("primary")
-        self.play_button.clicked.connect(self.play_pause)
-        layout.insertWidget(layout.indexOf(self.clocks_row) + 1, self.play_button)
         self.moves_panel = QWidget()
         moves_layout = QVBoxLayout(self.moves_panel)
-        moves_layout.setContentsMargins(0, 4, 0, 0)
-        moves_layout.setSpacing(4)
+        moves_layout.setContentsMargins(6, 6, 6, 6)
+        moves_layout.setSpacing(5)
         navigation = QHBoxLayout()
-        navigation.setSpacing(4)
+        navigation.setSpacing(5)
         self.move_navigation = {}
         for symbol, description in (("<<", "Go to the beginning of the game"),
                                     ("<", "Move back"), (">", "Move forward"),
                                     (">>", "Go to the end of the game")):
             button = QPushButton(symbol)
             button.setObjectName("moveNavigation")
-            button.setFixedSize(34, 24)
+            button.setFixedHeight(28)
             button.setToolTip(description + " (pause the clock first)")
             button.setAccessibleName(description)
-            button.clicked.connect(lambda checked=False, step=symbol: self.navigate_history(step))
-            navigation.addWidget(button)
+            button.clicked.connect(lambda *_, step=symbol: self.navigate_history(step))
+            navigation.addWidget(button, 1)
             self.move_navigation[symbol] = button
-        navigation.addStretch()
         moves_layout.addLayout(navigation)
         self.opening_name = QLabel("")
-        self.opening_name.setObjectName("hint")
+        self.opening_name.setObjectName("openingName")
         self.opening_name.setWordWrap(True)
         self.opening_name.setToolTip("Opening detected from the displayed move history.")
         self._opening_position = None
@@ -322,9 +323,9 @@ class MainWindow(
         self.moves.setAlternatingRowColors(True)
         self.moves.setShowGrid(False)
         self.moves.setMinimumHeight(90)
-        self.moves.verticalHeader().setDefaultSectionSize(25)
+        self.moves.verticalHeader().setDefaultSectionSize(24)
         moves_layout.addWidget(self.moves, 1)
-        layout.addWidget(self.moves_panel, 1)
+
         self.static_evaluation = QLabel()
         self.static_evaluation.setObjectName("staticEvaluation")
         self.static_evaluation.setWordWrap(True)
@@ -334,28 +335,50 @@ class MainWindow(
         self.engine_toggle = QAction("Engine Analysis", self)
         self.engine_toggle.setCheckable(True)
         self.engine_toggle.toggled.connect(self.set_analysis_window_visible)
+
         self.engine_panel = EngineAnalysisWindow(self)
-        engine_layout = self.engine_panel.content_layout
-        engine_layout.addWidget(self.static_evaluation)
-        self.engine_name = QLabel("No engine loaded")
+        self.engine_name = QLabel("Stockfish - Full strength")
         self.engine_name.setObjectName("hint")
         self.engine_name.setWordWrap(True)
-        engine_layout.addWidget(self.engine_name)
         self.analysis_button = QPushButton("Stop analysis" if self.game.analysis_enabled else "Start analysis")
         self.analysis_button.setObjectName("toggleEngineAnalysis")
+        self.analysis_button.setFixedHeight(28)
         self.analysis_button.setCheckable(True)
         self.analysis_button.setChecked(self.game.analysis_enabled)
         self.analysis_button.setEnabled(True)
         self.analysis_button.setToolTip(
             "Start or stop automatic line calculation. The current short search may finish.\n"
             "Background position evaluation stays active; the engine still plays its turns.")
-        self.analysis_button.clicked.connect(lambda enabled: self.invoke(self.toggle_analysis, enabled))
-        engine_layout.addWidget(self.analysis_button)
+        self.analysis_button.clicked.connect(lambda *_: self.invoke(self.toggle_analysis, self.analysis_button.isChecked()))
+        self.engine_panel.header_row.addWidget(self.analysis_button, 1)
+        self.engine_panel.header_row.addWidget(self.engine_panel.settings_button, 0)
+        engine_layout = self.engine_panel.content_layout
+        engine_meta_row = QHBoxLayout()
+        engine_meta_row.setContentsMargins(0, 0, 0, 0)
+        engine_meta_row.setSpacing(6)
+        engine_meta_row.addWidget(self.engine_name, 1)
+        engine_meta_row.addWidget(self.static_evaluation, 0)
+        engine_layout.addLayout(engine_meta_row)
         self.engine_metrics = QLabel("Enable analysis from the Engine menu.")
+        self.engine_metrics.setObjectName("hint")
         self.engine_metrics.setWordWrap(True)
         engine_layout.addWidget(self.engine_metrics)
         self.engine_line = self.engine_panel.line_view
         self.engine_panel.finish_layout()
+
+        from otb_chess.ui.evaluation_graph import EvaluationGraph
+        self.evaluation_graph = EvaluationGraph(self)
+
+        self.sidebar_tabs = QTabWidget()
+        self.sidebar_tabs.setObjectName("analysisTabs")
+        self.sidebar_tabs.setDocumentMode(False)
+        self.sidebar_tabs.tabBar().setExpanding(True)
+        self.sidebar_tabs.addTab(self.moves_panel, "Moves")
+        self.sidebar_tabs.addTab(self.engine_panel, "Engine")
+        self.sidebar_tabs.addTab(self.evaluation_graph, "Graph")
+        self.sidebar_tabs.currentChanged.connect(lambda *_: self._on_sidebar_tab_changed())
+        layout.addWidget(self.sidebar_tabs, 1)
+
         self.focus_spacer = QWidget()
         layout.addWidget(self.focus_spacer, 1)
 
@@ -366,7 +389,7 @@ class MainWindow(
             action.setChecked(checked)
         if shortcut:
             action.setShortcut(QKeySequence(shortcut))
-        action.triggered.connect(lambda checked=False: self.invoke(callback, checked) if checkable else self.invoke(callback))
+        action.triggered.connect(lambda *_: self.invoke(callback, action.isChecked()) if checkable else self.invoke(callback))
         menu.addAction(action)
         return action
 
@@ -486,7 +509,7 @@ class MainWindow(
         difficulty_group.addAction(self.personality_difficulty_action)
         difficulty.aboutToShow.connect(self.refresh_difficulty_actions)
         self.action(engine, "Engine and opening book…", self.engine_settings)
-        self.analysis_action = self.action(engine, "Engine Analysis", self.toggle_analysis, "Ctrl+A", True,
+        self.analysis_action = self.action(engine, "Engine Analysis", self.trigger_engine_analysis, "Ctrl+A", True,
                                            checked=g.analysis_enabled)
         self.action(engine, "Open Evaluation Graph", self.open_evaluation_graph)
         self.static_evaluation_action = self.action(
@@ -559,6 +582,28 @@ class MainWindow(
             self.showNormal()
         else:
             super().keyPressEvent(event)
+
+    def _on_sidebar_tab_changed(self):
+        if not hasattr(self, "sidebar_tabs"):
+            return
+        current = self.sidebar_tabs.currentWidget()
+        online_active = self.game.online_session is not None and self.game.online_session.active
+        if online_active and current is not self.moves_panel:
+            self.sidebar_tabs.setCurrentWidget(self.moves_panel)
+            return
+        is_engine = current is self.engine_panel
+        is_graph = current is self.evaluation_graph
+        self.engine_toggle.blockSignals(True)
+        self.engine_toggle.setChecked(is_engine)
+        self.engine_toggle.blockSignals(False)
+        if is_graph:
+            self.evaluation_graph.refresh()
+            if not self.evaluation_graph.timer.isActive():
+                self.evaluation_graph.timer.start()
+        else:
+            self.evaluation_graph.timer.stop()
+        if is_engine:
+            self.engine_panel.refresh_preview()
 
     def refresh_engine_toggle(self):
         enabled = self.game.engine_enabled

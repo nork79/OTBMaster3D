@@ -37,20 +37,47 @@ QPushButton, QToolButton { background: #2b3543; border: 1px solid #3b4759;
     border-radius: 6px; padding: 8px 12px; }
 QPushButton:hover, QToolButton:hover { background: #39475b; }
 QPushButton:disabled { color: #748095; }
-QPushButton#humanGameAction { background: transparent; border: none;
-    border-radius: 3px; padding: 2px; font-size: 12px; }
+QPushButton#humanGameAction { background: #2b3543; border: 1px solid #3b4759;
+    border-radius: 7px; padding: 3px; font-size: 13px; }
 QPushButton#humanGameAction:hover { background: #39475b; }
 QPushButton#moveNavigation { background: #2b3543; border: 1px solid #3b4759;
-    border-radius: 4px; padding: 1px 4px; font-size: 12px; font-weight: 600; }
+    border-radius: 6px; padding: 2px 6px; font-size: 12px; font-weight: 600; }
 QPushButton#moveNavigation:hover { background: #39475b; }
 QPushButton#moveNavigation:disabled { color: #748095; background: #202834; border: 1px solid #303a49; }
-QPushButton#primary { background: #d5944a; color: #161a20; border: none; font-weight: 600; }
+QPushButton#primary { background: #d5944a; color: #161a20; border: none; border-radius: 8px;
+    padding: 9px 14px; font-size: 13px; font-weight: 700; }
 QPushButton#primary:hover { background: #e5a65c; }
-QPushButton#clock { background: #252e3a; border: 2px solid #364152; padding: 8px; }
+QFrame#clockHousing { background: #202834; border: 1px solid #303a49; border-radius: 12px; }
+QPushButton#clock { background: #111720; border: 1px solid #364152; border-radius: 8px; padding: 0px; }
+QPushButton#clock:hover { background: #171b22; border: 1px solid #414b5b; }
 QPushButton#clock[active="true"] { background: #333127; border: 2px solid #e5a65c; }
-QPushButton#clock[waiting="true"] { border: 2px solid #80bfab; }
-QLabel#clockDigits { font-family: 'Consolas'; font-size: 26px; font-weight: 600; }
-QTableWidget { background: #1b212b; alternate-background-color: #202834;
+QPushButton#clock[waiting="true"] { background: #252e3a; border: 2px solid #80bfab; }
+QLabel#clockDigits { font-family: 'Consolas'; font-size: 27px; font-weight: 700; color: #a3afc1; }
+QLabel#clockDigits[active="true"] { color: #e8eaf0; }
+QLabel#clockName { color: #a3afc1; font-size: 10px; font-weight: 600; }
+QLabel#clockName[active="true"] { color: #e8eaf0; }
+QLabel#clockState { color: #748095; font-size: 9px; font-weight: 600; }
+QLabel#clockState[active="true"] { color: #e5a65c; }
+QLabel#clockSwatchWhite { background: #e8eaf0; border: 1px solid #414b5b; border-radius: 2px; }
+QLabel#clockSwatchBlack { background: #161a20; border: 1px solid #414b5b; border-radius: 2px; }
+QLabel#openingName { color: #e8eaf0; font-size: 12px; font-weight: 600; }
+QTabWidget#analysisTabs::pane { background: #111720; border: 1px solid #303a49; border-radius: 8px; top: -1px; }
+QTabWidget#analysisTabs QTabBar::tab { background: #202834; color: #a3afc1; border: 1px solid #303a49;
+    border-bottom: none; border-top-left-radius: 6px; border-top-right-radius: 6px;
+    padding: 5px 8px; margin-right: 2px; font-size: 12px; font-weight: 600; }
+QTabWidget#analysisTabs QTabBar::tab:last { margin-right: 0px; }
+QTabWidget#analysisTabs QTabBar::tab:selected { background: #111720; color: #e8eaf0;
+    border-bottom: 2px solid #d5944a; }
+QTabWidget#analysisTabs QTabBar::tab:hover:!selected { background: #2b3543; color: #e8eaf0; }
+QTabWidget#analysisTabs QTabBar::tab:disabled { color: #748095; background: #1b212b; }
+QPushButton#analysisSettingsToggle { background: #2b3543; border: 1px solid #3b4759;
+    border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 600; }
+QPushButton#analysisSettingsToggle:checked { background: #333127; border: 1px solid #d5944a; color: #e5a65c; }
+QPushButton#toggleEngineAnalysis { background: #d5944a; color: #161a20; border: none;
+    border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 700; }
+QPushButton#toggleEngineAnalysis:hover { background: #e5a65c; }
+QPushButton#toggleEngineAnalysis:disabled { background: #202834; color: #748095; }
+QTableWidget { background: #111720; alternate-background-color: #202834;
     border: none; selection-background-color: #364253; gridline-color: #303a49; }
 QTreeWidget { background: #1b212b; border: none; selection-background-color: #364253; }
 QTreeWidget::item { padding: 4px 0px; }
@@ -67,19 +94,19 @@ QComboBox QAbstractItemView { background: #242c38; selection-background-color: #
 QScrollBar:vertical { background: #1b212b; width: 10px; }
 QScrollBar::handle:vertical { background: #4a5668; min-height: 24px; border-radius: 4px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
-QTableWidget#moveList QScrollBar:vertical, QDialog#engineAnalysisDialog QScrollBar:vertical, QDialog#moveVariationsDialog QScrollBar:vertical { background: #111720; width: 10px; }
-QTableWidget#moveList QScrollBar::handle:vertical, QDialog#engineAnalysisDialog QScrollBar::handle:vertical, QDialog#moveVariationsDialog QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
+QTableWidget#moveList QScrollBar:vertical, QWidget#engineAnalysisDialog QScrollBar:vertical, QDialog#moveVariationsDialog QScrollBar:vertical { background: #111720; width: 10px; }
+QTableWidget#moveList QScrollBar::handle:vertical, QWidget#engineAnalysisDialog QScrollBar::handle:vertical, QDialog#moveVariationsDialog QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
 QTableWidget#moveList QScrollBar::add-page:vertical, QTableWidget#moveList QScrollBar::sub-page:vertical,
-QDialog#engineAnalysisDialog QScrollBar::add-page:vertical, QDialog#engineAnalysisDialog QScrollBar::sub-page:vertical,
+QWidget#engineAnalysisDialog QScrollBar::add-page:vertical, QWidget#engineAnalysisDialog QScrollBar::sub-page:vertical,
 QDialog#moveVariationsDialog QScrollBar::add-page:vertical, QDialog#moveVariationsDialog QScrollBar::sub-page:vertical { background: #111720; }
 QTableWidget#moveList QScrollBar::add-line:vertical, QTableWidget#moveList QScrollBar::sub-line:vertical,
-QDialog#engineAnalysisDialog QScrollBar::add-line:vertical, QDialog#engineAnalysisDialog QScrollBar::sub-line:vertical,
+QWidget#engineAnalysisDialog QScrollBar::add-line:vertical, QWidget#engineAnalysisDialog QScrollBar::sub-line:vertical,
 QDialog#moveVariationsDialog QScrollBar::add-line:vertical, QDialog#moveVariationsDialog QScrollBar::sub-line:vertical { height: 0px; }
-QDialog#engineAnalysisDialog QScrollBar:horizontal, QDialog#moveVariationsDialog QScrollBar:horizontal { background: #111720; height: 10px; }
-QDialog#engineAnalysisDialog QScrollBar::handle:horizontal, QDialog#moveVariationsDialog QScrollBar::handle:horizontal { background: #e8eaf0; min-width: 24px; border-radius: 4px; }
-QDialog#engineAnalysisDialog QScrollBar::add-page:horizontal, QDialog#engineAnalysisDialog QScrollBar::sub-page:horizontal,
+QWidget#engineAnalysisDialog QScrollBar:horizontal, QDialog#moveVariationsDialog QScrollBar:horizontal { background: #111720; height: 10px; }
+QWidget#engineAnalysisDialog QScrollBar::handle:horizontal, QDialog#moveVariationsDialog QScrollBar::handle:horizontal { background: #e8eaf0; min-width: 24px; border-radius: 4px; }
+QWidget#engineAnalysisDialog QScrollBar::add-page:horizontal, QWidget#engineAnalysisDialog QScrollBar::sub-page:horizontal,
 QDialog#moveVariationsDialog QScrollBar::add-page:horizontal, QDialog#moveVariationsDialog QScrollBar::sub-page:horizontal { background: #111720; }
-QDialog#engineAnalysisDialog QScrollBar::add-line:horizontal, QDialog#engineAnalysisDialog QScrollBar::sub-line:horizontal,
+QWidget#engineAnalysisDialog QScrollBar::add-line:horizontal, QWidget#engineAnalysisDialog QScrollBar::sub-line:horizontal,
 QDialog#moveVariationsDialog QScrollBar::add-line:horizontal, QDialog#moveVariationsDialog QScrollBar::sub-line:horizontal { width: 0px; }
 """
 
@@ -154,7 +181,7 @@ class DesktopGame(VariationPreview, Chess3D):
             button.setAccessibleName(label)
             button.setObjectName("promote" + label)
             button.setDefault(piece_type == chess.QUEEN)
-            button.clicked.connect(lambda _, p=piece_type: choose(p))
+            button.clicked.connect(lambda *_, p=piece_type: choose(p))
             row.addWidget(button)
         layout.addLayout(row)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -459,64 +486,83 @@ class BoardWidget(QOpenGLWidget):
 
 
 class ClockCard(QPushButton):
-    """Sidebar player clock card showing remaining time, active state, and opponent label."""
+    """DGT-style square recessed digital chess clock face inside the right-panel clock housing."""
 
     def __init__(self, name, color, owner):
         super().__init__()
         self.setObjectName("clock")
-        self.setMinimumHeight(76)
+        self.setFixedHeight(88)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.color = color
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 4, 8, 4)
+        layout.setContentsMargins(9, 7, 9, 6)
         layout.setSpacing(2)
-        row = QHBoxLayout()
-        self.name = QLabel(name.upper())
-        self.name.setObjectName("section")
+
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(5)
+        self.swatch = QLabel("")
+        self.swatch.setObjectName("clockSwatchWhite" if color == chess.WHITE else "clockSwatchBlack")
+        self.swatch.setFixedSize(10, 10)
+        self.name = QLabel("")
+        self.name.hide()
         self.engine_label = QLabel("")
-        self.engine_label.setObjectName("hint")
+        self.engine_label.setObjectName("clockName")
         self.engine_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.state = QLabel("")
-        self.state.setObjectName("hint")
-        row.addWidget(self.name)
-        row.addWidget(self.engine_label, 1)
-        layout.addLayout(row)
+        top_row.addWidget(self.swatch)
+        top_row.addWidget(self.engine_label, 1)
+        layout.addLayout(top_row)
+
+        mid_row = QHBoxLayout()
+        mid_row.setContentsMargins(0, 2, 0, 0)
+        mid_row.setSpacing(4)
         self.digits = QLabel("0:00")
         self.digits.setObjectName("clockDigits")
-        time_row = QHBoxLayout()
-        time_row.addWidget(self.digits)
+        self.digits.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.fallen_flag = QLabel()
         self.fallen_flag.setObjectName("fallenFlag")
-        self.fallen_flag.setPixmap(flag_icon().pixmap(22, 22))
+        self.fallen_flag.setPixmap(flag_icon().pixmap(20, 20))
         self.fallen_flag.setAccessibleName("Time expired")
         self.fallen_flag.setToolTip("Time expired")
         self.fallen_flag.hide()
-        time_row.addWidget(self.fallen_flag)
-        time_row.addStretch()
-        layout.addLayout(time_row)
+        mid_row.addStretch()
+        mid_row.addWidget(self.digits)
+        mid_row.addWidget(self.fallen_flag)
+        mid_row.addStretch()
+        layout.addLayout(mid_row, 1)
+
+        self.state = QLabel("")
+        self.state.setObjectName("clockState")
+        self.state.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.state)
-        for widget in (self.name, self.engine_label, self.state, self.digits, self.fallen_flag):
+
+        for widget in (self.swatch, self.name, self.engine_label, self.state, self.digits, self.fallen_flag):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.clicked.connect(lambda: owner.edit_clock(color) if owner.game.clocks_editable() else owner.hit_clock(color))
+        self.clicked.connect(lambda *_: owner.edit_clock(color) if owner.game.clocks_editable() else owner.hit_clock(color))
         self.setToolTip("In OTB mode, click the running clock after making your move.")
 
     def refresh(self, game):
         remaining = game.displayed_clock_time(self.color)
         digits_text = '∞' if game.clocks_disabled else game.fmt_clock(remaining)
         label = clock_engine_label(game, self.color)
+        display_label = label.upper() if label else (game.cfg.get("player_name") or "PLAYER").strip().upper()
         background = self.palette().color(self.backgroundRole())
         flag_visible = not game.clocks_disabled and game.game_over and remaining <= 0
         active = not game.clocks_disabled and game.game_started and not game.game_over and game.active_clock_color == self.color
         waiting = active and game.awaiting_clock_press
         editable = game.clocks_editable()
         first_move = game.clocks_waiting_for_first_move()
+        highlight_digits = active or (not game.game_started and not game.game_over and self.color == game.board.turn)
         state_key = (
             digits_text,
             label,
+            display_label,
             active,
             waiting,
             editable,
             first_move,
+            highlight_digits,
             game.clocks_disabled,
             flag_visible,
             self.engine_label.width(),
@@ -527,14 +573,18 @@ class ClockCard(QPushButton):
         self._last_clock_state = state_key
         self.digits.setText(digits_text)
         self.engine_label.setToolTip(label)
-        self.engine_label.setText(self.engine_label.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, self.engine_label.width()))
+        elide_w = max(40, self.engine_label.width())
+        self.engine_label.setText(
+            self.engine_label.fontMetrics().elidedText(display_label, Qt.TextElideMode.ElideRight, elide_w)
+        )
         if getattr(self, "_flag_background", None) != background.name():
             self._flag_background = background.name()
-            self.fallen_flag.setPixmap(flag_icon(background).pixmap(22, 22))
+            self.fallen_flag.setPixmap(flag_icon(background).pixmap(20, 20))
         self.fallen_flag.setVisible(flag_visible)
-        self.state.setText("CLICK TO EDIT" if editable else "WAITING FOR MOVE" if first_move else "PRESS CLOCK" if waiting else "RUNNING" if active else "")
+        state_text = "CLICK TO EDIT" if editable else "WAITING FOR MOVE" if first_move else "PRESS CLOCK" if waiting else "RUNNING" if active else ""
         if game.clocks_disabled:
-            self.state.setText('CLOCKS DISABLED')
+            state_text = 'CLOCKS DISABLED'
+        self.state.setText(state_text)
         self.setToolTip("Click to adjust this clock before the first move or while paused." if editable else "In OTB mode, click the running clock after making your move.")
         self.setCursor(Qt.CursorShape.PointingHandCursor if editable else Qt.CursorShape.ArrowCursor)
         if self.property("active") != active or self.property("waiting") != waiting:
@@ -542,6 +592,11 @@ class ClockCard(QPushButton):
             self.setProperty("waiting", waiting)
             self.style().unpolish(self)
             self.style().polish(self)
+        if self.digits.property("active") != highlight_digits:
+            for sub in (self.digits, self.engine_label, self.state):
+                sub.setProperty("active", highlight_digits)
+                sub.style().unpolish(sub)
+                sub.style().polish(sub)
 
 
 def configure_graphics():

@@ -220,7 +220,7 @@ class EngineAnalysisTests(unittest.TestCase):
         from otb_chess.services.lichess import LichessGameSession
         w, g = self.window, self.game
         self.assertIs(w.splitter.widget(0), w.board_pane)
-        self.assertEqual(w.eval_bar.width(), 17)
+        self.assertEqual(w.eval_bar.width(), 44)
         self.assertTrue(w.eval_bar.isVisible())
         self.assertTrue(w.eval_bar_action.isChecked())
 
@@ -436,6 +436,8 @@ class EngineAnalysisTests(unittest.TestCase):
 
     def test_option_arrows_receive_clicks_and_save_values(self):
         panel = self.present()
+        panel.set_settings_open(True)
+        self.assertTrue(panel.settings_button.isChecked())
         self.qt.processEvents()
         for theme in ('Dark', 'Warm Paper'):
             self.window.set_interface_theme(theme)
@@ -457,21 +459,53 @@ class EngineAnalysisTests(unittest.TestCase):
                                          pos=target.mapFrom(control, rect.center()))
                         self.assertAlmostEqual(control.value(), expected)
                         self.assertAlmostEqual(settings.load_config()['analysis_options'][key], expected)
+        panel.set_settings_open(False)
+        self.assertFalse(panel.settings_button.isChecked())
 
     def test_nonmodal_single_window_and_sidebar_cleanup(self):
         panel = self.present()
         self.assertFalse(panel.isModal())
-        self.assertFalse(self.window.sidebar.isAncestorOf(panel))
-        self.assertFalse(self.window.sidebar.isAncestorOf(self.window.engine_line))
-        self.assertEqual(self.window.sidebar.layout().indexOf(panel), -1)
+        self.assertTrue(self.window.sidebar.isAncestorOf(panel))
+        self.assertTrue(self.window.sidebar.isAncestorOf(self.window.engine_line))
+        self.assertIs(self.window.sidebar_tabs.currentWidget(), panel)
         self.window.open_engine_analysis()
         self.assertIs(self.window.engine_panel, panel)
+        self.assertIs(self.window.sidebar_tabs.currentWidget(), panel)
         self.assertIn('+0.34   Depth 18   1. e4 e5 2. Nf3', self.window.engine_line.toPlainText())
         self.game.analysis_enabled = True
         panel.close()
         self.assertTrue(self.game.analysis_enabled)
         self.assertFalse(panel.isVisible())
+        self.assertIs(self.window.sidebar_tabs.currentWidget(), self.window.moves_panel)
         self.assertIsNotNone(settings.load_config()['engine_analysis_geometry'])
+
+    def test_sidebar_tabs_graph_and_lichess_fair_play_lock(self):
+        from otb_chess.services.lichess import LichessGameSession
+        w = self.window
+        self.assertIs(w.sidebar_tabs.currentWidget(), w.moves_panel)
+        w.open_evaluation_graph()
+        self.qt.processEvents()
+        self.assertIs(w.sidebar_tabs.currentWidget(), w.evaluation_graph)
+        self.assertTrue(w.evaluation_graph.isVisible())
+        w.open_engine_analysis()
+        self.qt.processEvents()
+        self.assertIs(w.sidebar_tabs.currentWidget(), w.engine_panel)
+        self.assertTrue(w.engine_panel.isVisible())
+        self.assertFalse(w.evaluation_graph.isVisible())
+
+        # Active Lichess game locks out Engine & Graph tabs and switches back to Moves
+        self.game.online_session = LichessGameSession(game_id='live1', status='started', my_color=True)
+        w._enforce_lichess_fair_play_lock()
+        self.qt.processEvents()
+        self.assertIs(w.sidebar_tabs.currentWidget(), w.moves_panel)
+        self.assertFalse(w.sidebar_tabs.isTabEnabled(1))
+        self.assertFalse(w.sidebar_tabs.isTabEnabled(2))
+
+        # Releasing lock re-enables both tabs
+        self.game.online_session.status = 'mate'
+        w._release_lichess_fair_play_lock()
+        self.assertTrue(w.sidebar_tabs.isTabEnabled(1))
+        self.assertTrue(w.sidebar_tabs.isTabEnabled(2))
 
     def test_preview_never_changes_live_board_pgn_clocks_or_saved_position(self):
         g = self.game
@@ -1043,3 +1077,45 @@ class EngineAnalysisTests(unittest.TestCase):
             for _ in range(5):
                 w.tick()
         update_mock.assert_not_called()
+
+    def test_engine_analysis_opens_after_lichess_release_even_if_previously_enabled(self):
+        from otb_chess.services.lichess import LichessGameSession
+        w, g = self.window, self.game
+        w.toggle_analysis(True, open_window=True)
+        self.assertTrue(g.analysis_enabled)
+        self.assertTrue(w.engine_panel.isVisible())
+
+        g.online_session = LichessGameSession(game_id="abc123", my_color=True, status="started")
+        w._enforce_lichess_fair_play_lock()
+        self.assertFalse(w.engine_panel.isVisible())
+        self.assertFalse(w.analysis_action.isEnabled())
+
+        g.online_session.status = "resign"
+        g.game_over = True
+        w._release_lichess_fair_play_lock()
+        self.assertTrue(w.analysis_action.isEnabled())
+        self.assertFalse(w.engine_panel.isVisible())
+
+        # Clicking Engine > Engine Analysis while panel is closed must open it (not toggle analysis off).
+        w.analysis_action.trigger()
+        self.assertTrue(g.analysis_enabled)
+        self.assertTrue(w.engine_panel.isVisible())
+
+    def test_move_navigation_uses_cached_move_list_without_recomputing_sacrifices(self):
+        from otb_chess.core.documents import read_pgn
+        w, g = self.window, self.game
+        pgn = (
+            '[Event "Post Lichess"]\n[Result "1-0"]\n\n'
+            '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 '
+            '7. Bb3 d6 8. c3 O-O 9. h3 Na5 10. Bc2 c5 11. d4 Qc7 1-0\n'
+        )
+        doc = read_pgn(pgn)[0]
+        g.load_document(doc.history, doc)
+        g.game_over = True
+        w.refresh_moves()
+
+        with patch('otb_chess.ui.analysis_controller.is_piece_sacrifice') as sac_mock:
+            for ply in (10, 9, 8, 7, 15, 22):
+                g.navigate_to_ply(ply)
+                w.tick()
+            sac_mock.assert_not_called()

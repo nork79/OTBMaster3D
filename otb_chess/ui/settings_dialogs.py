@@ -92,7 +92,10 @@ class SettingsActions:
         if self.sidebar.isVisible() and not self.sidebar_action.isChecked():
             self.sidebar_width = self.sidebar.width()
         self.sidebar.setVisible(self.sidebar_action.isChecked())
-        self.moves_panel.setVisible(not focus)
+        if hasattr(self, "sidebar_tabs"):
+            self.sidebar_tabs.setVisible(not focus)
+        else:
+            self.moves_panel.setVisible(not focus)
         always_static = self.static_evaluation_action.isChecked()
         self.move_list_evaluation.setVisible(always_static)
         self.static_evaluation.setVisible(not always_static)
@@ -139,7 +142,7 @@ class SettingsActions:
                 button.setAutoDefault(False)
                 button.setAutoRepeat(True)
                 button.setAccessibleName(f"{'Increase' if step > 0 else 'Decrease'} {label.lower()}")
-                button.clicked.connect(lambda checked=False, s=step: field.stepBy(s))
+                button.clicked.connect(lambda *_, s=step: field.stepBy(s))
                 row.addWidget(button)
             form.addRow(label, row)
             return field
@@ -326,7 +329,7 @@ class SettingsActions:
             row = QHBoxLayout()
             row.addWidget(widget, 1)
             button = QPushButton("Browse…")
-            button.clicked.connect(lambda _, w=widget, f=folder, t=file_filter: browse(w, f, t))
+            button.clicked.connect(lambda *_, w=widget, f=folder, t=file_filter: browse(w, f, t))
             row.addWidget(button)
             form.addRow(label, row)
         form.addRow("Engine plays", side)
