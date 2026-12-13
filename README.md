@@ -1,11 +1,13 @@
 # OTBMaster3D
 
-**Branch: `commercial/2.0-dev` (commercial `v2.0` preparation; public GPLv3 `v1.9.5` remains on `main`)**
+**Branch: `feature/ui-overhaul` (commercial `v2.3` on private repo `OTBMaster3D-Commercial`; public GPLv3 `v1.9.5` remains on `main`)**
 
-OTBMaster3D is a Windows desktop chess application for playing, analysing, and
-organizing chess positions. It combines a Qt desktop interface, interactive 2D
-and 3D boards, standalone UCI chess engines, PGN/FEN documents, bookmarks,
-offline tactical puzzles, and optional online play through Lichess.
+OTBMaster3D is a Windows desktop chess studio for playing, analysing, and
+organizing chess games and positions. It combines a dark-slate Qt desktop UI,
+interactive 2D and 3D boards, standalone UCI chess engines, a unified local SQLite
+Game History archive, PGN/FEN import & paste, bookmarks, offline tactical
+puzzles, post-game accuracy & performance rating review, and online play through
+Lichess.
 
 [Commercial Roadmap](docs/commercial-release-roadmap.md) ·
 [End User Licence (EULA)](EULA.txt) ·
@@ -17,7 +19,7 @@ offline tactical puzzles, and optional online play through Lichess.
 
 ![Ruy Lopez on Rounded Oak with the Forest interface and opening name below navigation](docs/images/3d-middlegame.png)
 
-## Commercial 2.0 Progress (`commercial/2.0-dev`)
+## Commercial 2.x Progress (`v2.3`)
 
 - **Milestone 1 — Zero `python-chess` dependency (Complete):**
   - Replaced `python-chess` completely with owned modules in `otb_chess/chess_backend/`
@@ -38,11 +40,32 @@ offline tactical puzzles, and optional online play through Lichess.
     ([third_party_bom.json](third_party_bom.json), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
     [docs/licensing/BUILD_AND_REPLACE.md](docs/licensing/BUILD_AND_REPLACE.md)).
   - **Commercial Packaging:** Replaced root GPL `LICENSE` and `SOURCE_ACCESS.md`
-    with draft [EULA.txt](EULA.txt) (including the LGPLv3 Section 4(a) debugging
-    carve-out and GPLv3 engine carve-out), removed application source-zip
-    bundling from `tools/prepare_installer_payload.py`, and updated `Help > About`.
-- **Upcoming:** Milestone 3 (Nuitka/Cython native compilation) and Milestone 4
-  (licence activation, payment integration, and Windows Authenticode signing).
+    with [EULA.txt](EULA.txt) (including the LGPLv3 Section 4(a) debugging
+    carve-out and GPLv3 engine carve-out) and removed application source-zip
+    bundling.
+- **Milestone 3 — Native Compilation & Audits (3.1–3.3 Complete):**
+  - All **72** implementation modules under `otb_chess/` and `otb_chess_core/`
+    compile to native x64 `.pyd` binaries via Cython 3.3.2 + MSVC 2022, audited
+    by `tools/audit_dist.py` and verified by `tools/run_frozen_smoke.py`.
+- **v2.3 UI & Feature Overhaul (`feature/ui-overhaul`):**
+  - **Design 2 Splash Screen** with smooth animated loading stages on startup.
+  - **Slim Unified Header Bar** (`File` first, `[2D | 3D]` toggle, Flip Board,
+    Fix Orientation padlock, Focus Mode, Settings, and live Lichess status pill).
+  - **DGT-Style Dual Square Clocks** displaying player/engine names and historical
+    Lichess/PGN ratings (`Name (Elo)`), paired with a redesigned vertical
+    **Evaluation Bar** (`0.00` tick + unclipped score pill).
+  - **Docked Full-Width Right-Panel Tabs (`Moves | Engine | Graph | Review`):**
+    includes inline engine settings, area-filled clickable Evaluation Graph, and
+    a Chess.com-style **Game Review** tab (Accuracy %, pure-performance Game
+    Rating independent of player Elo, Opening/Middlegame/Endgame phase bars,
+    clickable `!!`/`!`/`?!`/`?`/`??` counts, ACPL, and `Next key moment →`).
+  - **Fix Orientation Right-Drag Yellow Arrows** (with live drag preview, repeat-drag
+    toggle-off, and vacant-square left-click clear-all).
+  - **Unified Game History (`File > Game History…`, `Ctrl+H`):** local SQLite
+    archive (`games_history.db`) combining completed engine/local games (auto-saved),
+    imported/pasted PGNs (`File > Paste PGN…`), and synced Lichess games.
+- **Upcoming:** Final pre-release hardening/obfuscation pass (3.4), clean-VM QA,
+  Windows Authenticode signing, and perpetual storefront distribution (Milestone 4).
   See [docs/commercial-release-roadmap.md](docs/commercial-release-roadmap.md).
 
 ## Features

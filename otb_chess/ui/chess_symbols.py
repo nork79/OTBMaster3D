@@ -69,10 +69,44 @@ def engine_icon(enabled, color):
     return QIcon(pixmap)
 
 
+def lock_icon(locked, color):
+    """Crisp monochrome padlock icon for Fix Orientation."""
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(color, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    # Shackle: closed when locked, slightly raised/open on right when unlocked
+    if locked:
+        painter.drawArc(10, 5, 12, 12, 0, 180 * 16)
+        painter.drawLine(10, 11, 10, 15)
+        painter.drawLine(22, 11, 22, 15)
+    else:
+        painter.drawArc(10, 4, 12, 12, 20 * 16, 160 * 16)
+        painter.drawLine(10, 10, 10, 15)
+    # Lock body
+    painter.drawRoundedRect(7, 15, 18, 12, 3, 3)
+    painter.setBrush(color)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.drawEllipse(QPointF(16, 21), 1.8, 1.8)
+    painter.end()
+    return QIcon(pixmap)
+
+
 def clock_engine_label(game, color):
     online = getattr(game, "online_session", None)
     if online is not None:
         return online.clock_label(bool(color))
+    doc = getattr(game, "_pgn_document", None)
+    if doc is not None:
+        headers = getattr(doc, "headers", None) or {}
+        name = str(headers.get("White" if color else "Black") or "").strip()
+        elo = str(headers.get("WhiteElo" if color else "BlackElo") or "").strip()
+        if name and name != "?":
+            if elo and elo not in ("?", "-"):
+                return f"{name} ({elo})"
+            return name
     manager = game.engine_manager
     if not getattr(game, "engine_enabled", True) or manager.engine is None or game.engine_side_var.get() != ("White" if color else "Black"):
         return ""

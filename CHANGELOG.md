@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3 - 2026-12-14
+
+- **Unified Game History Archive (`File > Game History…`, `Ctrl+H`)**:
+  - Added local SQLite `GameHistoryStore` (`games_history.db`) unifying completed engine/local games (auto-saved on game end), imported/pasted PGNs, and synced Lichess games with deduplication and stored Review accuracy percentages.
+  - Added Design 1 tabbed `GameHistoryDialog` (`All Games | Engine Games | Saved PGNs | Lichess`) with search, Result/Source/Speed filters, `+ Save Current Game`, `Import PGN…`, `Sync Lichess`, `Export PGN…`, `Open in Review`, and `Load on Board`.
+- **Dedicated Game Review Tab (`Moves | Engine | Graph | Review`)**:
+  - Added `otb_chess/core/game_summary.py` and `GameReviewPanel` with circular Accuracy % rings, pure-performance Game Rating (independent of player/opponent Elo), Opening/Middlegame/Endgame phase accuracy bars, clickable `!!`/`!`/`?!`/`?`/`??` counts, ACPL readout, and `Next key moment →` navigation.
+  - Added `FullWidthTabBar` so all 4 sidebar tabs span the panel evenly.
+- **Board, Header, Splash & PGN Improvements**:
+  - Added **Design 2 Minimal Geometric Crest** `SplashScreen` with smooth animated loading stages on launch.
+  - Added `File > Paste PGN…` and updated clock faces to display player names and ratings from loaded Lichess games and pasted/opened PGNs.
+  - Added a checkable **Fix Orientation** padlock icon next to Flip Board in the slim top header bar.
+  - Added right-drag yellow board arrows when **Fix Orientation** is enabled (with live drag preview, repeat-drag toggle-off, and vacant-square left-click clear-all), plus OpenGL alpha-mask fix for clean arrow blending over white pieces.
+
 ## 1.9.5 - 2026-12-10
 
 - **Stockfish Engine & RAM Optimization**:

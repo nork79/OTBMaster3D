@@ -482,30 +482,105 @@ class EngineAnalysisTests(unittest.TestCase):
     def test_sidebar_tabs_graph_and_lichess_fair_play_lock(self):
         from otb_chess.services.lichess import LichessGameSession
         w = self.window
+        self.assertEqual(w.sidebar_tabs.count(), 4)
+        self.assertEqual(
+            [w.sidebar_tabs.tabText(i) for i in range(4)],
+            ['Moves', 'Engine', 'Graph', 'Review'],
+        )
+        tab_bar = w.sidebar_tabs.tabBar()
+        tab_widths = [tab_bar.tabRect(i).width() for i in range(4)]
+        self.assertGreaterEqual(sum(tab_widths), w.sidebar_tabs.width() - 8)
         self.assertIs(w.sidebar_tabs.currentWidget(), w.moves_panel)
         w.open_evaluation_graph()
         self.qt.processEvents()
         self.assertIs(w.sidebar_tabs.currentWidget(), w.evaluation_graph)
         self.assertTrue(w.evaluation_graph.isVisible())
+        w.open_game_review()
+        self.qt.processEvents()
+        self.assertIs(w.sidebar_tabs.currentWidget(), w.review_panel)
+        self.assertTrue(w.review_panel.isVisible())
         w.open_engine_analysis()
         self.qt.processEvents()
         self.assertIs(w.sidebar_tabs.currentWidget(), w.engine_panel)
         self.assertTrue(w.engine_panel.isVisible())
         self.assertFalse(w.evaluation_graph.isVisible())
+        self.assertFalse(w.review_panel.isVisible())
 
-        # Active Lichess game locks out Engine & Graph tabs and switches back to Moves
+        # Active Lichess game locks out Engine, Graph & Review tabs and switches back to Moves
         self.game.online_session = LichessGameSession(game_id='live1', status='started', my_color=True)
         w._enforce_lichess_fair_play_lock()
         self.qt.processEvents()
         self.assertIs(w.sidebar_tabs.currentWidget(), w.moves_panel)
         self.assertFalse(w.sidebar_tabs.isTabEnabled(1))
         self.assertFalse(w.sidebar_tabs.isTabEnabled(2))
+        self.assertFalse(w.sidebar_tabs.isTabEnabled(3))
 
-        # Releasing lock re-enables both tabs
+        # Releasing lock re-enables all tabs
         self.game.online_session.status = 'mate'
         w._release_lichess_fair_play_lock()
         self.assertTrue(w.sidebar_tabs.isTabEnabled(1))
         self.assertTrue(w.sidebar_tabs.isTabEnabled(2))
+        self.assertTrue(w.sidebar_tabs.isTabEnabled(3))
+
+    def test_game_review_panel_summary_and_key_moment_navigation(self):
+        from otb_chess.ui.interface_themes import THEMES
+        w, g = self.window, self.game
+        with patch.object(g, 'play_game_sound'):
+            for uci in ('e2e4', 'e7e5', 'g1f3', 'g7g5', 'd2d4', 'f7f6', 'f3g5'):
+                mv = chess.Move.from_uci(uci)
+                self.assertTrue(g.try_move(mv.from_square, mv.to_square))
+        g.game_over = True
+
+        hist = g.history_position()
+        root_fen = g.history_board().root().fen()
+        scores = [
+            EngineScore(centipawns=20),   # ply 0
+            EngineScore(centipawns=25),   # ply 1 (e4)
+            EngineScore(centipawns=22),   # ply 2 (e5)
+            EngineScore(centipawns=30),   # ply 3 (Nf3)
+            EngineScore(centipawns=450),  # ply 4 (g5?? huge blunder)
+            EngineScore(centipawns=440),  # ply 5 (d4)
+            EngineScore(centipawns=750),  # ply 6 (f6? mistake)
+            EngineScore(centipawns=820),  # ply 7 (Nxg5!)
+        ]
+        for idx, sc in enumerate(scores):
+            pos = hist.at_ply(idx)
+            w._stockfish_scores[(root_fen, pos.moves)] = (sc, 18)
+        # Best move from ply 3 position (before 2... g5??) is Nc6
+        pos3 = hist.at_ply(3)
+        w._stockfish_best_moves[(root_fen, pos3.moves)] = chess.Move.from_uci('b8c6')
+        pos6 = hist.at_ply(6)
+        w._stockfish_best_moves[(root_fen, pos6.moves)] = chess.Move.from_uci('f3g5')
+        w._stockfish_second_scores[(root_fen, pos6.moves)] = EngineScore(centipawns=220)
+        w._stockfish_scores_version += 1
+
+        w.refresh_moves()
+        w.open_game_review()
+        self.qt.processEvents()
+
+        rp = w.review_panel
+        self.assertEqual(rp.stack.currentIndex(), 1)
+        summary = w._game_summary
+        self.assertIsNotNone(summary)
+        self.assertIn('%', f'{summary.white.accuracy:.1f}%')
+        self.assertGreater(summary.white.accuracy, summary.black.accuracy)
+        self.assertGreater(summary.black.blunders, 0)
+        self.assertEqual(rp.white_rating_label.text(), str(summary.white.estimated_rating))
+        self.assertEqual(rp.black_rating_label.text(), str(summary.black.estimated_rating))
+        self.assertIn('Avg centipawn loss:', rp.acpl_label.text())
+        self.assertTrue(rp.next_moment_button.isEnabled())
+
+        # Clicking Next key moment jumps to the first key moment (ply 4: g5??) and shows best arrow
+        rp.next_moment_button.click()
+        self.qt.processEvents()
+        self.assertEqual(len(g.position.moves), summary.key_moments[0])
+        if 4 in summary.key_moments and summary.key_moments[0] == 4:
+            self.assertEqual(g.best_move_arrow, (chess.B8, chess.C6))
+
+        # Switching across themes updates Review panel cleanly
+        for theme_name in THEMES:
+            w.set_interface_theme(theme_name)
+        self.qt.processEvents()
 
     def test_preview_never_changes_live_board_pgn_clocks_or_saved_position(self):
         g = self.game

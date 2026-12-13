@@ -63,10 +63,14 @@ class SettingsActions:
         self.game.persist()
         if hasattr(self, "moves"):
             self.refresh_moves()
+        if hasattr(self, "review_panel"):
+            self.review_panel.refresh_theme()
 
     def set_mode(self, mode):
         self.game.board_mode_var.set(mode)
         self.game.change_board_mode()
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def set_board_type(self, key):
         if key in BOARD_TYPES:
@@ -83,7 +87,11 @@ class SettingsActions:
         g.fix_orientation = bool(enabled)
         if g.fix_orientation:
             g.right_drag = g.ctrl_left_rotate = g.board_pan_drag = False
+        else:
+            g.arrow_drag = None
         g.persist()
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def apply_visibility(self, *_):
         if not hasattr(self, "focus_action"):
@@ -103,6 +111,8 @@ class SettingsActions:
         if hasattr(self, "eval_bar") and hasattr(self, "eval_bar_action"):
             self.eval_bar.setVisible(self.eval_bar_action.isChecked() and not online_active)
         self.focus_spacer.setVisible(focus)
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def toggle_static_evaluation(self, enabled):
         self.game.cfg["always_show_static_evaluation"] = enabled
@@ -610,6 +620,8 @@ class SettingsActions:
         for key, action in self.sound_profile_actions.items():
             action.setChecked(key == profile)
         g.persist()
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def show_controls(self):
         QMessageBox.information(self, "Controls",

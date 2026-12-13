@@ -1,80 +1,44 @@
 # Commercial & Closed-Source Release Roadmap
 
-> Engineering handoff specification for transitioning OTBMaster3D from `GPL-3.0-only` (`v1.9.5`) to a closed-source, paid Windows product (`v2.0+`).
+> Engineering handoff specification for transitioning OTBMaster3D from `GPL-3.0-only` (`v1.9.5`) to a closed-source, paid Windows product (`v2.x`).
 > This is an engineering and packaging specification, not legal advice. Review final EULA, LGPLv3 compliance, and bundled engine distribution with software licensing counsel prior to sale.
+
+### Current Readiness Snapshot (audited 2026-12-14, `v2.3` on `feature/ui-overhaul`)
+
+| Area | Status | Notes |
+|---|---|---|
+| Repo isolation & branching | ✅ Done | Private remote `commercial` (`nork79/OTBMaster3D-Commercial`); `origin/main` remains GPL `v1.9.5` |
+| Remove `python-chess` (Milestone 1) | ✅ Done | Stages 1A–1D complete; zero `chess` dependency |
+| Licensing, EULA & notices (Milestone 2) | ✅ Done | Legal counsel review still required before sale; update stale `Evaluation / Unactivated` string in `licenses_dialog.py` |
+| Native compilation & audits (Milestone 3.1–3.3) | ✅ Done | **72** native x64 `.pyd` modules, `audit_dist.py`, `packaging_smoke.py` |
+| Pre-release hardening & obfuscation (Milestone 3.4) | ⏳ Deferred | Scheduled as final pass right before commercial release |
+| UI overhaul (`feature/ui-overhaul`) | ✅ Implemented | DGT clocks + PGN/Lichess names, eval bar, `Moves \| Engine \| Graph \| Review` tabs, Option 1 slim header + Fix Orientation icon, right-drag arrows, Design 2 splash screen, Design 1 unified Game History |
+| Clean-VM / no-dev-tools installer QA | ⏳ Pending | Manual QA prior to public sale |
+| Authenticode signing & storefront (Milestone 4) | ⏳ Pending | No licensing/DRM modules (perpetual installer model) |
 
 ---
 
 ## 0. Branching & Repository Isolation Rules
 
-1. **Keep `main` untouched for GPL `v1.9.x` releases:**
-   - Only `main` exists today (`https://github.com/nork79/OTBMaster3D.git`, `GPL-3.0-only`).
+1. **Keep `main` untouched for GPL `v1.9.x` releases — Implemented:**
+   - Public repo `origin` (`https://github.com/nork79/OTBMaster3D.git`) holds only `GPL-3.0-only` `v1.0.0–v1.9.5` on `main`.
    - All GPL `v1.0.0–v1.9.5` commits remain publicly redistributable under GPL-3.0 permanently.
-2. **Branch & remote hygiene:**
-   - **Stage 1 (open `python-chess` replacement):** If keeping the backend refactor open-source temporarily, work on `chore/replace-python-chess` branched from `main`.
-   - **Stage 2+ (closed-source / licensing / Pro features):** Do **not** push proprietary code, licensing keys, or closed-source features to the public `nork79/OTBMaster3D` repository. Create a **separate private repository** (e.g., `commercial/2.0-dev` pushed only to a private remote) before changing `LICENSE` or adding monetization/obfuscation.
-3. **Contributor IP check:** Verify that `nork79` owns copyright (or holds contributor assignments) for every file in the codebase prior to relicensing beyond GPL-3.0.
+2. **Branch & remote hygiene — Implemented:**
+   - Closed-source `v2.x` development lives exclusively in the private repo `commercial` (`https://github.com/nork79/OTBMaster3D-Commercial.git`).
+   - `commercial/2.0-dev` was deleted from public `origin`. Active feature branch: **`feature/ui-overhaul`** (branched from `commercial/2.0-dev`, currently at version `2.2`).
+   - Do **not** push proprietary code, EULA changes, or closed-source features to public `origin`.
+3. **Contributor IP check:** Verify that `nork79` owns copyright (or holds contributor assignments) for every file in the codebase prior to commercial sale.
 
 ---
 
-## 1. Milestone 1 — Remove `python-chess` (`chess==1.11.2`, GPL-3.0-or-later)
+## 1. Milestone 1 — Remove `python-chess` (`chess==1.11.2`, GPL-3.0-or-later) — Implemented
 
-Production imports `chess` **only** inside `otb_chess/chess_backend/` (enforced by `tests/test_chess_backend.py::test_third_party_imports_stay_inside_boundary`). Execute the 4 stages below in order, keeping `tests/test_chess_backend.py` and the full desktop/UI suite green after each stage.
+Production imports `chess` nowhere; `otb_chess/chess_backend/` is backed by `otb_chess_core` (`cozy-chess-py==0.1.1`, MIT) and owned implementations, enforced by `tests/test_chess_backend.py::test_third_party_imports_stay_inside_boundary`.
 
-### Stage 1A — Replace `otb_chess/chess_backend/uci.py` (131 lines)
-- **Goal:** Eliminate `import chess` and `import chess.engine` from `uci.py`.
-- **Current public API to preserve:**
-  - `Engine.open(command)` (Windows: pass `creationflags=subprocess.CREATE_NO_WINDOW`)
-  - `Engine.strength_range() -> tuple[int, int] | None` (reads `UCI_Elo` min/max and presence of `UCI_LimitStrength`)
-  - `Engine.configuration_snapshot() -> dict` (`{"name": ..., "uci_options": {...}}`)
-  - `Engine.stop_search()` (thread-safe non-blocking `"stop\n"` write to engine stdin)
-  - `Engine.restore_options(options: dict)` (validate option existence, check `PersonalityFile`/`WeightsFile`/`EvalFile` path existence, parse/verify types, track `practice_skill` from `Skill Level` & `UCI_LimitStrength`)
-  - `Engine.configure_strength(elo=None)` (`UCI_LimitStrength`, `Skill Level`, `UCI_Elo`)
-  - `Engine.play(history: History, seconds=0.12, style="Balanced") -> EngineResult`
-    - *Note:* `style_preference(board, move, style)` currently uses `board.gives_check(move)` and `board.is_capture(move)`. Move check/capture classification either into an owned helper on `ChessPosition` or inspect `rules` / UCI `"info"` flags rather than `_chess.Board`.
-  - `Engine.analyse(history: History, seconds=0.25) -> EngineEvaluation`
-  - `Engine.analyse_variations(history: History, *, seconds=1.0, depth=20, multipv=3, threads=1, hash_mb=64) -> tuple[EngineEvaluation, ...]`
-  - `Engine.quit()`
-- **Implementation design:**
-  - Direct `subprocess.Popen(..., stdin=PIPE, stdout=PIPE, stderr=DEVNULL, text=True, bufsize=1)` + background reader thread parsing UCI handshake (`id name`, `option name ... type ... default ... min ... max ... var ...`, `uciok`, `readyok`), `info depth ... seldepth ... multipv ... score cp|mate ... nodes ... nps ... pv ...`, and `bestmove <uci> [ponder <uci>]`.
-  - Send `position fen <history.root_fen> moves <uci...>` directly from `history` (`Engine.open` no longer needs `_chess.Board` to validate/replay moves if `history.moves` are valid `otb_chess_core.Move` objects).
-  - Return `EngineScore`, `EngineEvaluation`, and `EngineResult` using `otb_chess_core.Move`.
-  - Normalize `score` to **White's perspective** (UCI reports side-to-move POV; flip sign when `board_turn == BLACK`, derived from the active turn in `history` or `history.final_fen.split()[1] == 'b'`).
-- **Verification:** `tests.test_engine_features`, `tests.test_difficulty`, `tests.test_position_evaluation`, and `tests.test_desktop_ui` (with live Stockfish / Fairy-Stockfish / Rodent IV).
-
-### Stage 1B — Replace `otb_chess/chess_backend/books.py` (5 lines)
-- **Goal:** Eliminate `from chess.polyglot import open_reader`.
-- **Current contract:** Expose `open_reader(path)` as a context manager whose `.choice(board)` (or `.weighted_choice(board)` / `.find_all(board)`) returns an entry with `.move` (`Move(from_square, to_square, promotion)`) and `.weight`.
-- **Implementation design:**
-  - Implement standard Polyglot `.bin` reader (`>QHHI` / 16-byte big-endian records: `key: uint64`, `raw_move: uint16`, `weight: uint16`, `learn: uint32`) with binary search over sorted `key` entries.
-  - Implement exact Polyglot Zobrist 64-bit key computation using the published Polyglot Random64 table (781 constants: `12 * 64` piece-squares + `4` castling + `8` en-passant files + `1` turn). Note Polyglot EP hash quirk: EP file key is hashed **only** when a pseudo-legal/legal pawn capture onto the EP square exists.
-  - Decode Polyglot 16-bit move encoding (`to_file + 8*to_rank`, `from_file + 8*from_rank`, promotion `1..4 -> N,B,R,Q`) and map Polyglot castling (`e1h1 -> e1g1`, `e1a1 -> e1c1`, `e8h8 -> e8g8`, `e8a8 -> e8c8`).
-- **Verification:** Add golden hash/move unit tests against `books/lichess-e4.bin` and `otb_chess/services/personalities.py` (`test_desktop_ui` Rodent IV + book tests).
-
-### Stage 1C — Replace `otb_chess/chess_backend/notation.py` (126 lines)
-- **Goal:** Eliminate `import chess` and `import chess.pgn`.
-- **Current public API to preserve:**
-  - `MAX_PGN_BYTES = 10 * 1024 * 1024`, `MAX_PGN_GAMES = 500`
-  - `read_pgn(text, *, max_games=MAX_PGN_GAMES) -> list[Document]`
-    - Preserve headers (`dict`), `History(root_fen, moves, final_fen)`, `annotated_pgn` (normalized PGN string), UTF-8 BOM stripping, `FEN`/`SetUp` root boards, nested `(...)` variations, `{...}` comments, `$n` NAGs, `[%clk ...]` annotations, and strict validation errors on illegal moves or invalid root positions.
-  - `export_pgn(history: History, original: Document | None = None, result=None) -> str`
-    - When `original` matches `(root_fen, moves)`, preserve original annotations/variations while refreshing headers + `Result`. Otherwise serialize `history` cleanly with headers (`Event`, `Site`, `Date`, `Round`, `White`, `Black`, `Result`, plus `FEN`/`SetUp` for non-standard roots).
-  - `san(fen: str, move: Move) -> str`
-    - Standard SAN disambiguation (file, rank, or both), captures (`x`, pawn file prefix), promotions (`=Q`), castling (`O-O`, `O-O-O`), `+` check, `#` checkmate.
-  - `extract_ply_clocks(document: Document | None) -> list[tuple[float, float]]`
-    - Parse `[%clk HH:MM:SS(.d)]` comments along mainline plies + `TimeControl` header fallback.
-- **Implementation design:** Build a clean recursive-descent PGN lexer/parser operating against the `rules` board interface (no regex backtracking on nested parentheses; reuse linear depth-tracking style).
-- **Verification:** `tests.test_documents`, `tests.test_notation_boundary`, `tests.test_pgn_details`, `tests.test_security_hardening`, `tests.test_lichess`.
-
-### Stage 1D — Replace `otb_chess/chess_backend/rules.py` & Remove `chess==1.11.2`
-- **Goal:** Switch production rules from `chess.Board/Move/Piece` to the MIT-licensed `otb_chess_core` (backed by `cozy-chess-py==0.1.1`) and remove `chess==1.11.2` from `requirements.txt` and `.venv-test`.
-- **Gap analysis (`otb_chess_core` vs current `python-chess` callers):**
-  Audit every caller of `otb_chess.chess_backend.rules` (`board.attackers`, `board.is_attacked_by`, `board.legal_moves` iteration vs `.count()`, `board.peek()`, `board.turn`, `board.move_stack`, `board.copy(stack=False)`, `board.root()`, `board.fen(en_passant='fen')`, `board.is_fifty_moves()`, `board.is_repetition(3)`, `board.push_uci()`, `board.san()`, `board.parse_uci()`, `board.is_valid()`, `board.remove_piece_at()`, `ChessPosition` methods in `position.py`).
-  - Either add the missing methods/properties cleanly to `otb_chess_core.Board` (repetition tracking across position hashes, `legal_moves` iterable proxy supporting both `in` and `.count()`, `peek()`, `san()`/`parse_uci()`/`push_uci()`, `attackers(color, sq)`, `is_attacked_by(color, sq)`, `is_fifty_moves()`, `is_repetition(count=3)`, `fen(en_passant=...)`) **or** migrate remaining legacy callers in `core/`, `graphics/`, and `ui/` onto `ChessPosition`!
-- **Final Stage 1 gate:**
-  1. Remove `chess==1.11.2` from `requirements.txt`.
-  2. Create a fresh Python 3.13 venv **without** `python-chess` installed.
-  3. Run the entire test suite (`test_chess_backend`, `test_otb_chess_core`, `test_documents`, `test_desktop_ui`, `test_engine_analysis_ui`, `test_lichess`, `test_puzzles`, `test_bookmark_ui`, `test_move_classification`, `test_security_hardening`) and confirm 100% pass.
+- **Stage 1A — `otb_chess/chess_backend/uci.py`:** ✅ Implemented (direct `subprocess.Popen` UCI protocol client, White-perspective normalization).
+- **Stage 1B — `otb_chess/chess_backend/books.py`:** ✅ Implemented (Polyglot `.bin` reader + exact Zobrist hashing).
+- **Stage 1C — `otb_chess/chess_backend/notation.py`:** ✅ Implemented (recursive-descent PGN reader/exporter, SAN formatter, `[%clk ...]` extractor).
+- **Stage 1D — `otb_chess/chess_backend/rules.py` & remove `chess==1.11.2`:** ✅ Implemented (`chess==1.11.2` removed from `requirements.txt` and `.venv-test`; automatic draws preserved).
 
 ---
 
@@ -86,15 +50,16 @@ Production imports `chess` **only** inside `otb_chess/chess_backend/` (enforced 
      - `engines/GPL_ENGINES_NOTICE.md` documents GPLv3 Section 5 aggregate separation and GPLv3 Section 6 corresponding source paths/URLs/SHA-256 checksums for all three engines (surfaced offline in `Help > Open Source Licences`).
      - Notice mirrors retained in `licenses/Stockfish/`, `licenses/Fairy-Stockfish/`, and `licenses/Rodent-IV/`.
      - Unified build/staging verification gate `tools/verify_bundled_engines.py` wired into `packaging/windows-folder.spec` and `tools/prepare_installer_payload.py`.
-2. **LGPLv3 Compliance for PySide6 / Qt 6 / Shiboken6 — Implemented (EULA clause wired in 2.3)** *(unless purchasing a Qt Commercial licence)*:
+2. **LGPLv3 Compliance for PySide6 / Qt 6 / Shiboken6 — Implemented** *(unless purchasing a Qt Commercial licence)*:
    - Kept PyInstaller `onedir` dynamic deployment (`packaging/windows-folder.spec`) with Qt DLLs/plugins/`.pyd` external to the app executable (enforced by `tests/test_lgpl_bom_compliance.py`).
    - Updated `tools/audit_dependencies.py` and regenerated `third_party_bom.json`, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.md`, and `licenses/` for Python 3.13.12 without `python-chess` (covering `cozy-chess-py` MIT, PySide6/Shiboken6/Qt 6.11.2 LGPLv3, Pillow, PyOpenGL, GLFW, OpenJPEG, artwork, and the 3 standalone GPLv3 aggregate engines).
    - Updated `docs/licensing/BUILD_AND_REPLACE.md` for Python 3.13 / Qt 6.11.2 / PySide6 / Shiboken6 wheel versions and replacement instructions (and removed obsolete `python-chess`).
-   - Documented the LGPLv3 Section 4(a) reverse-engineering carve-out for debugging user-modified LGPLv3 libraries (to be included verbatim in `EULA.txt` in Milestone 2.3).
-3. **Remove GPL Open-Source Packaging Artifacts — Implemented:**
+   - LGPLv3 Section 4(a) reverse-engineering carve-out for debugging user-modified LGPLv3 libraries is included in `EULA.txt`.
+3. **Remove GPL Open-Source Packaging Artifacts — Implemented *(one minor text cleanup remaining)*:**
    - Replaced root `LICENSE` (GPL-3.0) with commercial EULA (`EULA.txt`, including LGPLv3 Section 4(a) debugging reverse-engineering carve-out and standalone GPLv3 aggregate engine carve-out) and updated `COPYRIGHT.md`, `otb_chess/__init__.py`, `otb_chess_core/__init__.py`, and `packaging/version-info.txt`.
    - Removed `SOURCE_ACCESS.md` and `source/OTBMaster3D-source.zip` generation/packaging from `packaging/windows-folder.spec`, `packaging/windows-installer.iss`, and `tools/prepare_installer_payload.py`.
-   - Rewrote [otb_chess/ui/licenses_dialog.py](file:///c:/Users/norch/Documents/Code/otb_3d_chess_py314_v7_2/otb_chess/ui/licenses_dialog.py): updated `Help > About` with proprietary copyright, licence status placeholder (ready for Milestone 4), EULA/Open Source Licences/GPLv3 Engine Notices buttons while keeping `Help > Open Source Licences` displaying all LGPL/MIT/CC0/GPLv3-engine notices.
+   - Rewrote [otb_chess/ui/licenses_dialog.py](file:///c:/Users/norch/Documents/Code/otb_3d_chess_py314_v7_2/otb_chess/ui/licenses_dialog.py) with proprietary copyright and EULA/Open Source Licences/GPLv3 Engine Notices buttons.
+   - **Cleanup needed:** `otb_chess/ui/licenses_dialog.py:84` still defaults `status_text` to `'Evaluation / Unactivated'`. Change to `'Full Version (Perpetual Licence)'` (or remove the status line) to match Milestone 4's no-DRM perpetual installer model.
 
 ---
 
@@ -102,7 +67,7 @@ Production imports `chess` **only** inside `otb_chess/chess_backend/` (enforced 
 
 PyInstaller's default `PYZ` bundles easily reversible `.pyc` files. Before distributing a paid binary:
 1. **Native compilation with Cython + MSVC 2022 — Implemented (3.1):**
-   - `tools/compile_native_modules.py` compiles all 67 implementation modules under `otb_chess/` and `otb_chess_core/` into native x64 `.pyd` extension modules using Cython 3.3.2 (`docstrings=False`, `emit_code_comments=False`, `emit_linenums=False`) and MSVC 2022 (`/O2 /MD /DNDEBUG /DEBUG:NONE`), leaving only thin `__init__.py` / `__main__.py` package markers.
+   - `tools/compile_native_modules.py` compiles all **72** implementation modules under `otb_chess/` and `otb_chess_core/` into native x64 `.pyd` extension modules using Cython 3.3.2 (`Options.docstrings = False`, `Options.embed_pos_in_docstring = False`, `emit_code_comments = False`) and MSVC 2022 (`/O2 /MD /DNDEBUG /OPT:ICF /DEBUG:NONE`), leaving only thin `__init__.py` / `__main__.py` package markers.
    - `packaging/windows-folder.spec` verifies `build/native-modules/native-manifest.json` (fail-closed when `OTB_REQUIRE_NATIVE=1`), removes all compiled module names from `a.pure` (`PYZ`), packages the `.pyd` files as `EXTENSION` entries, rejects `.pdb` debug symbols, and keeps `PySide6` / `shiboken6` / Qt 6.11.2 external for LGPLv3 dynamic replacement.
    - `tools/build_installer.ps1` runs `tools/compile_native_modules.py --clean` before PyInstaller with `OTB_REQUIRE_NATIVE=1`; build-only tools are pinned in `requirements-build.txt` and verified by `tests/test_native_compilation.py`.
 2. **Strip non-runtime files & audit `dist/` — Implemented (3.2):**
@@ -112,6 +77,11 @@ PyInstaller's default `PYZ` bundles easily reversible `.pyc` files. Before distr
 3. **Verify frozen execution — Implemented (3.3; clean-VM test deferred to manual release QA):**
    - Extended `otb_chess/packaging_smoke.py` (`--smoke-test`) to verify `%LOCALAPPDATA%\OTBMaster3D` isolation, 3D & 2D OpenGL framebuffers, commercial `EULA.txt` & `engines/GPL_ENGINES_NOTICE.md`, all 3 standalone GPLv3 engines (Stockfish 19, Fairy-Stockfish 14, Rodent IV), opening books, PGN roundtrip, puzzles DB + progress store, bookmarks persistence, offline Lichess PKCE + Windows DPAPI roundtrip, `waveOut` audio, native `.pyd` provenance, and external LGPLv3 `PySide6`/`shiboken6` module loading.
    - Added `tools/run_frozen_smoke.py` (wired into `tools/build_installer.ps1` before Inno Setup) and `tests/test_frozen_smoke.py`. Clean-VM / no-dev-tools installer QA remains manual prior to public release.
+4. **Final pre-release hardening & obfuscation pass — Deferred until just before commercial release (3.4):**
+   - Enable MSVC whole-program optimization & link-time code generation (`/GL` + `/LTCG`) in `tools/compile_native_modules.py`.
+   - Optional staging-only AST pass (never mutating source files): strip internal type annotations, XOR-encode sensitive string literals, and mangle private identifiers inside `otb_chess_core/` (avoiding public APIs, Qt signals/slots, JSON keys, and QSS `#objectName` strings).
+   - Consider `binding=False` on pure internal non-UI modules where signature introspection is unneeded.
+   - Re-run full unit, native compilation, dist audit, and frozen smoke tests after enabling.
 
 ---
 
@@ -124,6 +94,10 @@ Commercial model: **One-time purchase, perpetual installer (`OTBMaster3D-<ver>-S
    - **No in-app licensing/activation module:** All features (MultiPV=2 post-game review, Evaluation Graph, Move Variations, Rodent IV personalities, custom themes/backgrounds) are unlocked out of the box with no `licensing.py`, licence keys, or telemetry.
 2. **Windows Authenticode Code Signing:**
    - Sign both `OTBMaster3D.exe` and `OTBMaster3D-<ver>-Setup.exe` (e.g., via Azure Trusted Signing or an EV/OV Authenticode certificate + timestamp server) inside `tools/build_installer.ps1` so Windows SmartScreen does not block paid downloads.
-3. **Legal & Ops Checklist:**
+3. **Final Release Build & QA:**
+   - Last installer built: `installer-output/OTBMaster3D-2.3-Setup.exe` (`191.74 MB`, SHA-256 `98582164E97428AB26138EF0925E77C7F1625601A69E385E52A2D78C574433EF`). Rebuild after fixing the `Help > About` status text and completing Milestone 3.4 hardening.
+   - Run a clean-VM Windows 10/11 test (no Python, no VS Build Tools) covering install, first launch, splash screen, 3D/2D rendering, Stockfish/Fairy-Stockfish/Rodent IV, PGN/bookmarks/puzzles, Lichess login, and uninstall.
+4. **Legal & Ops Checklist:**
+   - Complete legal counsel review of `EULA.txt`, LGPLv3 compliance, and bundled GPLv3 engine aggregate distribution.
    - Publish hosted **EULA / Terms of Service** and **Privacy Policy** (covering storefront/payment processing and Lichess OAuth client usage).
    - Optionally add an in-app update check (`Help > Check for Updates…`) or customer portal link so existing buyers can download new releases.

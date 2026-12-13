@@ -2124,6 +2124,49 @@ class LichessUITests(unittest.TestCase):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             self.qt.processEvents()
 
+    def test_loaded_lichess_game_displays_player_names_and_historical_ratings_on_clocks(self):
+        from otb_chess.services.lichess import LichessGameSummary
+        w = self.window
+        g = w.game
+        summary = LichessGameSummary(
+            game_id="hist1234",
+            rated=True,
+            speed="blitz",
+            perf="blitz",
+            status="mate",
+            created_at_ms=1700000000000,
+            white_name="AliceChess",
+            black_name="BobMaster",
+            white_rating=1842,
+            black_rating=1915,
+            winner="white",
+            moves="e4 e5 Qh5 Nc6",
+            opening_name="King's Pawn",
+            pgn="",
+        )
+        pgn_text = (
+            '[Event "Rated Blitz game"]\n'
+            '[Site "https://lichess.org/hist1234"]\n'
+            '[White "AliceChess"]\n'
+            '[Black "BobMaster"]\n'
+            '[WhiteElo "1842"]\n'
+            '[BlackElo "1915"]\n'
+            '[Result "1-0"]\n\n'
+            '1. e4 e5 2. Qh5 Nc6 1-0\n'
+        )
+        self.assertTrue(w.load_lichess_history_game(summary, pgn_text))
+        self.assertEqual(w.white_clock.engine_label.toolTip(), "AliceChess (1842)")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "BobMaster (1915)")
+        self.assertEqual(w.white_clock.engine_label.text(), "ALICECHESS (1842)")
+        self.assertEqual(w.black_clock.engine_label.text(), "BOBMASTER (1915)")
+
+        # Starting a new local game clears the Lichess clock labels
+        g.reset_board()
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
+        self.assertNotIn("AliceChess", w.white_clock.engine_label.toolTip())
+        self.assertNotIn("BobMaster", w.black_clock.engine_label.toolTip())
+
 
 if __name__ == "__main__":
     unittest.main()

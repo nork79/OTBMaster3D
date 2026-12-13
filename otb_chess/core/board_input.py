@@ -78,18 +78,24 @@ class BoardInput:
         elif b == glfw.MOUSE_BUTTON_RIGHT:
             if a == glfw.PRESS:
                 if getattr(s, "fix_orientation", False):
+                    s.start_arrow_drag(p)
                     return
                 s.right_drag = True
                 s.last_mouse = p
             elif a == glfw.RELEASE:
-                s.right_drag = False
-                s.mark_camera_dirty()
+                if getattr(s, "arrow_drag", None) is not None:
+                    s.finish_arrow_drag(p)
+                else:
+                    s.right_drag = False
+                    s.mark_camera_dirty()
 
     @staticmethod
     def _cursor(w, x, y):
         s = BoardInput._s(w)
         s.hover_square = s.square_at_mouse((x, y))
-        if (s.right_drag or s.ctrl_left_rotate) and not getattr(s, "fix_orientation", False):
+        if getattr(s, "arrow_drag", None) is not None:
+            s.update_arrow_drag((x, y))
+        elif (s.right_drag or s.ctrl_left_rotate) and not getattr(s, "fix_orientation", False):
             if s.board_mode == "2D":
                 return
             dx = x - s.last_mouse[0]
@@ -128,9 +134,57 @@ class BoardInput:
             self.camera_dirty = False
             self.persist()
 
+    def clear_arrows(self):
+        arrows = getattr(self, "user_arrows", None)
+        if arrows:
+            arrows.clear()
+        self.arrow_drag = None
+        self.best_move_arrow = None
+
+    def start_arrow_drag(self, pos):
+        if not getattr(self, "fix_orientation", False):
+            self.arrow_drag = None
+            return False
+        sq = self.square_at_mouse(pos)
+        if sq is None:
+            self.arrow_drag = None
+            return False
+        self.arrow_drag = (sq, sq)
+        return True
+
+    def update_arrow_drag(self, pos):
+        drag = getattr(self, "arrow_drag", None)
+        if drag is None:
+            return False
+        if not getattr(self, "fix_orientation", False):
+            self.arrow_drag = None
+            return False
+        self.arrow_drag = (drag[0], self.square_at_mouse(pos))
+        return True
+
+    def finish_arrow_drag(self, pos):
+        drag = getattr(self, "arrow_drag", None)
+        self.arrow_drag = None
+        if drag is None or not getattr(self, "fix_orientation", False):
+            return False
+        src = drag[0]
+        dst = self.square_at_mouse(pos)
+        if src is None or dst is None or src == dst:
+            return False
+        arrow = (src, dst)
+        arrows = getattr(self, "user_arrows", None)
+        if arrows is None:
+            self.user_arrows = [arrow]
+        elif arrow in arrows:
+            arrows.remove(arrow)
+        else:
+            arrows.append(arrow)
+        return True
+
     def cancel_selection(self):
         self.selected = self.drag_piece = self.drag_world = self.left_down_pos = None
         self.premove = None
+        self.arrow_drag = None
         self.board_pan_drag = self.right_drag = self.ctrl_left_rotate = self.was_drag = False
         self.pan_start_world = None
 
@@ -139,6 +193,9 @@ class BoardInput:
         self.hover_square = sq
         self.left_down_pos = pos
         self.was_drag = False
+        board = getattr(self, "display_board", self.board)
+        if sq is not None and board.piece_at(sq) is None:
+            self.clear_arrows()
         if (
             self.human_can_move()
             and self.selected is not None

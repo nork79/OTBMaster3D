@@ -9,7 +9,7 @@ from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-    QSizePolicy, QVBoxLayout,
+    QSizePolicy, QTabBar, QTabWidget, QVBoxLayout,
 )
 
 from otb_chess.chess_backend import rules as chess
@@ -24,12 +24,27 @@ from otb_chess.ui.variation_preview import VariationPreview
 STYLE = """
 QMainWindow, QDialog { background: #171b22; color: #e8eaf0; }
 QWidget { font-family: 'Segoe UI'; font-size: 13px; color: #e8eaf0; }
-QMenuBar { background: #1e242e; padding: 5px 12px; }
-QMenuBar::item { padding: 7px 14px; border-radius: 4px; }
+QMenuBar { background: #1e242e; border-bottom: 1px solid #303a49; padding: 4px 10px; }
+QMenuBar::item { padding: 6px 11px; border-radius: 5px; color: #e8eaf0; }
 QMenuBar::item:selected, QMenu::item:selected { background: #384354; }
 QMenu { background: #242c38; border: 1px solid #414b5b; padding: 6px; }
 QMenu::item { padding: 7px 26px; }
 QMenu::separator { height: 1px; background: #414b5b; margin: 5px; }
+QLabel#brandMark { background: transparent; padding: 0px 8px 0px 4px; }
+QWidget#headerControls { background: transparent; }
+QFrame#modeToggleTrack { background: #111720; border: 1px solid #364152; border-radius: 6px; }
+QPushButton#modeToggleBtn { background: transparent; border: none; border-radius: 4px;
+    padding: 3px 8px; font-size: 11px; font-weight: 700; color: #a3afc1; }
+QPushButton#modeToggleBtn:hover:!checked { color: #e8eaf0; background: #252e3a; }
+QPushButton#modeToggleBtn:checked { background: #d5944a; color: #161a20; }
+QPushButton#headerIconBtn { background: #252e3a; border: 1px solid #364152; border-radius: 6px;
+    padding: 0px; font-size: 13px; color: #e8eaf0; }
+QPushButton#headerIconBtn:hover { background: #39475b; border: 1px solid #414b5b; }
+QPushButton#headerIconBtn:checked { background: #333127; border: 1px solid #d5944a; color: #e5a65c; }
+QPushButton#lichessStatusPill { background: #252e3a; border: 1px solid #364152; border-radius: 12px;
+    padding: 2px 10px; font-size: 11px; font-weight: 600; color: #a3afc1; }
+QPushButton#lichessStatusPill:hover { background: #39475b; border: 1px solid #414b5b; color: #e8eaf0; }
+QPushButton#lichessStatusPill[connected="true"] { border: 1px solid #80bfab; color: #e8eaf0; }
 QWidget#sidebar { background: #1b212b; }
 QLabel#section, QLabel#moveListEvaluation, QLabel#materialBalance { color: #a3afc1; font-size: 11px; font-weight: 600; }
 QLabel#hint, QLabel#gameStatus { color: #a3afc1; font-size: 12px; }
@@ -64,12 +79,41 @@ QLabel#openingName { color: #e8eaf0; font-size: 12px; font-weight: 600; }
 QTabWidget#analysisTabs::pane { background: #111720; border: 1px solid #303a49; border-radius: 8px; top: -1px; }
 QTabWidget#analysisTabs QTabBar::tab { background: #202834; color: #a3afc1; border: 1px solid #303a49;
     border-bottom: none; border-top-left-radius: 6px; border-top-right-radius: 6px;
-    padding: 5px 8px; margin-right: 2px; font-size: 12px; font-weight: 600; }
+    padding: 5px 4px; margin-right: 0px; font-size: 11px; font-weight: 600; }
 QTabWidget#analysisTabs QTabBar::tab:last { margin-right: 0px; }
 QTabWidget#analysisTabs QTabBar::tab:selected { background: #111720; color: #e8eaf0;
     border-bottom: 2px solid #d5944a; }
 QTabWidget#analysisTabs QTabBar::tab:hover:!selected { background: #2b3543; color: #e8eaf0; }
 QTabWidget#analysisTabs QTabBar::tab:disabled { color: #748095; background: #1b212b; }
+QWidget#gameReviewPanel { background: #111720; }
+QWidget#gameReviewPanel QScrollArea, QWidget#reviewBody { background: transparent; border: none; }
+QFrame#reviewSummaryCard { background: #1b212b; border: 1px solid #303a49; border-radius: 10px; }
+QLabel#reviewRatingWhite { background: #d5944a; color: #161a20; border-radius: 10px;
+    padding: 2px 10px; font-size: 11px; font-weight: 700; }
+QLabel#reviewRatingBlack { background: #2b3543; color: #e8eaf0; border: 1px solid #3b4759;
+    border-radius: 10px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
+QPushButton#reviewRowButton { background: transparent; border: none; border-radius: 6px; padding: 3px 6px; }
+QPushButton#reviewRowButton:hover { background: #202834; }
+QPushButton#reviewRowButton:disabled { color: #748095; }
+QPushButton#reviewActionButton { background: #2b3543; border: 1px solid #3b4759; border-radius: 7px;
+    padding: 7px 10px; font-size: 12px; font-weight: 600; color: #e8eaf0; }
+QPushButton#reviewActionButton:hover { background: #39475b; }
+QPushButton#reviewActionButton:disabled { color: #748095; background: #202834; border: 1px solid #303a49; }
+QFrame#historySourceTrack { background: #111720; border: 1px solid #303a49; border-radius: 8px; }
+QPushButton#historySourceTab { background: transparent; border: none; border-radius: 6px;
+    padding: 4px 12px; font-size: 12px; font-weight: 600; color: #a3afc1; }
+QPushButton#historySourceTab:hover:!checked { background: #252e3a; color: #e8eaf0; }
+QPushButton#historySourceTab:checked { background: #d5944a; color: #161a20; font-weight: 700; }
+QLabel#historyPillLichess { background: #252e3a; color: #80bfab; border: 1px solid #80bfab;
+    border-radius: 9px; font-size: 11px; font-weight: 700; padding: 0px 8px; }
+QLabel#historyPillEngine { background: #333127; color: #e5a65c; border: 1px solid #d5944a;
+    border-radius: 9px; font-size: 11px; font-weight: 700; padding: 0px 8px; }
+QLabel#historyPillPgn, QLabel#historyPillLocal { background: #2b3543; color: #e8eaf0;
+    border: 1px solid #414b5b; border-radius: 9px; font-size: 11px; font-weight: 700; padding: 0px 8px; }
+QPushButton#historyDeleteButton { background: #333127; color: #e5a65c; border: 1px solid #d5944a;
+    border-radius: 6px; padding: 7px 12px; font-weight: 600; }
+QPushButton#historyDeleteButton:hover { background: #39475b; color: #e8eaf0; }
+QPushButton#historyDeleteButton:disabled { background: #202834; color: #748095; border: 1px solid #303a49; }
 QPushButton#analysisSettingsToggle { background: #2b3543; border: 1px solid #3b4759;
     border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 600; }
 QPushButton#analysisSettingsToggle:checked { background: #333127; border: 1px solid #d5944a; color: #e5a65c; }
@@ -94,13 +138,17 @@ QComboBox QAbstractItemView { background: #242c38; selection-background-color: #
 QScrollBar:vertical { background: #1b212b; width: 10px; }
 QScrollBar::handle:vertical { background: #4a5668; min-height: 24px; border-radius: 4px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
-QTableWidget#moveList QScrollBar:vertical, QWidget#engineAnalysisDialog QScrollBar:vertical, QDialog#moveVariationsDialog QScrollBar:vertical { background: #111720; width: 10px; }
-QTableWidget#moveList QScrollBar::handle:vertical, QWidget#engineAnalysisDialog QScrollBar::handle:vertical, QDialog#moveVariationsDialog QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
+QTableWidget#moveList QScrollBar:vertical, QTableWidget#gameHistoryTable QScrollBar:vertical, QWidget#engineAnalysisDialog QScrollBar:vertical, QWidget#gameReviewPanel QScrollBar:vertical, QDialog#moveVariationsDialog QScrollBar:vertical { background: #111720; width: 10px; }
+QTableWidget#moveList QScrollBar::handle:vertical, QTableWidget#gameHistoryTable QScrollBar::handle:vertical, QWidget#engineAnalysisDialog QScrollBar::handle:vertical, QWidget#gameReviewPanel QScrollBar::handle:vertical, QDialog#moveVariationsDialog QScrollBar::handle:vertical { background: #e8eaf0; min-height: 24px; border-radius: 4px; }
 QTableWidget#moveList QScrollBar::add-page:vertical, QTableWidget#moveList QScrollBar::sub-page:vertical,
+QTableWidget#gameHistoryTable QScrollBar::add-page:vertical, QTableWidget#gameHistoryTable QScrollBar::sub-page:vertical,
 QWidget#engineAnalysisDialog QScrollBar::add-page:vertical, QWidget#engineAnalysisDialog QScrollBar::sub-page:vertical,
+QWidget#gameReviewPanel QScrollBar::add-page:vertical, QWidget#gameReviewPanel QScrollBar::sub-page:vertical,
 QDialog#moveVariationsDialog QScrollBar::add-page:vertical, QDialog#moveVariationsDialog QScrollBar::sub-page:vertical { background: #111720; }
 QTableWidget#moveList QScrollBar::add-line:vertical, QTableWidget#moveList QScrollBar::sub-line:vertical,
+QTableWidget#gameHistoryTable QScrollBar::add-line:vertical, QTableWidget#gameHistoryTable QScrollBar::sub-line:vertical,
 QWidget#engineAnalysisDialog QScrollBar::add-line:vertical, QWidget#engineAnalysisDialog QScrollBar::sub-line:vertical,
+QWidget#gameReviewPanel QScrollBar::add-line:vertical, QWidget#gameReviewPanel QScrollBar::sub-line:vertical,
 QDialog#moveVariationsDialog QScrollBar::add-line:vertical, QDialog#moveVariationsDialog QScrollBar::sub-line:vertical { height: 0px; }
 QWidget#engineAnalysisDialog QScrollBar:horizontal, QDialog#moveVariationsDialog QScrollBar:horizontal { background: #111720; height: 10px; }
 QWidget#engineAnalysisDialog QScrollBar::handle:horizontal, QDialog#moveVariationsDialog QScrollBar::handle:horizontal { background: #e8eaf0; min-width: 24px; border-radius: 4px; }
@@ -430,8 +478,13 @@ class BoardWidget(QOpenGLWidget):
         }
         if g.clock_mode == "OTB" and bindings.get(event.button()) == g.clock_binding:
             g.hit_clock()
-        elif event.button() == Qt.MouseButton.RightButton or (
-                event.button() == Qt.MouseButton.LeftButton and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+        elif event.button() == Qt.MouseButton.RightButton:
+            if getattr(g, "fix_orientation", False):
+                g.start_arrow_drag(pos)
+            else:
+                g.right_drag = True
+                g.last_mouse = pos
+        elif event.button() == Qt.MouseButton.LeftButton and (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
             if not getattr(g, "fix_orientation", False):
                 g.right_drag = True
                 g.last_mouse = pos
@@ -446,7 +499,9 @@ class BoardWidget(QOpenGLWidget):
         g = self.game
         pos = (event.position().x(), event.position().y())
         g.hover_square = g.square_at_mouse(pos)
-        if g.right_drag:
+        if getattr(g, "arrow_drag", None) is not None:
+            g.update_arrow_drag(pos)
+        elif g.right_drag:
             if g.board_mode == "3D" and not getattr(g, "fix_orientation", False):
                 g.yaw += (pos[0] - g.last_mouse[0]) * .009
                 g.pitch = max(math.radians(14), min(math.radians(72), g.pitch + (pos[1] - g.last_mouse[1]) * .007))
@@ -466,7 +521,9 @@ class BoardWidget(QOpenGLWidget):
             return
         self.makeCurrent()
         g = self.game
-        if g.right_drag:
+        if event.button() == Qt.MouseButton.RightButton and getattr(g, "arrow_drag", None) is not None:
+            g.finish_arrow_drag((event.position().x(), event.position().y()))
+        elif g.right_drag:
             g.right_drag = False
             g.mark_camera_dirty()
         elif event.button() == Qt.MouseButton.LeftButton:
@@ -546,7 +603,8 @@ class ClockCard(QPushButton):
         remaining = game.displayed_clock_time(self.color)
         digits_text = '∞' if game.clocks_disabled else game.fmt_clock(remaining)
         label = clock_engine_label(game, self.color)
-        display_label = label.upper() if label else (game.cfg.get("player_name") or "PLAYER").strip().upper()
+        compact_label = label[len("Lichess · "):] if label.startswith("Lichess · ") else label
+        display_label = compact_label.upper() if compact_label else (game.cfg.get("player_name") or "PLAYER").strip().upper()
         background = self.palette().color(self.backgroundRole())
         flag_visible = not game.clocks_disabled and game.game_over and remaining <= 0
         active = not game.clocks_disabled and game.game_started and not game.game_over and game.active_clock_color == self.color
@@ -597,6 +655,40 @@ class ClockCard(QPushButton):
                 sub.setProperty("active", highlight_digits)
                 sub.style().unpolish(sub)
                 sub.style().polish(sub)
+
+
+class FullWidthTabBar(QTabBar):
+    """Equal-width tab bar dividing the full container width across all tabs."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setUsesScrollButtons(False)
+        self.setExpanding(True)
+        self.setDrawBase(False)
+
+    def tabSizeHint(self, index):
+        base = super().tabSizeHint(index)
+        count = max(1, self.count())
+        parent = self.parentWidget()
+        total_w = max(0, (parent.width() if parent is not None else self.width()) - 2)
+        if total_w <= 0:
+            return base
+        per_tab = max(48, total_w // count)
+        if index == count - 1:
+            per_tab = max(per_tab, total_w - per_tab * (count - 1))
+        return QSize(per_tab, base.height())
+
+
+class FullWidthTabWidget(QTabWidget):
+    """Tab widget using FullWidthTabBar so tabs stretch evenly edge-to-edge."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setTabBar(FullWidthTabBar(self))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.tabBar().updateGeometry()
 
 
 def configure_graphics():

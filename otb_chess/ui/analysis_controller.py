@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QTableWidgetItem
 from otb_chess.chess_backend import notation, rules as chess
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.core.evaluation import evaluate_position
+from otb_chess.core.game_summary import ReviewedMove, compute_game_summary, detect_game_phase
 from otb_chess.core.move_classification import classify_move, is_piece_sacrifice
 from otb_chess.engine_state import EngineScore
 from otb_chess.services.settings import APP_DIR
@@ -16,6 +17,49 @@ from otb_chess.ui.interface_themes import THEMES
 
 class AnalysisController:
     """MainWindow mixin handling move history display, Stockfish review, and analysis UI."""
+
+    def open_game_review(self):
+        if self.game.online_session is not None and self.game.online_session.active:
+            self.game.result_text = "Game review is disabled during an active Lichess game."
+            return
+        if hasattr(self, "sidebar_action") and not self.sidebar_action.isChecked():
+            self.sidebar_action.setChecked(True)
+            self.apply_visibility()
+        if hasattr(self, "focus_action") and self.focus_action.isChecked():
+            self.focus_action.setChecked(False)
+            self.apply_visibility()
+        if hasattr(self, "sidebar_tabs") and hasattr(self, "review_panel"):
+            self.sidebar_tabs.setCurrentWidget(self.review_panel)
+        history_board = self.game.history_board()
+        sig = (history_board.root().fen(), tuple(move.uci() for move in history_board.move_stack))
+        if self.game.game_over or getattr(self, "_manual_review_signature", None) == sig:
+            self.request_game_evaluation()
+        self.refresh_game_review()
+
+    def start_manual_game_review(self):
+        if self.game.online_session is not None and self.game.online_session.active:
+            self.game.result_text = "Game review is disabled during an active Lichess game."
+            return
+        history_board = self.game.history_board()
+        move_ucis = tuple(move.uci() for move in history_board.move_stack)
+        if not move_ucis:
+            return
+        self._manual_review_signature = (history_board.root().fen(), move_ucis)
+        self.request_game_evaluation(force_multipv=True)
+        self.refresh_game_review()
+
+    def jump_to_review_ply(self, ply: int):
+        g = self.game
+        if not g.game_over and not g.clock_paused:
+            g.clock_paused = True
+        if not g.navigate_to_ply(int(ply)):
+            self.statusBar().showMessage("Pause the clock to inspect this move.")
+            return
+        self.refresh_moves()
+        self.refresh_position_evaluation()
+        self.refresh_navigation()
+        if hasattr(self, "board_widget"):
+            self.board_widget.update()
 
     def open_evaluation_graph(self):
         if self.game.online_session is not None and self.game.online_session.active:
@@ -169,16 +213,24 @@ class AnalysisController:
         self._stockfish_scores_version += 1
         return True
 
-    def request_game_evaluation(self):
+    def request_game_evaluation(self, *, force_multipv: bool = False):
         if self.game.online_session is not None and self.game.online_session.active:
             return
         history_board = self.game.history_board()
         root_fen = history_board.root().fen()
         move_ucis = tuple(move.uci() for move in history_board.move_stack)
         signature = (root_fen, move_ucis)
-        if signature == self._game_review_signature:
+        want_multipv = bool(
+            self.game.game_over
+            or force_multipv
+            or getattr(self, "_manual_review_signature", None) == signature
+        )
+        if signature == self._game_review_signature and (
+            not want_multipv or getattr(self, "_game_review_signature_multipv", False)
+        ):
             return
         self._game_review_signature = signature
+        self._game_review_signature_multipv = want_multipv
         self._game_review_error = None
         pos = ChessPosition(root_fen)
         items = []
@@ -188,7 +240,7 @@ class AnalysisController:
             key = (history.root_fen, history.moves)
             if not evaluate_position(board).result and (
                 key not in self._stockfish_scores
-                or (self.game.game_over and key not in self._stockfish_multipv_keys)
+                or (want_multipv and key not in self._stockfish_multipv_keys)
             ):
                 items.append((key, history))
             if index < len(history_board.move_stack):
@@ -254,7 +306,11 @@ class AnalysisController:
         if self.game.online_session is not None and self.game.online_session.active:
             return
         graph_visible = hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible()
-        if graph_visible or (self.game.game_over and self.game.history_board().move_stack):
+        review_visible = hasattr(self, "review_panel") and self.review_panel.isVisible()
+        history_board = self.game.history_board()
+        current_sig = (history_board.root().fen(), tuple(move.uci() for move in history_board.move_stack))
+        manual_review = getattr(self, "_manual_review_signature", None) == current_sig
+        if graph_visible or (self.game.game_over and history_board.move_stack) or (review_visible and manual_review):
             self.request_game_evaluation()
         scores_updated = False
         for sig, key, info, error in self.game.game_review_evaluator.poll_all():
@@ -296,6 +352,8 @@ class AnalysisController:
                 self.refresh_position_evaluation()
         if scores_updated and graph_visible:
             self.evaluation_graph.refresh()
+        if scores_updated and not self.game.game_over and (review_visible or manual_review):
+            self.refresh_game_review()
 
     def _ply_eval_score(self, pos, key, *, allow_static_fallback: bool):
         static_eval = evaluate_position(pos.legacy_board)
@@ -382,6 +440,7 @@ class AnalysisController:
                     is_book=is_book,
                     is_sacrifice=sacrificed,
                     is_tactical=is_tactical,
+                    phase=detect_game_phase(board_before, ply=ply, is_book=is_book),
                 )
             else:
                 pos.apply(owned_mv)
@@ -489,6 +548,7 @@ class AnalysisController:
                 self._move_list_best_san_cache = best_san_cache
             ply_coords = {}
             best_arrows = {}
+            reviewed_moves = []
             seen_rows = set()
             last_row = -1
             last_column = None
@@ -554,6 +614,19 @@ class AnalysisController:
                             is_sacrifice=entry["is_sacrifice"],
                             is_tactical=entry["is_tactical"],
                         )
+                        reviewed_moves.append(
+                            ReviewedMove(
+                                ply=ply,
+                                mover_is_white=entry["mover"],
+                                before_score=before_score,
+                                after_score=after_score,
+                                classification=classification,
+                                confirmed_best=(best_move is not None and owned_mv == best_move),
+                                is_book=entry["is_book"],
+                                legal_move_count=entry["legal_move_count"],
+                                phase=entry.get("phase", "middlegame"),
+                            )
+                        )
                 label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
                 item = self.moves.item(row, column)
                 if item is None:
@@ -584,9 +657,100 @@ class AnalysisController:
             self._move_list_ply_coords = ply_coords
             self._move_list_best_arrows = best_arrows
             self._move_list_active_ply = None
+            self._game_summary = compute_game_summary(reviewed_moves) if annotate else None
+            if (
+                self._game_summary is not None
+                and hasattr(self, "game_history")
+                and getattr(self, "_last_saved_external_id", None)
+            ):
+                w_sum = self._game_summary.white
+                b_sum = self._game_summary.black
+                self.game_history.update_accuracy(
+                    self._last_saved_external_id,
+                    w_sum.accuracy if w_sum.evaluated_moves else None,
+                    b_sum.accuracy if b_sum.evaluated_moves else None,
+                )
             self._apply_active_move_highlight(active_ply, palette)
+            self.refresh_game_review()
         finally:
             self.moves.setUpdatesEnabled(True)
+
+    def _compute_manual_review_summary(self, root_fen, move_stack, fallback):
+        _, static_rows = self._build_static_move_rows(root_fen, move_stack, True)
+        reviewed_moves = []
+        for entry in static_rows:
+            before_key = entry["before_key"]
+            before_score = self._cached_eval_score(
+                before_key, entry["before_eval"], entry["before_is_mate"],
+                entry["before_turn"], allow_static_fallback=fallback,
+            )
+            after_score = self._cached_eval_score(
+                entry["after_key"], entry["after_eval"], entry["after_is_mate"],
+                entry["after_turn"], allow_static_fallback=fallback,
+            )
+            if before_score is None or after_score is None:
+                continue
+            best_move = self._stockfish_best_moves.get(before_key)
+            second_best_score = self._stockfish_second_scores.get(before_key)
+            classification = classify_move(
+                before_score,
+                after_score,
+                mover_is_white=entry["mover"],
+                ply=entry["ply"],
+                played_move=entry["owned_mv"],
+                best_move=best_move,
+                second_best_score=second_best_score,
+                legal_move_count=entry["legal_move_count"],
+                is_book=entry["is_book"],
+                is_recapture=entry["is_recapture"],
+                is_sacrifice=entry["is_sacrifice"],
+                is_tactical=entry["is_tactical"],
+            )
+            reviewed_moves.append(
+                ReviewedMove(
+                    ply=entry["ply"],
+                    mover_is_white=entry["mover"],
+                    before_score=before_score,
+                    after_score=after_score,
+                    classification=classification,
+                    confirmed_best=(best_move is not None and entry["owned_mv"] == best_move),
+                    is_book=entry["is_book"],
+                    legal_move_count=entry["legal_move_count"],
+                    phase=entry.get("phase", "middlegame"),
+                )
+            )
+        return compute_game_summary(reviewed_moves)
+
+    def refresh_game_review(self):
+        if not hasattr(self, "review_panel"):
+            return
+        online_active = self.game.online_session is not None and self.game.online_session.active
+        history = self.game.history_board()
+        has_moves = bool(history.move_stack)
+        if online_active:
+            self.review_panel.set_summary(None, evaluating=False, has_moves=has_moves, online_active=True)
+            return
+        if self.game.game_over:
+            summary = getattr(self, "_game_summary", None)
+            self.review_panel.set_summary(
+                summary,
+                evaluating=(summary is None and has_moves),
+                has_moves=has_moves,
+                online_active=False,
+            )
+            return
+        root_fen = history.root().fen()
+        current_sig = (root_fen, tuple(move.uci() for move in history.move_stack))
+        if has_moves and getattr(self, "_manual_review_signature", None) == current_sig:
+            summary = self._compute_manual_review_summary(
+                root_fen, history.move_stack, bool(self._game_review_error)
+            )
+            self._game_summary = summary
+            self.review_panel.set_summary(
+                summary, evaluating=(summary is None), has_moves=True, online_active=False
+            )
+            return
+        self.review_panel.set_summary(None, evaluating=False, has_moves=has_moves, online_active=False)
 
     def trigger_engine_analysis(self, checked):
         if self.game.online_session is not None and self.game.online_session.active:

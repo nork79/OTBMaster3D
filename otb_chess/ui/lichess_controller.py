@@ -39,10 +39,7 @@ class LichessController:
                 "Finish or resign the active Lichess game before loading a historical game.",
             )
             return
-        from otb_chess.ui.lichess_dialog import LichessHistoryDialog
-        dialog = LichessHistoryDialog(self)
-        dialog.exec()
-        dialog.deleteLater()
+        self.open_game_history(initial_tab="lichess")
 
     def load_lichess_history_game(self, summary, pgn_text: str) -> bool:
         if self.game.online_session is not None and self.game.online_session.active:
@@ -67,6 +64,23 @@ class LichessController:
             return False
         loaded = self.import_notation(text, "pgn")
         if loaded:
+            self.game._lichess_loaded_game = True
+            if hasattr(self, "game_history"):
+                self.game_history.save_lichess_summary(
+                    summary, text, server_url=self.lichess.server_url
+                )
+            if self.game._pgn_document is not None:
+                from dataclasses import replace
+                headers = dict(self.game._pgn_document.headers)
+                if not headers.get("White") and getattr(summary, "white_name", ""):
+                    headers["White"] = str(summary.white_name)
+                if not headers.get("Black") and getattr(summary, "black_name", ""):
+                    headers["Black"] = str(summary.black_name)
+                if not headers.get("WhiteElo") and getattr(summary, "white_rating", None) is not None:
+                    headers["WhiteElo"] = str(summary.white_rating)
+                if not headers.get("BlackElo") and getattr(summary, "black_rating", None) is not None:
+                    headers["BlackElo"] = str(summary.black_rating)
+                self.game._pgn_document = replace(self.game._pgn_document, headers=headers)
             if not getattr(self.game, "ply_clocks", None) and getattr(summary, "ply_clocks", None):
                 self.game.ply_clocks = list(summary.ply_clocks)
                 self.game.clocks_disabled = False
@@ -213,8 +227,11 @@ class LichessController:
             self.evaluation_graph.close()
         if hasattr(self, "sidebar_tabs"):
             self.sidebar_tabs.setCurrentIndex(0)
-            self.sidebar_tabs.setTabEnabled(1, False)
-            self.sidebar_tabs.setTabEnabled(2, False)
+            for idx in range(1, self.sidebar_tabs.count()):
+                self.sidebar_tabs.setTabEnabled(idx, False)
+        self._manual_review_signature = None
+        if hasattr(self, "refresh_game_review"):
+            self.refresh_game_review()
 
     def get_lichess_chat_dialog(self):
         if self.lichess_chat_dialog is None:
@@ -269,8 +286,8 @@ class LichessController:
         if hasattr(self, "eval_bar_action"):
             self.eval_bar_action.setEnabled(True)
         if hasattr(self, "sidebar_tabs"):
-            self.sidebar_tabs.setTabEnabled(1, True)
-            self.sidebar_tabs.setTabEnabled(2, True)
+            for idx in range(1, self.sidebar_tabs.count()):
+                self.sidebar_tabs.setTabEnabled(idx, True)
         self.apply_visibility()
         if saved is not None:
             self.game.engine_enabled = bool(saved.get("engine_enabled", True))

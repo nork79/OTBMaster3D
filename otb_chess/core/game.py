@@ -138,6 +138,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.selected = self.drag_piece = self.drag_world = self.left_down_pos = None
         self.hint_squares = ()
         self.best_move_arrow = None
+        self.user_arrows = []
+        self.arrow_drag = None
         self.was_drag = False
         self.right_drag = False
         self.ctrl_left_rotate = False
@@ -180,6 +182,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.pending_engine_error = None
         self.book_path = self.cfg.get("book_path", "")
         self.online_session = None
+        self._lichess_loaded_game = False
         self.last_local_uci_move = None
         self.premove = None
         self.ui = None
@@ -489,6 +492,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.game_started = True
         self.selected = None
         self.premove = None
+        self.clear_arrows()
         self.game_over = False
         self.awaiting_clock_press = False
         self.awaiting_clock_color = None
@@ -500,6 +504,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
 
     def reset_board(self):
         self.online_session = None
+        self._lichess_loaded_game = False
+        self._lichess_loaded_game = False
         self._declared_result = None
         self._review_live = self._pgn_document = None
         self.position.reset()
@@ -507,6 +513,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.ply_clocks = [(float(self.white_time), float(self.black_time))]
         self.selected = None
         self.premove = None
+        self.clear_arrows()
         self.game_started = False
         self.game_over = False
         self.clock_paused = False
@@ -517,7 +524,10 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
 
     def start_game(self, starting_fen=None):
         self.online_session = None
+        self._lichess_loaded_game = False
+        self._lichess_loaded_game = False
         self.premove = None
+        self.clear_arrows()
         setup_details = (self.game_details() if self._pgn_document is not None
                          and not self.game_started and not self.game_over and not self.board.move_stack else None)
         starting_position = ChessPosition(starting_fen) if starting_fen is not None else ChessPosition()

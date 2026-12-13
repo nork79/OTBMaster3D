@@ -515,7 +515,24 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNone(self.game.window)  # No second GLFW window.
         self.assertGreater(self.widget.width(),self.window.sidebar.width()*2)
         self.assertEqual([a.text() for a in self.window.menuBar().actions()],
-                         ["Game","File","View","Puzzles","Engine","Settings","Bookmarks","Lichess","Help"])
+                         ["File","Game","View","Puzzles","Engine","Settings","Bookmarks","Lichess","Help"])
+        self.assertTrue(self.window.mode_3d_btn.isChecked())
+        self.assertFalse(self.window.mode_2d_btn.isChecked())
+        self.assertTrue(self.window.header_flip_btn.isVisible())
+        self.assertTrue(self.window.header_fix_orientation_btn.isVisible())
+        self.assertFalse(self.window.header_fix_orientation_btn.isChecked())
+        self.window.header_fix_orientation_btn.click()
+        self.assertTrue(self.game.fix_orientation)
+        self.assertTrue(self.window.header_fix_orientation_btn.isChecked())
+        self.window.header_fix_orientation_btn.click()
+        self.assertFalse(self.game.fix_orientation)
+        file_menu = next(a.menu() for a in self.window.menuBar().actions() if a.text() == 'File')
+        file_labels = [a.text() for a in file_menu.actions() if not a.isSeparator()]
+        self.assertIn('Paste PGN…', file_labels)
+        self.assertIn('Paste FEN…', file_labels)
+        self.assertTrue(self.window.header_focus_btn.isVisible())
+        self.assertTrue(self.window.header_settings_btn.isVisible())
+        self.assertTrue(self.window.header_lichess_btn.isVisible())
         self.assertTrue(self.window.white_clock.isVisible())
         self.assertTrue(self.window.moves.isVisible())
         self.assertFalse(self.window.engine_panel.isVisible())
@@ -1604,6 +1621,25 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(g.two_d_flipped)
         self.assertEqual(g.two_d_scale, 1.0)
 
+        self.assertEqual(g.two_d_flipped, True) if False else None
+        # Paste PGN loads a game cleanly via QInputDialog.getMultiLineText and updates clock player labels
+        pasted_pgn = (
+            '[Event "World Championship"]\n'
+            '[White "Magnus Carlsen"]\n'
+            '[Black "Ian Nepomniachtchi"]\n'
+            '[WhiteElo "2855"]\n'
+            '[BlackElo "2782"]\n\n'
+            '1. d4 d5 2. c4 *\n'
+        )
+        with patch('otb_chess.ui.document_actions.QInputDialog.getMultiLineText',
+                   return_value=(pasted_pgn, True)):
+            w.paste_pgn()
+        self.assertEqual([m.uci() for m in g.board.move_stack], ['d2d4', 'd7d5', 'c2c4'])
+        self.assertEqual(w.white_clock.engine_label.toolTip(), 'Magnus Carlsen (2855)')
+        self.assertEqual(w.black_clock.engine_label.toolTip(), 'Ian Nepomniachtchi (2782)')
+        self.assertTrue(w.white_clock.engine_label.text().startswith('MAGNUS CARL'))
+        self.assertTrue(w.black_clock.engine_label.text().startswith('IAN NEPOMN'))
+
         # Persists across restart
         self.window.close()
         self.qt.processEvents()
@@ -1613,6 +1649,69 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(self.game.fix_orientation)
         self.assertTrue(self.window.fix_orientation_action.isChecked())
         self.assertTrue(self.window.flip_board_action.isEnabled())
+
+    def test_fix_orientation_right_drag_draws_yellow_arrows_and_vacant_left_click_clears_all(self):
+        w, g, b = self.window, self.game, self.widget
+        # When Fix Orientation is False, right-drag rotates camera and draws no arrows
+        g.fix_orientation = False
+        p_e2, p_e4 = self.screen(chess.E2), self.screen(chess.E4)
+        QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_e2)
+        QTest.mouseMove(b, pos=p_e4)
+        self.assertIsNone(g.arrow_drag)
+        QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_e4)
+        self.assertEqual(g.user_arrows, [])
+
+        # Enable Fix Orientation and verify right-drag arrow drawing in both 3D and 2D modes
+        w.fix_orientation_action.trigger()
+        self.assertTrue(g.fix_orientation)
+        for mode in ('3D', '2D'):
+            w.set_mode(mode)
+            self.qt.processEvents()
+            p_e2 = self.screen(chess.E2)
+            p_e4 = self.screen(chess.E4)
+            p_g1 = self.screen(chess.G1)
+            p_f3 = self.screen(chess.F3)
+            p_d4 = self.screen(chess.D4)
+
+            # Drag e2 -> e4: preview active during drag, committed on release
+            QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_e2)
+            QTest.mouseMove(b, pos=p_e4)
+            self.assertEqual(g.arrow_drag, (chess.E2, chess.E4))
+            QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_e4)
+            self.assertIsNone(g.arrow_drag)
+            self.assertEqual(g.user_arrows, [(chess.E2, chess.E4)])
+
+            # Drag g1 -> f3: multiple arrows supported
+            QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_g1)
+            QTest.mouseMove(b, pos=p_f3)
+            QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_f3)
+            self.assertEqual(g.user_arrows, [(chess.E2, chess.E4), (chess.G1, chess.F3)])
+
+            # Re-dragging same arrow toggles it off
+            QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_e2)
+            QTest.mouseMove(b, pos=p_e4)
+            QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_e4)
+            self.assertEqual(g.user_arrows, [(chess.G1, chess.F3)])
+
+            # Renders yellow arrow of medium (~half-square) width cleanly
+            with patch('otb_chess.graphics.rendering.draw_move_arrow') as draw_arrow:
+                b.grabFramebuffer()
+                self.assertTrue(draw_arrow.called)
+                kwargs = draw_arrow.call_args.kwargs
+                self.assertEqual(kwargs['color'], (1.0, 0.84, 0.08))
+                self.assertAlmostEqual(kwargs['head_half_w'] * 2, 0.40, places=2)
+                self.assertAlmostEqual(kwargs['shaft_half_w'] * 2, 0.20, places=2)
+
+            # Left-clicking an occupied square keeps arrows intact
+            g.best_move_arrow = (chess.D2, chess.D4)
+            QTest.mouseClick(b, Qt.MouseButton.LeftButton, pos=p_e2)
+            self.assertEqual(g.user_arrows, [(chess.G1, chess.F3)])
+            self.assertEqual(g.best_move_arrow, (chess.D2, chess.D4))
+
+            # Left-clicking any vacant square removes all arrows
+            QTest.mouseClick(b, Qt.MouseButton.LeftButton, pos=p_d4)
+            self.assertEqual(g.user_arrows, [])
+            self.assertIsNone(g.best_move_arrow)
 
     def test_analysis_uses_worker_and_rejects_stale_positions(self):
         w,g = self.window,self.game

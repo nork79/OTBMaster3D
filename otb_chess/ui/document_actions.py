@@ -49,6 +49,9 @@ class DocumentActions:
                 self.game.cfg['player_name'] = '' if name == '?' else name
                 self.game.persist()
             self.session.save(self.game, force=True)
+            if hasattr(self, "white_clock") and hasattr(self, "black_clock"):
+                self.white_clock.refresh(self.game)
+                self.black_clock.refresh(self.game)
             dialog.accept()
 
         buttons.accepted.connect(save)
@@ -63,7 +66,11 @@ class DocumentActions:
         menu.addSeparator()
         self.action(menu,"Copy PGN",lambda:QApplication.clipboard().setText(self.game.export_pgn()))
         self.action(menu,"Copy FEN",lambda:QApplication.clipboard().setText(self.game.board.fen()))
+        self.action(menu,"Paste PGN…",self.paste_pgn)
         self.action(menu,"Paste FEN…",self.paste_fen)
+        menu.addSeparator()
+        self.action(menu,"Game History…",self.open_game_history,"Ctrl+H")
+        self.action(menu,"Save Game to History",self.save_current_game_to_history)
 
     def import_notation(self, text, kind):
         try:
@@ -93,6 +100,19 @@ class DocumentActions:
                 if not self.confirm("Open game/position","Replace the current game? Save it first if you want to keep it."):
                     return False
             self.game.load_document(board,document)
+            if document is not None:
+                hist_board = self.game.history_board()
+                self._loaded_history_sig = (
+                    hist_board.root().fen(),
+                    tuple(m.uci() for m in hist_board.move_stack),
+                )
+            else:
+                self._loaded_history_sig = None
+            if hasattr(self, "refresh_moves"):
+                self.refresh_moves()
+            elif hasattr(self, "white_clock") and hasattr(self, "black_clock"):
+                self.white_clock.refresh(self.game)
+                self.black_clock.refresh(self.game)
             self.board_widget.update()
             return True
         except (ValueError,IndexError) as exc:
@@ -128,6 +148,13 @@ class DocumentActions:
                 self.game.result_text = f"Saved {target.name}"
             except OSError as exc:
                 QMessageBox.warning(self,"Could not save file",str(exc))
+
+    def paste_pgn(self):
+        text, ok = QInputDialog.getMultiLineText(
+            self, "Paste PGN", "Game notation (PGN)", text=QApplication.clipboard().text().strip()
+        )
+        if ok:
+            self.import_notation(text, "pgn")
 
     def paste_fen(self):
         text,ok = QInputDialog.getText(self,"Paste FEN","Position (FEN)",text=QApplication.clipboard().text().strip())
