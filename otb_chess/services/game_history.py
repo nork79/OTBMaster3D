@@ -474,9 +474,11 @@ class GameHistoryStore:
     def counts(self) -> dict[str, int]:
         with self._connect() as conn:
             rows = conn.execute("SELECT source, COUNT(*) AS cnt FROM games GROUP BY source").fetchall()
+            fav_row = conn.execute("SELECT COUNT(*) AS cnt FROM games WHERE favorite = 1").fetchone()
         by_source = {str(r["source"]): int(r["cnt"]) for r in rows}
         return {
             "all": sum(by_source.values()),
+            "favorites": int(fav_row["cnt"]) if fav_row is not None else 0,
             "engine": by_source.get("engine", 0) + by_source.get("local", 0),
             "pgn": by_source.get("pgn", 0),
             "lichess": by_source.get("lichess", 0),
@@ -495,7 +497,9 @@ class GameHistoryStore:
         clauses: list[str] = []
         params: list[object] = []
 
-        if tab == "engine":
+        if tab == "favorites":
+            clauses.append("favorite = 1")
+        elif tab == "engine":
             clauses.append("source IN ('engine', 'local')")
         elif tab == "pgn":
             clauses.append("source = 'pgn'")
@@ -531,6 +535,14 @@ class GameHistoryStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM games WHERE id = ?", (int(record_id),)).fetchone()
         return _row_to_record(row) if row is not None else None
+
+    def set_favorite(self, record_id: int, favorite: bool) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE games SET favorite = ? WHERE id = ?",
+                (1 if favorite else 0, int(record_id)),
+            )
+            conn.commit()
 
     def delete(self, record_id: int) -> None:
         with self._connect() as conn:

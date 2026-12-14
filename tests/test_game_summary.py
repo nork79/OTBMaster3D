@@ -8,6 +8,7 @@ from otb_chess.core.game_summary import (
     PHASE_OPENING,
     ReviewedMove,
     aggregate_accuracy,
+    assign_game_phases,
     compute_game_summary,
     detect_game_phase,
     estimate_game_rating,
@@ -19,6 +20,7 @@ from otb_chess.core.move_classification import (
     BRILLIANT,
     GREAT,
     INACCURACY,
+    MISS,
     MISTAKE,
 )
 from otb_chess.engine_state import EngineScore
@@ -87,14 +89,17 @@ class GameSummaryTests(unittest.TestCase):
             # Endgame: White brilliant, Black mistake
             ReviewedMove(41, True, EngineScore(centipawns=420), EngineScore(centipawns=500), classification=BRILLIANT, confirmed_best=True, phase=PHASE_ENDGAME),
             ReviewedMove(42, False, EngineScore(centipawns=500), EngineScore(centipawns=680), classification=MISTAKE, phase=PHASE_ENDGAME),
+            # Missed win on ply 43
+            ReviewedMove(43, True, EngineScore(centipawns=320), EngineScore(centipawns=20), classification=MISS, phase=PHASE_ENDGAME),
         ]
         summary = compute_game_summary(moves)
         self.assertIsNotNone(summary)
-        self.assertEqual(summary.total_reviewed_plies, 8)
+        self.assertEqual(summary.total_reviewed_plies, 9)
         self.assertEqual(summary.white.book, 1)
         self.assertEqual(summary.white.best, 1)
         self.assertEqual(summary.white.great, 1)
         self.assertEqual(summary.white.brilliant, 1)
+        self.assertEqual(summary.white.misses, 1)
         self.assertEqual(summary.white.blunders, 0)
         self.assertEqual(summary.black.book, 1)
         self.assertEqual(summary.black.inaccuracies, 1)
@@ -105,9 +110,75 @@ class GameSummaryTests(unittest.TestCase):
         self.assertEqual(summary.white.opening_accuracy, 100.0)
         self.assertIsNotNone(summary.black.middlegame_accuracy)
         self.assertIsNotNone(summary.black.endgame_accuracy)
-        # Major moments: ply 15 (!), 16 (??), 41 (!!), 42 (?)
-        self.assertEqual(summary.key_moments, (15, 16, 41, 42))
+        # Major moments: ply 15 (!), 16 (??), 41 (!!), 42 (?), 43 (✖)
+        self.assertEqual(summary.key_moments, (15, 16, 41, 42, 43))
         self.assertEqual(summary.black.plies_by_symbol[BLUNDER.symbol], (16,))
+        self.assertEqual(summary.white.plies_by_symbol[MISS.symbol], (43,))
+
+    def test_accuracy_and_elo_free_rating_calibration_benchmarks(self):
+        def _run_benchmark(moves_spec, *, bril=0, great=0, blun=0, mist=0, miss=0):
+            items = []
+            for idx, (b, a, s) in enumerate(moves_spec, 1):
+                cls = None
+                if bril > 0 and idx == 1:
+                    cls = BRILLIANT
+                elif great > 0 and idx <= great:
+                    cls = GREAT
+                elif blun > 0 and b - a >= 250:
+                    cls = BLUNDER
+                elif mist > 0 and 100 <= b - a < 250:
+                    cls = MISTAKE
+                items.append(
+                    ReviewedMove(
+                        ply=idx * 2 - 1,
+                        mover_is_white=True,
+                        before_score=EngineScore(centipawns=b),
+                        after_score=EngineScore(centipawns=a),
+                        classification=cls,
+                        confirmed_best=(b == a),
+                        second_best_score=EngineScore(centipawns=s) if s is not None else None,
+                    )
+                )
+            s = compute_game_summary(items)
+            return s.white
+
+        # 1. GM sharp masterpiece -> >= 2750
+        gm = _run_benchmark([(20, 20, -100)] * 16 + [(120, 115, -50)] * 16, bril=1, great=2)
+        self.assertGreaterEqual(gm.accuracy, 98.0)
+        self.assertGreaterEqual(gm.estimated_rating, 2750)
+
+        # 2. 2000-level game with 1 time-trouble blunder does NOT crater to 950
+        one_blunder = _run_benchmark([(30, 15, -60)] * 19 + [(100, -1200, 0)], blun=1)
+        self.assertGreaterEqual(one_blunder.estimated_rating, 1450)
+
+        # 3. Queen hang on move 10 + 25 meaningless garbage-time moves is NOT 87% / 1900
+        queen_hang = _run_benchmark(
+            [(20, 5, -40)] * 9 + [(10, -950, -30)] + [(-950, -960, -960)] * 25, blun=1
+        )
+        self.assertLess(queen_hang.accuracy, 78.0)
+        self.assertLessEqual(queen_hang.estimated_rating, 1450)
+
+        # 4. 4-move Scholar's Mate does NOT inflate to 2500-2800
+        scholars = _run_benchmark([(0, 0, -50), (1200, 1200, 0)], great=1)
+        self.assertLessEqual(scholars.estimated_rating, 1950)
+
+        # 5. Monotonic phases prevent endgame -> middlegame reversal on Queen promotion
+        start = chess.Board()
+        endgame = chess.Board("4k3/8/8/8/8/8/4R3/4K3 w - - 0 40")
+        promoted_heavy = chess.Board("3Qk3/8/8/8/3q4/3R4/3Q4/4K3 w - - 0 55")
+        self.assertEqual(
+            assign_game_phases([(start, 4, True), (endgame, 40, False), (promoted_heavy, 55, False)]),
+            [PHASE_OPENING, PHASE_ENDGAME, PHASE_ENDGAME],
+        )
+
+        # 6. Sound book moves yield 100% opening accuracy; unsound ECO blunder counts as blunder
+        book_plus_blunder = compute_game_summary([
+            ReviewedMove(1, True, EngineScore(centipawns=20), EngineScore(centipawns=10), is_book=True, phase=PHASE_OPENING),
+            ReviewedMove(3, True, EngineScore(centipawns=10), EngineScore(centipawns=-300), classification=BLUNDER, is_book=True, phase=PHASE_OPENING),
+        ])
+        self.assertEqual(book_plus_blunder.white.book, 1)
+        self.assertEqual(book_plus_blunder.white.blunders, 1)
+        self.assertLess(book_plus_blunder.white.opening_accuracy, 80.0)
 
 
 if __name__ == "__main__":

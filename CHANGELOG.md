@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4 - 2026-12-14
+
+- **Chess.com-Grade Move Annotations, Accuracy % & Elo-Free Game Rating**:
+  - Recalibrated Expected Points (`score_to_win_chance`) for Stockfish 19 normalized centipawns and upgraded `!!` Brilliant rules (supporting forced-mate and draw-saving sacrifices, piece-for-two-pawns sacrifices, and anti-false-positive guards for cascading hanging pieces, mutual tension, and trapped-piece desperadoes).
+  - Added amber-gold **`Miss` (`✖`)**, **`Best` (`★`)**, and **`Book` (`Bk`)** rows to the Game Review tab, transposition-safe Polyglot opening-book detection (`books/lichess-all.bin`), and 1-line educational tooltips in the Move List.
+  - Upgraded `GameReviewEvaluator` to two-pass reverse-order analysis (Pass 1 `depth=16` multi-threaded backwards TT warm-up; Pass 2 `depth=20`, `MultiPV=3` refinement on top turning points), fixed atomic MultiPV cache isolation, and restored live dynamic Game Review updates with a slim inline progress bar.
+  - Upgraded Accuracy % (CAPS2-style curve with criticality, volatility, and MultiPV sharpness weights plus monotonic game phases) and strictly Elo-free Intrinsic Game Rating with effective-decision confidence shrinkage.
+- **Game History Favorites & Persistent Filters**:
+  - Added **`★ Favorites`** tab, clickable **`★` / `☆`** column, footer favorite toggle button, and persisted **Result**, **Source**, and **Speed** dropdown selections across reopens.
+- **Master-Detail Bookmarks Studio (Option 1)**:
+  - Redesigned `BookmarkPanel` into a two-pane Master-Detail Studio with live 2D Staunton board preview (`MiniChessBoardWidget`), search bar, segmented filter pills (`All | ★ Starred | Openings | Endgames | Tactics`), ECO/turn/clock badges, tags, `Copy FEN`, and auto-saving Study Notes (schema-v1 backwards compatible).
+
 ## 2.3 - 2026-12-14
 
 - **Unified Game History Archive (`File > Game History…`, `Ctrl+H`)**:

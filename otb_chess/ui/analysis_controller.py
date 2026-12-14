@@ -4,11 +4,22 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QTableWidgetItem
 
-from otb_chess.chess_backend import notation, rules as chess
+from otb_chess.chess_backend import notation, openings, rules as chess
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.core.evaluation import evaluate_position
-from otb_chess.core.game_summary import ReviewedMove, compute_game_summary, detect_game_phase
-from otb_chess.core.move_classification import classify_move, is_piece_sacrifice
+from otb_chess.core.game_summary import (
+    ReviewedMove,
+    assign_game_phases,
+    compute_game_summary,
+)
+from otb_chess.core.move_classification import (
+    classify_move,
+    explain_move_classification,
+    hanging_ally_squares,
+    is_piece_sacrifice,
+    is_trivial_great_move,
+    score_to_win_chance,
+)
 from otb_chess.engine_state import EngineScore
 from otb_chess.services.settings import APP_DIR
 from otb_chess.ui.engine_analysis import MoveVariationsDialog
@@ -186,30 +197,50 @@ class AnalysisController:
         if score is None or (score.mate is None and score.centipawns is None):
             return False
         depth_val = depth or 0
-        existing = self._stockfish_scores.get(key)
-        if existing is not None and existing[1] > depth_val:
-            changed = False
-            if second_best_score is not None and key not in self._stockfish_second_scores:
-                self._stockfish_second_scores[key] = second_best_score
-                changed = True
-            if best_move is not None and key not in self._stockfish_best_moves:
-                self._stockfish_best_moves[key] = best_move
-                changed = True
-            if has_multipv:
-                self._stockfish_multipv_keys.add(key)
-            return changed
+        mpv_depths = getattr(self, "_stockfish_multipv_depths", None)
+        if mpv_depths is None:
+            mpv_depths = {}
+            self._stockfish_multipv_depths = mpv_depths
+
+        if has_multipv:
+            if key in self._stockfish_multipv_keys and mpv_depths.get(key, -1) > depth_val:
+                return False
+        else:
+            if key in self._stockfish_multipv_keys:
+                return False
+            existing = self._stockfish_scores.get(key)
+            if existing is not None and existing[1] > depth_val:
+                return False
+
         if len(self._stockfish_scores) >= 2000 and key not in self._stockfish_scores:
-            self._stockfish_scores.clear()
-            self._stockfish_best_moves.clear()
-            self._stockfish_second_scores.clear()
-            self._stockfish_multipv_keys.clear()
+            protected = getattr(self, "_game_review_expected_keys", set())
+            evicted = 0
+            for old_key in list(self._stockfish_scores):
+                if old_key in protected:
+                    continue
+                self._stockfish_scores.pop(old_key, None)
+                self._stockfish_best_moves.pop(old_key, None)
+                self._stockfish_second_scores.pop(old_key, None)
+                self._stockfish_multipv_keys.discard(old_key)
+                mpv_depths.pop(old_key, None)
+                evicted += 1
+                if evicted >= 500:
+                    break
+
         self._stockfish_scores[key] = (score, depth_val)
-        if best_move is not None:
-            self._stockfish_best_moves[key] = best_move
-        if second_best_score is not None:
-            self._stockfish_second_scores[key] = second_best_score
         if has_multipv:
             self._stockfish_multipv_keys.add(key)
+            mpv_depths[key] = depth_val
+            if best_move is not None:
+                self._stockfish_best_moves[key] = best_move
+            else:
+                self._stockfish_best_moves.pop(key, None)
+            if second_best_score is not None:
+                self._stockfish_second_scores[key] = second_best_score
+            else:
+                self._stockfish_second_scores.pop(key, None)
+        elif best_move is not None:
+            self._stockfish_best_moves[key] = best_move
         self._stockfish_scores_version += 1
         return True
 
@@ -234,6 +265,7 @@ class AnalysisController:
         self._game_review_error = None
         pos = ChessPosition(root_fen)
         items = []
+        missing_any_score = False
         for index in range(len(history_board.move_stack) + 1):
             board = pos.legacy_board
             history = pos.history()
@@ -243,10 +275,17 @@ class AnalysisController:
                 or (want_multipv and key not in self._stockfish_multipv_keys)
             ):
                 items.append((key, history))
+                if key not in self._stockfish_scores:
+                    missing_any_score = True
             if index < len(history_board.move_stack):
                 pos.apply(chess.owned_move(history_board.move_stack[index]))
+        self._game_review_expected_keys = {key for key, _ in items}
+        self._game_review_completed_keys = set()
+        self._game_review_waiting_for_scores = bool(items and missing_any_score)
         if items:
-            self.game.game_review_evaluator.request_game(signature, items)
+            self.game.game_review_evaluator.request_game(
+                signature, items, reverse=True, deep_refine=want_multipv
+            )
 
     def refresh_position_evaluation(self):
         if self.game.online_session is not None and self.game.online_session.active:
@@ -317,6 +356,9 @@ class AnalysisController:
             if sig == self._game_review_signature:
                 if not error and info is not None and info.score is not None:
                     best_move = info.pv[0] if info.pv else None
+                    if not hasattr(self, "_game_review_completed_keys"):
+                        self._game_review_completed_keys = set()
+                    self._game_review_completed_keys.add(key)
                     if self._record_stockfish_score(
                         key, info.score, info.depth, best_move=best_move,
                         second_best_score=info.second_best_score, has_multipv=True,
@@ -324,7 +366,12 @@ class AnalysisController:
                         scores_updated = True
                 elif error and self._game_review_error != error:
                     self._game_review_error = error
+                    self._game_review_waiting_for_scores = False
                     scores_updated = True
+        expected = getattr(self, "_game_review_expected_keys", set())
+        completed = getattr(self, "_game_review_completed_keys", set())
+        if expected and expected.issubset(completed):
+            self._game_review_waiting_for_scores = False
         token = self.game.analysis_position_token()
         if token != getattr(self, "_position_evaluation_token", None) and self._evaluation_ui_visible():
             self.refresh_position_evaluation()
@@ -378,15 +425,17 @@ class AnalysisController:
         is_standard_root = False
         book_prefixes = frozenset()
         if annotate:
-            from otb_chess.chess_backend.openings import opening_prefixes
             is_standard_root = (root_fen.split()[:4] == ChessPosition().legacy_board.fen().split()[:4])
             if is_standard_root:
-                book_prefixes = opening_prefixes(str(APP_DIR / "books" / "sources"))
+                book_prefixes = openings.opening_prefixes(str(APP_DIR / "books" / "sources"))
+        books_root = APP_DIR / "books"
         starts_black = bool(move_stack) and pos.legacy_board.turn == chess.BLACK
         rows = []
+        phase_inputs = []
         san_history = []
         prev_move = None
         prev_was_capture = False
+        prev_hanging_by_color = {chess.WHITE: frozenset(), chess.BLACK: frozenset()}
         row = -1
         for ply, move in enumerate(move_stack, 1):
             board = pos.legacy_board
@@ -416,16 +465,39 @@ class AnalysisController:
                 legal_move_count = board_before.legal_moves.count()
                 is_recapture = prev_was_capture and prev_move is not None and owned_mv.to_square == prev_move.to_square
                 san_history.append(san_text)
-                is_book = is_standard_root and tuple(san_history) in book_prefixes
+                is_book = is_standard_root and openings.is_book_move(
+                    board_before,
+                    owned_mv,
+                    books_root,
+                    san_history=san_history,
+                    prefixes=book_prefixes,
+                    ply=ply,
+                )
                 details = pos.move_details(owned_mv)
                 pos.apply(owned_mv)
                 after_key = (root_fen, pos.moves)
                 after_eval = evaluate_position(pos.legacy_board)
                 after_is_mate = bool(after_eval.result and pos.is_checkmate())
-                sacrificed = is_piece_sacrifice(board_before, pos.legacy_board, owned_mv, mover)
+                sacrificed = is_piece_sacrifice(
+                    board_before,
+                    pos.legacy_board,
+                    owned_mv,
+                    mover,
+                    previously_hanging_squares=prev_hanging_by_color[mover],
+                )
+                prev_hanging_by_color[mover] = hanging_ally_squares(pos.legacy_board, mover)
+                trivial_retreat = is_trivial_great_move(
+                    board_before, pos.legacy_board, owned_mv, mover, before_win=0.0
+                )
+                uncontested_queen_promo = bool(
+                    owned_mv.promotion == chess.QUEEN
+                    and not details.capture
+                    and not pos.legacy_board.is_attacked_by(not mover, owned_mv.to_square)
+                )
                 is_tactical = details.capture or owned_mv.promotion is not None or pos.is_check()
                 prev_move = owned_mv
                 prev_was_capture = details.capture
+                phase_inputs.append((board_before, ply, is_book))
                 entry.update(
                     before_key=before_key,
                     after_key=after_key,
@@ -440,11 +512,16 @@ class AnalysisController:
                     is_book=is_book,
                     is_sacrifice=sacrificed,
                     is_tactical=is_tactical,
-                    phase=detect_game_phase(board_before, ply=ply, is_book=is_book),
+                    trivial_retreat=trivial_retreat,
+                    uncontested_queen_promo=uncontested_queen_promo,
                 )
             else:
                 pos.apply(owned_mv)
             rows.append(entry)
+        if annotate and phase_inputs:
+            phases = assign_game_phases(phase_inputs)
+            for entry, phase_name in zip(rows, phases):
+                entry["phase"] = phase_name
         result = (starts_black, rows)
         self._move_list_static_cache = (cache_key, result)
         self._move_list_best_san_cache = {}
@@ -600,6 +677,13 @@ class AnalysisController:
                                 best_move_candidate = (best_move.from_square, best_move.to_square)
                             best_san_cache[san_cache_key] = (best_san, best_move_candidate)
                     if before_score is not None and after_score is not None:
+                        is_trivial = bool(
+                            entry.get("trivial_retreat")
+                            or (
+                                entry.get("uncontested_queen_promo")
+                                and score_to_win_chance(before_score, entry["mover"]) >= 75.0
+                            )
+                        )
                         classification = classify_move(
                             before_score,
                             after_score,
@@ -613,6 +697,7 @@ class AnalysisController:
                             is_recapture=entry["is_recapture"],
                             is_sacrifice=entry["is_sacrifice"],
                             is_tactical=entry["is_tactical"],
+                            is_trivial_move=is_trivial,
                         )
                         reviewed_moves.append(
                             ReviewedMove(
@@ -625,6 +710,7 @@ class AnalysisController:
                                 is_book=entry["is_book"],
                                 legal_move_count=entry["legal_move_count"],
                                 phase=entry.get("phase", "middlegame"),
+                                second_best_score=second_best_score,
                             )
                         )
                 label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
@@ -637,15 +723,30 @@ class AnalysisController:
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if classification is not None:
                     item.setForeground(QColor(classification.color))
-                    tip = f"{classification.label} ({classification.symbol})"
-                    if best_san:
-                        tip += f" · Best: {best_san}"
+                    tip = explain_move_classification(
+                        classification,
+                        before_score=before_score,
+                        after_score=after_score,
+                        second_best_score=second_best_score,
+                        mover_is_white=entry["mover"],
+                        best_san=best_san,
+                        is_book=entry["is_book"],
+                        is_sacrifice=entry["is_sacrifice"],
+                    )
                     item.setToolTip(tip)
                     if classification.symbol not in ("!", "!!") and best_move_candidate is not None:
                         best_arrows[ply] = best_move_candidate
                 else:
                     item.setData(Qt.ItemDataRole.ForegroundRole, None)
-                    item.setToolTip("")
+                    tip = (
+                        explain_move_classification(
+                            None,
+                            is_book=bool(entry.get("is_book")),
+                        )
+                        if annotate
+                        else ""
+                    )
+                    item.setToolTip(tip)
                 font = item.font()
                 font.setBold(False)
                 item.setFont(font)
@@ -658,8 +759,13 @@ class AnalysisController:
             self._move_list_best_arrows = best_arrows
             self._move_list_active_ply = None
             self._game_summary = compute_game_summary(reviewed_moves) if annotate else None
-            if (
+            review_complete = (
                 self._game_summary is not None
+                and len(reviewed_moves) == len(static_rows)
+                and self._review_progress_for_signature((root_fen, move_ucis)) is None
+            )
+            if (
+                review_complete
                 and hasattr(self, "game_history")
                 and getattr(self, "_last_saved_external_id", None)
             ):
@@ -692,6 +798,13 @@ class AnalysisController:
                 continue
             best_move = self._stockfish_best_moves.get(before_key)
             second_best_score = self._stockfish_second_scores.get(before_key)
+            is_trivial = bool(
+                entry.get("trivial_retreat")
+                or (
+                    entry.get("uncontested_queen_promo")
+                    and score_to_win_chance(before_score, entry["mover"]) >= 75.0
+                )
+            )
             classification = classify_move(
                 before_score,
                 after_score,
@@ -705,6 +818,7 @@ class AnalysisController:
                 is_recapture=entry["is_recapture"],
                 is_sacrifice=entry["is_sacrifice"],
                 is_tactical=entry["is_tactical"],
+                is_trivial_move=is_trivial,
             )
             reviewed_moves.append(
                 ReviewedMove(
@@ -717,9 +831,26 @@ class AnalysisController:
                     is_book=entry["is_book"],
                     legal_move_count=entry["legal_move_count"],
                     phase=entry.get("phase", "middlegame"),
+                    second_best_score=second_best_score,
                 )
             )
         return compute_game_summary(reviewed_moves)
+
+    def _review_progress_for_signature(self, signature) -> tuple[int, int] | None:
+        if signature != self._game_review_signature or self._game_review_error:
+            return None
+        expected = getattr(self, "_game_review_expected_keys", set())
+        if not expected:
+            self._game_review_waiting_for_scores = False
+            return None
+        missing = {k for k in expected if k not in self._stockfish_scores}
+        if not missing:
+            self._game_review_waiting_for_scores = False
+            return None
+        if not getattr(self, "_game_review_waiting_for_scores", False):
+            return None
+        done = len(expected) - len(missing)
+        return (done, len(expected))
 
     def refresh_game_review(self):
         if not hasattr(self, "review_panel"):
@@ -730,24 +861,30 @@ class AnalysisController:
         if online_active:
             self.review_panel.set_summary(None, evaluating=False, has_moves=has_moves, online_active=True)
             return
+        root_fen = history.root().fen()
+        current_sig = (root_fen, tuple(move.uci() for move in history.move_stack))
+        progress = self._review_progress_for_signature(current_sig)
         if self.game.game_over:
             summary = getattr(self, "_game_summary", None)
             self.review_panel.set_summary(
                 summary,
-                evaluating=(summary is None and has_moves),
+                evaluating=(summary is None and has_moves) or (progress is not None),
                 has_moves=has_moves,
                 online_active=False,
+                progress=progress,
             )
             return
-        root_fen = history.root().fen()
-        current_sig = (root_fen, tuple(move.uci() for move in history.move_stack))
         if has_moves and getattr(self, "_manual_review_signature", None) == current_sig:
             summary = self._compute_manual_review_summary(
                 root_fen, history.move_stack, bool(self._game_review_error)
             )
             self._game_summary = summary
             self.review_panel.set_summary(
-                summary, evaluating=(summary is None), has_moves=True, online_active=False
+                summary,
+                evaluating=(summary is None) or (progress is not None),
+                has_moves=True,
+                online_active=False,
+                progress=progress,
             )
             return
         self.review_panel.set_summary(None, evaluating=False, has_moves=has_moves, online_active=False)

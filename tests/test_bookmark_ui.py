@@ -320,7 +320,7 @@ class BookmarkUITests(unittest.TestCase):
         width = self.widget.width()
         panel = self.panel()
         self.assertFalse(panel.isModal())
-        self.assertEqual(panel.width(), 205)
+        self.assertGreaterEqual(panel.width(), panel.minimumWidth())
         self.assertEqual(self.widget.width(), width)
         panel.add_folder()
         folder = panel.selected_id()
@@ -633,11 +633,11 @@ class BookmarkUITests(unittest.TestCase):
         bookmark = panel.actions.create_bookmark(self.game, second)
         panel.actions.move(bookmark, first, 0)
         expected = panel.actions.collection.to_dict()
-        panel.resize(510, 470)
+        panel.resize(760, 520)
         self.qt.processEvents()
         self.window.close()
         self.qt.processEvents()
-        self.assertEqual(settings.load_config()["bookmark_panel_geometry"][2:], [510, 470])
+        self.assertEqual(settings.load_config()["bookmark_panel_geometry"][2:], [760, 520])
         restored = MainWindow()
         restored.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         try:
@@ -646,7 +646,7 @@ class BookmarkUITests(unittest.TestCase):
             restored.bookmarks_action.trigger()
             self.qt.processEvents()
             reopened = restored.bookmark_panel
-            self.assertEqual((reopened.width(), reopened.height()), (510, 470))
+            self.assertEqual((reopened.width(), reopened.height()), (760, 520))
             actual = reopened.actions.collection.to_dict()
             self.assertEqual(actual["root_id"], expected["root_id"])
             self.assertEqual({node["id"]: node for node in actual["nodes"]},
@@ -660,13 +660,81 @@ class BookmarkUITests(unittest.TestCase):
 
     def test_user_widened_panel_retains_width_on_reopen(self):
         panel = self.panel()
-        self.assertEqual(panel.minimumWidth(), 205)
-        panel.resize(610, 420)
+        self.assertEqual(panel.minimumWidth(), 640)
+        panel.resize(900, 560)
         self.qt.processEvents()
         panel.close()
         self.window.bookmarks_action.trigger()
         self.qt.processEvents()
-        self.assertEqual(panel.width(), 610)
+        self.assertEqual(panel.width(), 900)
+
+    def test_master_detail_studio_preview_notes_filters_and_copy_fen(self):
+        from PySide6.QtWidgets import QApplication
+        from otb_chess.ui.interface_themes import THEMES
+
+        panel = self.panel()
+        self.assertEqual(panel.detail_stack.currentIndex(), 0)
+
+        folder_openings = panel.actions.create_folder()
+        panel.actions.rename(folder_openings, "Openings")
+        for uci in ("e2e4", "e7e5", "g1f3", "b8c6", "f1b5"):
+            self.game.board.push_uci(uci)
+        self.game.set_board_facing("black")
+        bm_ruy = panel.actions.create_bookmark(self.game, folder_openings)
+        panel.actions.rename(bm_ruy, "Ruy Lopez Main")
+        expected_ruy_fen = self.game.board.fen(en_passant="fen")
+
+        self.game.load_document(rules.Board("4k3/8/8/8/8/8/3R4/4K3 w - - 0 40"))
+        self.game.set_board_facing("white")
+        bm_endgame = panel.actions.create_bookmark(self.game)
+        panel.actions.rename(bm_endgame, "Rook Endgame")
+        panel.actions.set_tag(bm_endgame, "endgames")
+
+        panel.rebuild(bm_ruy)
+        self.qt.processEvents()
+
+        self.assertEqual(panel.detail_stack.currentIndex(), 1)
+        self.assertEqual(panel.detail_title.text(), "Ruy Lopez Main")
+        self.assertTrue(panel.mini_board._has_position)
+        self.assertTrue(panel.mini_board._flipped)
+        self.assertIn("Ruy Lopez", panel.opening_label.text())
+        self.assertTrue(panel.eco_badge.text().startswith("C"))
+        self.assertFalse(panel.mini_board.grab().isNull())
+
+        panel.notes_edit.setPlainText("Check 3...a6 vs 3...Nf6")
+        panel.tree.setCurrentItem(panel.items[bm_endgame])
+        self.qt.processEvents()
+        self.assertEqual(panel.actions.collection.get(bm_ruy)["notes"], "Check 3...a6 vs 3...Nf6")
+        self.assertEqual(panel.detail_title.text(), "Rook Endgame")
+        self.assertFalse(panel.mini_board._flipped)
+
+        panel.tree.setCurrentItem(panel.items[bm_ruy])
+        self.qt.processEvents()
+        panel.toggle_selected_star()
+        self.assertTrue(panel.actions.collection.get(bm_ruy)["starred"])
+
+        panel.set_filter("starred")
+        self.assertIn(bm_ruy, panel.items)
+        self.assertNotIn(bm_endgame, panel.items)
+
+        panel.set_filter("endgames")
+        self.assertIn(bm_endgame, panel.items)
+        self.assertNotIn(bm_ruy, panel.items)
+
+        panel.set_filter("all")
+        panel.search_edit.setText("3...a6")
+        self.qt.processEvents()
+        self.assertIn(bm_ruy, panel.items)
+        self.assertNotIn(bm_endgame, panel.items)
+
+        panel.tree.setCurrentItem(panel.items[bm_ruy])
+        panel.copy_selected_fen()
+        self.assertEqual(QApplication.clipboard().text(), expected_ruy_fen)
+
+        for theme_name in THEMES:
+            self.window.set_interface_theme(theme_name)
+            panel.setStyleSheet(self.window.styleSheet())
+            panel.mini_board.grab()
 
 
 if __name__ == "__main__":

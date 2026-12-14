@@ -10,6 +10,7 @@ import urllib.parse
 import webbrowser
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -48,6 +49,7 @@ class GameHistoryDialog(QDialog):
 
     _TABS = (
         ("all", "All Games"),
+        ("favorites", "★ Favorites"),
         ("engine", "Engine Games"),
         ("pgn", "Saved PGNs"),
         ("lichess", "Lichess"),
@@ -126,7 +128,6 @@ class GameHistoryDialog(QDialog):
         self.result_combo.addItem("Result: 1-0", "1-0")
         self.result_combo.addItem("Result: 0-1", "0-1")
         self.result_combo.addItem("Result: 1/2-1/2", "1/2-1/2")
-        self.result_combo.currentIndexChanged.connect(lambda *_: self.refresh_table())
         filter_row.addWidget(self.result_combo)
 
         self.source_combo = QComboBox()
@@ -136,7 +137,6 @@ class GameHistoryDialog(QDialog):
         self.source_combo.addItem("Source: Engine", "engine")
         self.source_combo.addItem("Source: PGN", "pgn")
         self.source_combo.addItem("Source: Local", "local")
-        self.source_combo.currentIndexChanged.connect(lambda *_: self.refresh_table())
         filter_row.addWidget(self.source_combo)
 
         self.speed_combo = QComboBox()
@@ -146,14 +146,17 @@ class GameHistoryDialog(QDialog):
         self.speed_combo.addItem("Speed: Blitz", "blitz")
         self.speed_combo.addItem("Speed: Rapid", "rapid")
         self.speed_combo.addItem("Speed: Classical", "classical")
-        self.speed_combo.currentIndexChanged.connect(lambda *_: self.refresh_table())
         filter_row.addWidget(self.speed_combo)
+        self._restore_filter_preferences()
+        self.result_combo.currentIndexChanged.connect(lambda *_: self._on_filter_changed())
+        self.source_combo.currentIndexChanged.connect(lambda *_: self._on_filter_changed())
+        self.speed_combo.currentIndexChanged.connect(lambda *_: self._on_filter_changed())
         root.addLayout(filter_row)
 
-        # 7-Column Game Table
-        self.table = QTableWidget(0, 7)
+        # 8-Column Game Table (with clickable ★ Favorites column)
+        self.table = QTableWidget(0, 8)
         self.table.setObjectName("gameHistoryTable")
-        self.table.setHorizontalHeaderLabels(["Date", "Source", "White", "Black", "Result", "Moves", "Opening"])
+        self.table.setHorizontalHeaderLabels(["★", "Date", "Source", "White", "Black", "Result", "Moves", "Opening"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -162,15 +165,18 @@ class GameHistoryDialog(QDialog):
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(0, 34)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(7, QHeaderView.ResizeMode.Stretch)
         self.table.itemSelectionChanged.connect(lambda *_: self._update_buttons())
-        self.table.itemDoubleClicked.connect(lambda *_: self.load_selected(open_review=False))
+        self.table.cellClicked.connect(self._on_cell_clicked)
+        self.table.itemDoubleClicked.connect(self._on_item_double_clicked)
         root.addWidget(self.table, 1)
 
         # Footer Bar
@@ -179,6 +185,11 @@ class GameHistoryDialog(QDialog):
         self.status_label = QLabel("")
         self.status_label.setObjectName("hint")
         footer.addWidget(self.status_label, 1)
+
+        self.favorite_button = QPushButton("☆ Favorite")
+        self.favorite_button.setObjectName("historyFavoriteButton")
+        self.favorite_button.clicked.connect(lambda *_: self.toggle_selected_favorite())
+        footer.addWidget(self.favorite_button)
 
         self.open_web_button = QPushButton("View on Lichess…")
         self.open_web_button.setObjectName("historyOpenWebButton")
@@ -208,6 +219,56 @@ class GameHistoryDialog(QDialog):
 
         self.sync_finished.connect(self._on_sync_finished)
         self.set_active_tab(self._active_tab)
+
+    def _restore_filter_preferences(self):
+        game = getattr(self.owner, "game", None)
+        cfg = getattr(game, "cfg", None) if game is not None else None
+        if not isinstance(cfg, dict):
+            return
+        mapping = (
+            (self.result_combo, "history_result_filter"),
+            (self.source_combo, "history_source_filter"),
+            (self.speed_combo, "history_speed_filter"),
+        )
+        for combo, key in mapping:
+            saved = str(cfg.get(key) or "all")
+            idx = combo.findData(saved)
+            if idx >= 0:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(idx)
+                combo.blockSignals(False)
+
+    def _save_filter_preferences(self):
+        game = getattr(self.owner, "game", None)
+        cfg = getattr(game, "cfg", None) if game is not None else None
+        if not isinstance(cfg, dict):
+            return
+        cfg["history_result_filter"] = str(self.result_combo.currentData() or "all")
+        cfg["history_source_filter"] = str(self.source_combo.currentData() or "all")
+        cfg["history_speed_filter"] = str(self.speed_combo.currentData() or "all")
+        game.persist()
+
+    def _on_filter_changed(self):
+        self._save_filter_preferences()
+        self.refresh_table()
+
+    def _on_cell_clicked(self, row: int, col: int):
+        if col == 0 and 0 <= row < len(self._records):
+            rec = self._records[row]
+            self.store.set_favorite(rec.id, not rec.favorite)
+            self.refresh_table(select_external_id=rec.external_id)
+
+    def _on_item_double_clicked(self, item: QTableWidgetItem):
+        if item is not None and item.column() == 0:
+            return
+        self.load_selected(open_review=False)
+
+    def toggle_selected_favorite(self):
+        rec = self._selected_record()
+        if rec is None:
+            return
+        self.store.set_favorite(rec.id, not rec.favorite)
+        self.refresh_table(select_external_id=rec.external_id)
 
     def _selected_record(self) -> GameHistoryRecord | None:
         row = self.table.currentRow()
@@ -254,6 +315,7 @@ class GameHistoryDialog(QDialog):
             if rec.white_accuracy is not None and rec.black_accuracy is not None:
                 opening_text = f"{opening_text} · {rec.white_accuracy:.0f}% / {rec.black_accuracy:.0f}%"
             values = (
+                "★" if rec.favorite else "☆",
                 rec.date_str,
                 "",
                 rec.side_label(True),
@@ -263,11 +325,20 @@ class GameHistoryDialog(QDialog):
                 opening_text,
             )
             for col, text in enumerate(values):
-                if col == 1:
+                if col == 2:
                     self.table.setCellWidget(row, col, self._source_pill_widget(rec))
                     continue
                 item = QTableWidgetItem(text)
-                if col in (4, 5):
+                if col == 0:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    star_font = QFont(item.font())
+                    star_font.setPointSize(12)
+                    item.setFont(star_font)
+                    item.setForeground(QColor("#f5b942" if rec.favorite else "#6e7b8e"))
+                    item.setToolTip(
+                        "Click to remove from Favorites" if rec.favorite else "Click to add to Favorites"
+                    )
+                elif col in (5, 6):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(row, col, item)
         if target_row >= 0:
@@ -289,6 +360,8 @@ class GameHistoryDialog(QDialog):
 
         rec = self._selected_record()
         has_sel = rec is not None
+        self.favorite_button.setEnabled(has_sel and not self._syncing)
+        self.favorite_button.setText("★ Unfavorite" if (rec is not None and rec.favorite) else "☆ Favorite")
         self.load_button.setEnabled(has_sel and not self._syncing)
         self.review_button.setEnabled(has_sel and not self._syncing)
         self.export_button.setEnabled(has_sel and not self._syncing)

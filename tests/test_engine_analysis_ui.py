@@ -273,7 +273,8 @@ class EngineAnalysisTests(unittest.TestCase):
         g.start_game()
         # 5-ply game ending with a tactical sacrifice & checkmate (6 moves: f2f3, e7e5, g2g4, d8h4 is mate;
         # use non-mate sequence first + mate at end so all categories appear cleanly)
-        ucis = ('e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5c6', 'd7c6', 'f3e5', 'd8d4')
+        ucis = ('e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5c6', 'd7c6',
+                'f3e5', 'd8d4', 'e5f3', 'd4e4', 'd1e2')
         with patch.object(g, 'play_game_sound'):
             for uci in ucis:
                 mv = chess.Move.from_uci(uci)
@@ -298,24 +299,27 @@ class EngineAnalysisTests(unittest.TestCase):
             keys.append((root_fen, pos.moves))
 
         # Scores chosen to exercise:
-        # ply 1..3: routine -> None
-        # ply 4 (2... Nc6): Inaccuracy (?!) -> win drop ~8% (-20cp -> +110cp)
-        # ply 5 (3. Bb5): Mistake (?) -> win drop ~18% (+110cp -> -70cp)
-        # ply 6 (3... a6): Blunder (??) -> win drop ~35% (-70cp -> +280cp)
-        # ply 7 (4. Bxc6): Opening book move -> None (even with mate gap over 2nd best)
-        # ply 9 (5. Nxe5): Great move (!) -> non-book, non-recapture only move (+250 vs 2nd best 0cp -> >15% gap)
+        # ply 1..8: book moves (including 2... Nc6 with noisy eval & 4. Bxc6 with mate gap) -> unannotated
+        # ply 9 (5. Nxe5): Great move (!) -> non-book, non-recapture only move (+250 vs 2nd best 0cp -> +250)
+        # ply 10 (5... Qd4): Inaccuracy (?!) -> ~8.0% drop (+250 -> +360)
+        # ply 11 (6. Nf3): Mistake (?) -> ~13.3% drop (+360 -> +190, after_win=70.2% > 68%)
+        # ply 12 (6... Qxe4+): Blunder (??) -> ~20.3% drop (+190 -> +500)
+        # ply 13 (7. Qe2): Miss (✖) -> missed win (+500 -> +50), best was Kf1
         ply_evals = [
             (EngineScore(centipawns=20), moves_list[0], EngineScore(centipawns=15)),    # before ply 1
             (EngineScore(centipawns=25), moves_list[1], EngineScore(centipawns=20)),    # before ply 2
             (EngineScore(centipawns=20), moves_list[2], EngineScore(centipawns=15)),    # before ply 3
-            (EngineScore(centipawns=20), rules.owned_move(chess.Move.from_uci('d7d5')), EngineScore(centipawns=25)),  # before ply 4 (best != Nc6)
-            (EngineScore(centipawns=110), rules.owned_move(chess.Move.from_uci('f1c4')), EngineScore(centipawns=120)), # after ply 4 (Nc6 -> ?!), before ply 5
-            (EngineScore(centipawns=-70), rules.owned_move(chess.Move.from_uci('f7f5')), EngineScore(centipawns=-60)),  # after ply 5 (Bb5 -> ?), before ply 6
-            (EngineScore(centipawns=280), moves_list[6], EngineScore(centipawns=0)),    # after ply 6 (a6 -> ??), before ply 7 (4. Bxc6 in book)
-            (EngineScore(mate=2), moves_list[7], EngineScore(centipawns=0)),            # after ply 7
-            (EngineScore(centipawns=250), moves_list[8], EngineScore(centipawns=0)),    # after ply 8 / before ply 9 (5. Nxe5 -> !)
-            (EngineScore(centipawns=250), moves_list[9], EngineScore(centipawns=240)),  # after ply 9
-            (EngineScore(centipawns=250), None, None),                                  # after ply 10
+            (EngineScore(centipawns=20), rules.owned_move(chess.Move.from_uci('d7d5')), EngineScore(centipawns=25)),  # before ply 4 (book Nc6)
+            (EngineScore(centipawns=100), moves_list[4], EngineScore(centipawns=90)),   # before ply 5
+            (EngineScore(centipawns=25), moves_list[5], EngineScore(centipawns=20)),    # before ply 6
+            (EngineScore(centipawns=25), moves_list[6], EngineScore(centipawns=0)),     # before ply 7 (4. Bxc6 book)
+            (EngineScore(mate=2), moves_list[7], EngineScore(centipawns=0)),            # before ply 8 (4... dxc6 book)
+            (EngineScore(centipawns=250), moves_list[8], EngineScore(centipawns=0)),    # before ply 9 (5. Nxe5 -> !)
+            (EngineScore(centipawns=250), rules.owned_move(chess.Move.from_uci('f7f6')), EngineScore(centipawns=260)),   # before ply 10 (5... Qd4 -> ?!)
+            (EngineScore(centipawns=360), rules.owned_move(chess.Move.from_uci('b1c3')), EngineScore(centipawns=370)),   # before ply 11 (6. Nf3 -> ?)
+            (EngineScore(centipawns=190), rules.owned_move(chess.Move.from_uci('f7f5')), EngineScore(centipawns=200)),   # before ply 12 (6... Qxe4+ -> ??)
+            (EngineScore(centipawns=500), rules.owned_move(chess.Move.from_uci('e1f1')), EngineScore(centipawns=510)),   # before ply 13 (7. Qe2 -> Miss)
+            (EngineScore(centipawns=50), None, None),                                   # after ply 13
         ]
 
         with patch.object(g.game_review_evaluator, 'request_game'), \
@@ -323,7 +327,7 @@ class EngineAnalysisTests(unittest.TestCase):
             w.request_game_evaluation()
             poll_all.return_value = [
                 (w._game_review_signature, key,
-                 EngineEvaluation(key[0], score, 14, pv=(pv,) if pv else (), second_best_score=second), None)
+                 EngineEvaluation(key[0], score, 16, pv=(pv,) if pv else (), second_best_score=second), None)
                 for key, (score, pv, second) in zip(keys, ply_evals)
             ]
             w.poll_position_evaluation()
@@ -331,23 +335,9 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertEqual(w.moves.item(0, 1).text(), 'e4')
         self.assertEqual(w.moves.item(0, 2).text(), 'e5')
         self.assertEqual(w.moves.item(1, 1).text(), 'Nf3')
-
-        item_inaccuracy = w.moves.item(1, 2)  # 2... Nc6 ?!
-        self.assertEqual(item_inaccuracy.text(), 'Nc6 ?!')
-        self.assertEqual(item_inaccuracy.foreground().color(), QColor('#64b5f6'))
-        self.assertIn('Inaccuracy (?!)', item_inaccuracy.toolTip())
-        self.assertIn('Best: d5', item_inaccuracy.toolTip())
-
-        item_mistake = w.moves.item(2, 1)  # 3. Bb5 ?
-        self.assertEqual(item_mistake.text(), 'Bb5 ?')
-        self.assertEqual(item_mistake.foreground().color(), QColor('#fb8c00'))
-        self.assertIn('Mistake (?)', item_mistake.toolTip())
-
-        item_blunder = w.moves.item(2, 2)  # 3... a6 ??
-        self.assertEqual(item_blunder.text(), 'a6 ??')
-        self.assertEqual(item_blunder.foreground().color(), QColor('#e53935'))
-        self.assertIn('Blunder (??)', item_blunder.toolTip())
-
+        # Book move 2... Nc6 with small eval dip stays unannotated with Book tooltip
+        self.assertEqual(w.moves.item(1, 2).text(), 'Nc6')
+        self.assertEqual(w.moves.item(1, 2).toolTip(), 'Book move')
         # Book move 4. Bxc6 stays unannotated instead of receiving !
         self.assertEqual(w.moves.item(3, 1).text(), 'Bxc6')
 
@@ -356,9 +346,31 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertEqual(item_great.foreground().color(), QColor('#1e60d5'))
         self.assertIn('Great move (!)', item_great.toolTip())
 
+        item_inaccuracy = w.moves.item(4, 2)  # 5... Qd4 ?!
+        self.assertEqual(item_inaccuracy.text(), 'Qd4 ?!')
+        self.assertEqual(item_inaccuracy.foreground().color(), QColor('#64b5f6'))
+        self.assertIn('Inaccuracy (?!)', item_inaccuracy.toolTip())
+        self.assertIn('Best: f6', item_inaccuracy.toolTip())
+
+        item_mistake = w.moves.item(5, 1)  # 6. Nf3 ?
+        self.assertEqual(item_mistake.text(), 'Nf3 ?')
+        self.assertEqual(item_mistake.foreground().color(), QColor('#fb8c00'))
+        self.assertIn('Mistake (?)', item_mistake.toolTip())
+
+        item_blunder = w.moves.item(5, 2)  # 6... Qxe4+ ??
+        self.assertEqual(item_blunder.text(), 'Qxe4+ ??')
+        self.assertEqual(item_blunder.foreground().color(), QColor('#e53935'))
+        self.assertIn('Blunder (??)', item_blunder.toolTip())
+
+        item_miss = w.moves.item(6, 1)  # 7. Qe2 ✖
+        self.assertEqual(item_miss.text(), 'Qe2 ✖')
+        self.assertEqual(item_miss.foreground().color(), QColor('#fbc02d'))
+        self.assertIn('Miss (✖)', item_miss.toolTip())
+        self.assertIn('Best: Kf1', item_miss.toolTip())
+
         # Clicking moves with non-!/!! annotations displays the yellow best-move arrow; !, unannotated, and ply 0 clear it
-        w.navigate_move(1, 2)  # 2... Nc6 ?! -> Best: d7d5
-        self.assertEqual(g.best_move_arrow, (chess.D7, chess.D5))
+        w.navigate_move(4, 2)  # 5... Qd4 ?! -> Best: f7f6
+        self.assertEqual(g.best_move_arrow, (chess.F7, chess.F6))
         # Render both 3D and 2D frames with yellow best-move arrow active to ensure clean GL execution
         self.widget.makeCurrent()
         g.draw()
@@ -367,11 +379,14 @@ class EngineAnalysisTests(unittest.TestCase):
         g.draw()
         g.board_mode = '3D'
 
-        w.navigate_move(2, 1)  # 3. Bb5 ? -> Best: f1c4
-        self.assertEqual(g.best_move_arrow, (chess.F1, chess.C4))
+        w.navigate_move(5, 1)  # 6. Nf3 ? -> Best: b1c3
+        self.assertEqual(g.best_move_arrow, (chess.B1, chess.C3))
 
-        w.navigate_move(2, 2)  # 3... a6 ?? -> Best: f7f5
+        w.navigate_move(5, 2)  # 6... Qxe4+ ?? -> Best: f7f5
         self.assertEqual(g.best_move_arrow, (chess.F7, chess.F5))
+
+        w.navigate_move(6, 1)  # 7. Qe2 ✖ -> Best: e1f1
+        self.assertEqual(g.best_move_arrow, (chess.E1, chess.F1))
 
         w.navigate_move(4, 1)  # 5. Nxe5 ! -> no arrow
         self.assertIsNone(g.best_move_arrow)
@@ -577,10 +592,63 @@ class EngineAnalysisTests(unittest.TestCase):
         if 4 in summary.key_moments and summary.key_moments[0] == 4:
             self.assertEqual(g.best_move_arrow, (chess.B8, chess.C6))
 
-        # Switching across themes updates Review panel cleanly
+        # Switching across themes updates Review panel cleanly; all 8 quality rows exist
+        for key in ('brilliant', 'great', 'best', 'book', 'inaccuracies', 'mistakes', 'misses', 'blunders'):
+            self.assertIn(key, rp.quality_rows)
         for theme_name in THEMES:
             w.set_interface_theme(theme_name)
         self.qt.processEvents()
+
+        # Progress bar displays while MultiPV pass is waiting for missing scores, and MultiPV=1 never contaminates MultiPV=2
+        w.open_game_review()
+        w._stockfish_scores.clear()
+        w._stockfish_best_moves.clear()
+        w._stockfish_second_scores.clear()
+        w._stockfish_multipv_keys.clear()
+        w._stockfish_multipv_depths.clear()
+        w._game_review_signature = None
+        g.start_game()
+        with patch.object(g, 'play_game_sound'):
+            for mv in (chess.Move.from_uci('e2e4'), chess.Move.from_uci('e7e5'), chess.Move.from_uci('g1f3')):
+                self.assertTrue(g.try_move(mv.from_square, mv.to_square))
+        g.resign(chess.BLACK)
+        with patch.object(g.game_review_evaluator, 'request_game'):
+            w.request_game_evaluation()
+        w.refresh_game_review()
+        self.assertEqual(rp.stack.currentIndex(), 0)
+        self.assertTrue(rp.progress_bar.isVisible())
+
+        expected_keys = sorted(w._game_review_expected_keys, key=lambda item: len(item[1]))
+        sample_key = expected_keys[0]
+        w._record_stockfish_score(
+            sample_key, EngineScore(centipawns=40), 16,
+            best_move=chess.Move.from_uci('b8c6'),
+            second_best_score=EngineScore(centipawns=10),
+            has_multipv=True,
+        )
+        # MultiPV=1 at higher depth cannot overwrite or mix with an atomic MultiPV=2 entry
+        self.assertFalse(w._record_stockfish_score(
+            sample_key, EngineScore(centipawns=95), 22,
+            best_move=chess.Move.from_uci('g8f6'),
+            has_multipv=False,
+        ))
+        self.assertEqual(w._stockfish_scores[sample_key], (EngineScore(centipawns=40), 16))
+        self.assertEqual(w._stockfish_second_scores[sample_key], EngineScore(centipawns=10))
+
+        # Dynamic live updates: once an adjacent pair of positions completes, Page 1 opens with the slim live progress bar
+        for k in expected_keys[-2:]:
+            w._record_stockfish_score(k, EngineScore(centipawns=30), 16, has_multipv=True)
+        w.refresh_moves()
+        self.assertEqual(rp.stack.currentIndex(), 1)
+        self.assertTrue(rp.live_progress_widget.isVisible())
+
+        # Once all expected keys complete, the inline progress banner hides
+        for k in expected_keys:
+            if k not in w._stockfish_scores:
+                w._record_stockfish_score(k, EngineScore(centipawns=25), 16, has_multipv=True)
+        w.refresh_moves()
+        self.assertEqual(rp.stack.currentIndex(), 1)
+        self.assertFalse(rp.live_progress_widget.isVisible())
 
     def test_preview_never_changes_live_board_pgn_clocks_or_saved_position(self):
         g = self.game

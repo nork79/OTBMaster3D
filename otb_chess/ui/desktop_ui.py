@@ -102,8 +102,12 @@ class MainWindow(
         self._stockfish_best_moves = {}
         self._stockfish_second_scores = {}
         self._stockfish_multipv_keys = set()
+        self._stockfish_multipv_depths = {}
         self._stockfish_scores_version = 0
         self._game_review_signature = None
+        self._game_review_expected_keys = set()
+        self._game_review_completed_keys = set()
+        self._game_review_waiting_for_scores = False
         self._game_review_error = None
         self.move_variations_dialog = None
         self.interface_theme = cfg.get("interface_theme", "Dark")

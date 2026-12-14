@@ -5,16 +5,19 @@
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea,
+    QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from otb_chess.core.game_summary import GameSummary
 from otb_chess.core.move_classification import (
+    BEST,
     BLUNDER,
+    BOOK,
     BRILLIANT,
     GREAT,
     INACCURACY,
+    MISS,
     MISTAKE,
 )
 from otb_chess.ui.interface_themes import THEMES
@@ -171,8 +174,11 @@ class GameReviewPanel(QWidget):
     _QUALITY_ROWS = (
         (BRILLIANT, "brilliant"),
         (GREAT, "great"),
+        (BEST, "best"),
+        (BOOK, "book"),
         (INACCURACY, "inaccuracies"),
         (MISTAKE, "mistakes"),
+        (MISS, "misses"),
         (BLUNDER, "blunders"),
     )
 
@@ -208,6 +214,13 @@ class GameReviewPanel(QWidget):
         self.empty_status.setWordWrap(True)
         self.empty_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_layout.addWidget(self.empty_status)
+        self.progress_bar = QProgressBar(empty_page)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(8)
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setVisible(False)
+        empty_layout.addWidget(self.progress_bar)
         self.review_now_button = QPushButton("Review Current Game")
         self.review_now_button.setObjectName("primary")
         self.review_now_button.setFixedHeight(32)
@@ -221,6 +234,23 @@ class GameReviewPanel(QWidget):
         report_outer = QVBoxLayout(report_page)
         report_outer.setContentsMargins(6, 6, 6, 6)
         report_outer.setSpacing(6)
+
+        self.live_progress_widget = QWidget(report_page)
+        live_progress_layout = QVBoxLayout(self.live_progress_widget)
+        live_progress_layout.setContentsMargins(2, 0, 2, 2)
+        live_progress_layout.setSpacing(3)
+        self.live_progress_label = QLabel("Analysing with Stockfish…")
+        self.live_progress_label.setObjectName("hint")
+        self.live_progress_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        live_progress_layout.addWidget(self.live_progress_label)
+        self.live_progress_bar = QProgressBar(self.live_progress_widget)
+        self.live_progress_bar.setTextVisible(False)
+        self.live_progress_bar.setFixedHeight(6)
+        self.live_progress_bar.setRange(0, 100)
+        self.live_progress_bar.setValue(0)
+        live_progress_layout.addWidget(self.live_progress_bar)
+        self.live_progress_widget.setVisible(False)
+        report_outer.addWidget(self.live_progress_widget)
 
         scroll = QScrollArea(report_page)
         scroll.setWidgetResizable(True)
@@ -315,7 +345,7 @@ class GameReviewPanel(QWidget):
         for cls, attr in self._QUALITY_ROWS:
             row_btn = QPushButton()
             row_btn.setObjectName("reviewRowButton")
-            row_btn.setFixedHeight(26)
+            row_btn.setFixedHeight(24)
             row_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             row_btn.setToolTip(f"Click to jump to a {cls.label.lower()} move")
             row_layout = QHBoxLayout(row_btn)
@@ -402,23 +432,41 @@ class GameReviewPanel(QWidget):
         evaluating: bool = False,
         has_moves: bool = False,
         online_active: bool = False,
+        progress: tuple[int, int] | None = None,
     ):
         self._summary = summary
         if summary is None:
             self._key_moment_cursor = 0
             self._symbol_cursors.clear()
+            self.live_progress_widget.setVisible(False)
             if online_active:
                 self.empty_status.setText("Game Review is disabled during live Lichess games.")
+                self.progress_bar.setVisible(False)
                 self.review_now_button.setVisible(False)
             elif evaluating:
-                self.empty_status.setText("Analysing game with Stockfish… Accuracy and Game Rating will appear shortly.")
+                if progress is not None and progress[1] > 0:
+                    done, total = int(progress[0]), int(progress[1])
+                    self.progress_bar.setRange(0, total)
+                    self.progress_bar.setValue(min(done, total))
+                    self.progress_bar.setVisible(True)
+                    self.empty_status.setText(
+                        f"Analysing game with Stockfish ({done}/{total} positions)… "
+                        "Accuracy and Game Rating will appear shortly."
+                    )
+                else:
+                    self.progress_bar.setVisible(False)
+                    self.empty_status.setText(
+                        "Analysing game with Stockfish… Accuracy and Game Rating will appear shortly."
+                    )
                 self.review_now_button.setVisible(False)
             elif has_moves:
+                self.progress_bar.setVisible(False)
                 self.empty_status.setText(
                     "Click below to run a Stockfish review of the current moves without ending the game."
                 )
                 self.review_now_button.setVisible(True)
             else:
+                self.progress_bar.setVisible(False)
                 self.empty_status.setText(
                     "Play or open a game to see Accuracy %, Estimated Game Rating, and key moments."
                 )
@@ -426,6 +474,15 @@ class GameReviewPanel(QWidget):
             self.stack.setCurrentIndex(0)
             return
 
+        self.progress_bar.setVisible(False)
+        if progress is not None and progress[1] > 0 and progress[0] < progress[1]:
+            done, total = int(progress[0]), int(progress[1])
+            self.live_progress_bar.setRange(0, total)
+            self.live_progress_bar.setValue(min(done, total))
+            self.live_progress_label.setText(f"Analysing with Stockfish… ({done}/{total})")
+            self.live_progress_widget.setVisible(True)
+        else:
+            self.live_progress_widget.setVisible(False)
         self.stack.setCurrentIndex(1)
         w, b = summary.white, summary.black
         self.white_ring.set_accuracy(w.accuracy if w.evaluated_moves else None)

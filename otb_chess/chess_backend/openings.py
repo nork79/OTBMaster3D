@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 import re
 
-from . import rules
+from . import books, rules
 
 
 @lru_cache(maxsize=1)
@@ -27,6 +27,62 @@ def opening_prefixes(folder):
         for length in range(1, len(moves) + 1):
             prefixes.add(moves[:length])
     return frozenset(prefixes)
+
+
+@lru_cache(maxsize=2)
+def _polyglot_raw_moves(book_path: str) -> dict[int, frozenset[int]]:
+    """Load a Polyglot .bin book once into an in-memory map of zobrist key -> raw moves."""
+    grouped: dict[int, set[int]] = {}
+    with books.open_reader(book_path) as reader:
+        for index in range(len(reader)):
+            entry_key, raw_move, weight, _learn = reader._read_raw(index)
+            if weight > 0:
+                grouped.setdefault(entry_key, set()).add(raw_move)
+    return {k: frozenset(v) for k, v in grouped.items()}
+
+
+def is_book_move(
+    board_before,
+    move,
+    books_dir,
+    *,
+    san_history=None,
+    prefixes=None,
+    ply: int | None = None,
+    max_ply: int = 30,
+) -> bool:
+    """Return True if `move` matches known ECO theory by SAN prefix or Polyglot transposition."""
+    base_dir = Path(books_dir)
+    if san_history is not None:
+        if prefixes is None:
+            sources_dir = base_dir / 'sources' if (base_dir / 'sources').is_dir() else base_dir
+            prefixes = opening_prefixes(str(sources_dir))
+        if tuple(san_history) in prefixes:
+            return True
+
+    if ply is None:
+        if san_history is not None:
+            ply = len(san_history)
+        else:
+            fullmove = getattr(board_before, 'fullmove_number', 1)
+            turn = getattr(board_before, 'turn', True)
+            ply = (max(1, fullmove) - 1) * 2 + (1 if turn else 2)
+
+    if ply > max_ply:
+        return False
+
+    book_path = base_dir / 'lichess-all.bin'
+    if not book_path.is_file() and base_dir.name == 'sources':
+        book_path = base_dir.parent / 'lichess-all.bin'
+    if not book_path.is_file():
+        return False
+
+    index = _polyglot_raw_moves(str(book_path))
+    key = books.zobrist_hash(board_before)
+    raw_moves = index.get(key)
+    if not raw_moves:
+        return False
+    return books.encode_move(board_before, move) in raw_moves
 
 
 def detect_opening(board, folder):

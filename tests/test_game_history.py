@@ -106,6 +106,12 @@ class GameHistoryStoreTests(unittest.TestCase):
         self.assertAlmostEqual(updated.white_accuracy, 81.2)
         self.assertAlmostEqual(updated.black_accuracy, 92.4)
 
+        self.store.set_favorite(rec.id, True)
+        self.assertEqual(self.store.counts()["favorites"], 1)
+        self.assertEqual(len(self.store.list_games(tab="favorites")), 1)
+        self.store.set_favorite(rec.id, False)
+        self.assertEqual(self.store.counts()["favorites"], 0)
+
         self.store.delete(rec.id)
         self.assertEqual(self.store.counts()["engine"], 0)
 
@@ -125,8 +131,11 @@ class GameHistoryDialogTests(unittest.TestCase):
         self.qt.processEvents()
 
     def tearDown(self):
+        if hasattr(self.window, "timer"):
+            self.window.timer.stop()
         self.window.close()
         self.window.deleteLater()
+        self.qt.sendPostedEvents()
         self.qt.processEvents()
         self.cfg_patch.stop()
         self.tmp.cleanup()
@@ -188,7 +197,7 @@ class GameHistoryDialogTests(unittest.TestCase):
             dlg.show()
             self.qt.processEvents()
 
-            self.assertEqual(dlg.table.columnCount(), 7)
+            self.assertEqual(dlg.table.columnCount(), 8)
             self.assertEqual(dlg.table.rowCount(), 3)
 
             # Sync Lichess adds sync999 without duplicating
@@ -220,7 +229,34 @@ class GameHistoryDialogTests(unittest.TestCase):
             for theme_name in THEMES:
                 w.set_interface_theme(theme_name)
                 dlg.setStyleSheet(w.styleSheet())
+
+            # Toggle favorite via star column click and verify Favorites tab
+            dlg.search_edit.setText("")
+            dlg.tab_buttons["all"].click()
+            self.qt.processEvents()
+            self.assertEqual(dlg.table.rowCount(), 4)
+            dlg._on_cell_clicked(0, 0)
+            self.qt.processEvents()
+            self.assertEqual(dlg.table.item(0, 0).text(), "★")
+            dlg.tab_buttons["favorites"].click()
+            self.qt.processEvents()
+            self.assertEqual(dlg.table.rowCount(), 1)
+
+            # Dropdown selections (Result / Source / Speed) persist when reopening GameHistoryDialog
+            dlg.result_combo.setCurrentIndex(dlg.result_combo.findData("1-0"))
+            dlg.source_combo.setCurrentIndex(dlg.source_combo.findData("pgn"))
+            dlg.speed_combo.setCurrentIndex(dlg.speed_combo.findData("blitz"))
+            self.qt.processEvents()
             dlg.close()
+
+            reopened = GameHistoryDialog(w, initial_tab="all")
+            reopened.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+            reopened.show()
+            self.qt.processEvents()
+            self.assertEqual(reopened.result_combo.currentData(), "1-0")
+            self.assertEqual(reopened.source_combo.currentData(), "pgn")
+            self.assertEqual(reopened.speed_combo.currentData(), "blitz")
+            reopened.close()
 
 
 if __name__ == "__main__":
