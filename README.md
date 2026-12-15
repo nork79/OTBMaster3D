@@ -136,7 +136,7 @@ flowchart TD
 
 1. **Clean-Room Chess Backend (`otb_chess/chess_backend/` + `otb_chess_core/`)**
    - Eliminated `python-chess` across the entire runtime and packaging tree (enforced by automated AST/import boundary tests in `tests/test_chess_backend.py`).
-   - Built an application-owned SAN/PGN lexer, recursive variation parser/serializer, `[%clk]` extractor, Polyglot Zobrist book reader/hasher (`books/lichess-{all,e4,d4}.bin`), and thread-safe UCI subprocess transport (`uci.py`) over bitboard legal-move generation (`cozy-chess-py`), enforcing strict FIDE automatic 75-move / 5-fold draw rules alongside optional 50-move / 3-fold claims.
+   - Built an application-owned SAN/PGN lexer, recursive variation parser/serializer, `[%clk]` extractor, Polyglot Zobrist book reader/hasher (`books/lichess-{all,e4,d4}.bin`), and thread-safe UCI subprocess transport (`uci.py`) over bitboard legal-move generation (`cozy-chess-py`), enforcing automatic checkmate, stalemate, insufficient material, 50-move rule, and threefold-repetition endings (with checkmate taking precedence).
 
 2. **Two-Pass Stockfish 19 Game Review & Elo-Free Game Rating (`core/game_summary.py`, `core/move_classification.py`)**
    - Uses reverse-order TT-warmed two-pass analysis (`Pass 1: depth=16`, `Pass 2: depth=20, MultiPV=3` on key inflection plies) with atomic MultiPV cache isolation (`_stockfish_best_moves` / `_stockfish_second_scores`).
