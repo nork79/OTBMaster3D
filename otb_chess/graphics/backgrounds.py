@@ -43,7 +43,7 @@ def background_image(style, board_color):
                 glow = math.exp(-5.2 * dist2) * 0.24
                 grid = 0.0
                 if (row + (x // tile)) % 2 == 0:
-                    grid = max(0.0, 1.0 - (dist2 ** 0.5) / 0.58) * 11.0
+                    grid = max(0.0, 1.0 - math.sqrt(dist2) / 0.58) * 11.0
                 r = base_r + (213.0 - base_r) * glow + grid
                 g = base_g + (148.0 - base_g) * glow + grid
                 b = base_b + (74.0 - base_b) * glow + grid

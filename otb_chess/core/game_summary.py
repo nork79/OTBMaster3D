@@ -339,9 +339,9 @@ def estimate_game_rating(
 
     use_acpl = max(0.0, float(acpl) if equivalent_acpl is None else float(equivalent_acpl))
     if equivalent_acpl is not None:
-        acpl_elo = max(350.0, min(2950.0, 350.0 + 2600.0 * math.exp(-((use_acpl / 62.0) ** 1.30))))
+        acpl_elo = max(350.0, min(2950.0, 350.0 + 2600.0 * math.exp(-math.pow(use_acpl / 62.0, 1.30))))
     else:
-        acpl_elo = max(350.0, min(2950.0, 350.0 + 2600.0 * math.exp(-((use_acpl / 78.0) ** 1.15))))
+        acpl_elo = max(350.0, min(2950.0, 350.0 + 2600.0 * math.exp(-math.pow(use_acpl / 78.0, 1.15))))
 
     raw = 0.50 * acc_elo + 0.50 * acpl_elo
 
@@ -352,7 +352,7 @@ def estimate_game_rating(
             blun_density = (blunders + 0.5 * misses) / max(1.0, eff_dec)
             clean_gate = max(0.0, 1.0 - blun_density * 11.5)
             s_frac = (s_acc - 97.3) / 2.7
-            raw += 115.0 * (s_frac ** 1.25) * depth_gate * clean_gate
+            raw += 115.0 * math.pow(s_frac, 1.25) * depth_gate * clean_gate
 
     if sharp_accuracy is not None:
         if sharp_moves is None:

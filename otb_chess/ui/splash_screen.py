@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: LicenseRef-OTBMaster3D-Proprietary
 """Frameless square startup splash screen with loading progress (Design 2)."""
 
+import math
 import time
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -198,7 +199,7 @@ class SplashScreen(QWidget):
                 if (row + col) % 2 == 0:
                     cx = (col + 0.5) * grid_size - self.width() * 0.5
                     cy = (row + 0.5) * grid_size - self.height() * 0.42
-                    dist = (cx * cx + cy * cy) ** 0.5
+                    dist = math.hypot(cx, cy)
                     alpha = max(0.0, 1.0 - dist / 245.0) * 18.0
                     if alpha > 0.5:
                         painter.fillRect(
