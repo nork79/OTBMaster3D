@@ -119,6 +119,7 @@ class GameActions:
         online_active = online is not None and online.active
         human_color = self.human_player_color()
         can_switch = self.can_switch_sides()
+        has_engine_player = bool(g.engine_enabled and g.engine_side is not None and g.engine_manager.engine is not None)
         board_stack = getattr(g.board, "move_stack", ())
         in_check = g.position.is_check() if not g.game_over else False
         action_state = (
@@ -135,6 +136,7 @@ class GameActions:
             g.result_text,
             g._review_live is not None,
             can_switch,
+            has_engine_player,
             g.engine_enabled,
             getattr(g, "_declared_result", None),
             in_check,
@@ -157,8 +159,9 @@ class GameActions:
             f"Abort or resign Lichess game ({side})" if online_active and history_len < 2
             else f"Resign {side}"
         )
+        switch_label = "Switch sides and pause" if has_engine_player else "Flip board"
         for key, label in (("resign", resign_label), ("draw", draw_label),
-                           ("takeback", takeback_label), ("switch_sides", "Switch sides and pause")):
+                           ("takeback", takeback_label), ("switch_sides", switch_label)):
             button = self.clock_actions[key]
             button.setToolTip(label)
             button.setAccessibleName(label)
@@ -202,10 +205,11 @@ class GameActions:
         g = self.game
         if g.online_session is not None and g.online_session.active:
             return False
-        return (g.engine_enabled and g.engine_side is not None and g.engine_manager.engine is not None
-                and not g.game_over and not g.engine_loading
-                and not getattr(self, "new_game_pending", False)
-                and getattr(self, "bookmark_pending", None) is None)
+        if (g.engine_loading or getattr(self, "new_game_pending", False)
+                or getattr(self, "bookmark_pending", None) is not None):
+            return False
+        has_engine_player = bool(g.engine_enabled and g.engine_side is not None and g.engine_manager.engine is not None)
+        return (not g.game_over) if has_engine_player else True
 
     def human_game_action(self, action):
         g = self.game
@@ -219,6 +223,8 @@ class GameActions:
                 g.switch_sides()
                 self.white_clock.refresh(g)
                 self.black_clock.refresh(g)
+                if hasattr(self, "board_widget"):
+                    self.board_widget.update()
         elif action == "takeback":
             g.takeback()
         elif action == "resign":

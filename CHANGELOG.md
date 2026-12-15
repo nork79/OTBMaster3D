@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.3 - 2026-12-16
+
+- **Native Binary Optimization & Obfuscation Pass**:
+  - Added pre-compilation AST staging in `tools/compile_native_modules.py` to strip docstrings, `assert` checks, and `__debug__` branches from compiled native modules without touching source files.
+  - Enabled Cython optimization and metadata-stripping directives (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.unpack_method_calls_in_pyinit=True`, `optimize.inline_defnode_calls=True`), opaque C source filenames (`mNNN.c`), and `__pyx_f[]` path scrubbing.
+  - Enabled MSVC 2022 whole-program optimization and binary hardening (`/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF` + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT`) with automated verification against build-host path/username leakage, plus `optimize=1` in PyInstaller `Analysis`.
+- **Switch Sides Auto-Flip**:
+  - `Switch sides and pause` (`⇄` / `Game > Switch sides`) now automatically flips/orients the board in both 3D and 2D modes so the human player sits at the bottom; when no engine player is active, clicking the button flips the board without pausing clocks.
+
 ## 2.4.2 - 2026-12-16
 
 - **Security Hardening Pass**:

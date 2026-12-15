@@ -443,7 +443,15 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             play_sound(path)
 
     def switch_sides(self):
-        if not self.engine_enabled or self.engine_side is None or self.engine_manager.engine is None or self.game_over:
+        has_engine_player = (
+            self.engine_enabled
+            and self.engine_side is not None
+            and self.engine_manager.engine is not None
+        )
+        if not has_engine_player:
+            self.flip_board()
+            return
+        if self.game_over:
             return
         self.return_to_live()
         self.update_clock()
@@ -469,6 +477,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
                     headers[black] = old_white
             self._pgn_document = replace(self._pgn_document, headers=headers)
         self.engine_side_var.set("White" if self.engine_side else "Black")
+        self.set_board_facing("black" if self.engine_side else "white")
         self.last_clock_tick = time.perf_counter()
         self.result_text = "Sides switched - clocks paused"
 

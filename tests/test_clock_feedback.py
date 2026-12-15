@@ -227,6 +227,7 @@ class ClockFeedbackTests(unittest.TestCase):
         self.window.clock_actions["switch_sides"].click()
         self.assertEqual(g.engine_side, chess.WHITE)
         self.assertEqual(g.engine_side_var.get(), "White")
+        self.assertEqual(g.board_facing, "black")
         self.assertTrue(g.clock_paused)
         g.engine_manager.engine.stop_search.assert_called_once()
         self.assertGreater(g.engine_manager.search_generation, generation)
@@ -238,8 +239,46 @@ class ClockFeedbackTests(unittest.TestCase):
         self.assertEqual(g.board.fen(), fen)
         self.window.switch_sides_action.trigger()
         self.assertEqual(g.engine_side, chess.BLACK)
+        self.assertEqual(g.board_facing, "white")
         self.assertTrue(g.clock_paused)
         g.engine_manager.thinking = False
+
+    def test_switch_sides_flips_board_in_2d_and_when_no_engine_player(self):
+        g, w = self.game, self.window
+        # 2D engine game: switching sides places the human player on the bottom even if pre-flipped
+        g.board_mode = "2D"
+        g.two_d_flipped = True
+        g.start_game()
+        g.engine_enabled = True
+        g.engine_manager.engine = Mock()
+        g.engine_side = chess.BLACK
+        w.refresh_game_actions()
+        self.assertEqual(w.clock_actions["switch_sides"].toolTip(), "Switch sides and pause")
+        w.clock_actions["switch_sides"].click()
+        self.assertEqual(g.engine_side, chess.WHITE)
+        self.assertEqual(g.board_facing, "black")
+        self.assertTrue(g.two_d_flipped)
+        w.clock_actions["switch_sides"].click()
+        self.assertEqual(g.engine_side, chess.BLACK)
+        self.assertEqual(g.board_facing, "white")
+        self.assertFalse(g.two_d_flipped)
+
+        # No engine players (engine disabled / None side / no engine): button flips board without pausing
+        for setup_fn in (
+            lambda: setattr(g, "engine_side", None),
+            lambda: (setattr(g, "engine_side", chess.BLACK), setattr(g, "engine_enabled", False)),
+            lambda: (setattr(g, "engine_enabled", True), setattr(g.engine_manager, "engine", None)),
+        ):
+            setup_fn()
+            g.clock_paused = False
+            before_facing = g.board_facing
+            w.refresh_game_actions()
+            self.assertTrue(w.clock_actions["switch_sides"].isEnabled())
+            self.assertTrue(w.switch_sides_action.isEnabled())
+            self.assertEqual(w.clock_actions["switch_sides"].toolTip(), "Flip board")
+            w.clock_actions["switch_sides"].click()
+            self.assertEqual(g.board_facing, "black" if before_facing == "white" else "white")
+            self.assertFalse(g.clock_paused)
 
     def test_black_human_resigns_black_even_on_whites_turn(self):
         g = self.game
