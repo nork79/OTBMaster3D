@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import threading
 import urllib.parse
 import webbrowser
@@ -456,16 +457,28 @@ class GameHistoryDialog(QDialog):
             webbrowser.open(safe)
 
     def export_selected_pgn(self):
+        from otb_chess.ui.document_actions import _WINDOWS_RESERVED_NAMES
+
         rec = self._selected_record()
         if rec is None:
             return
-        default_name = f"{rec.white}_vs_{rec.black}_{rec.date_str}.pgn".replace(" ", "_")
+        def _safe_part(value, fallback):
+            return re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "")).strip("._") or fallback
+
+        white = _safe_part(rec.white, "White")
+        black = _safe_part(rec.black, "Black")
+        date_part = _safe_part(rec.date_str, "date")
+        default_name = f"{white}_vs_{black}_{date_part}.pgn"
         path, _ = QFileDialog.getSaveFileName(self, "Export PGN", default_name, "PGN (*.pgn)")
         if not path:
             return
+        target = Path(path)
+        if target.stem.upper() in _WINDOWS_RESERVED_NAMES:
+            QMessageBox.warning(self, "Export PGN", "Cannot save to a reserved Windows device name.")
+            return
         try:
-            Path(path).write_text(rec.pgn.rstrip() + "\n", encoding="utf-8")
-            self._last_sync_message = f"Exported {Path(path).name}"
+            target.write_text(rec.pgn.rstrip() + "\n", encoding="utf-8")
+            self._last_sync_message = f"Exported {target.name}"
             self.refresh_table(select_external_id=rec.external_id)
         except OSError as exc:
             QMessageBox.warning(self, "Export PGN", str(exc))

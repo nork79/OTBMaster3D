@@ -1744,43 +1744,47 @@ class DesktopTests(unittest.TestCase):
         if executable is None or sys.platform != "win32":
             self.skipTest("Bundled Windows Stockfish is not installed")
         w, g = self.window, self.game
-        g.load_engine_path(str(executable))
-        deadline = time.monotonic() + 8
-        while g.engine_loading and time.monotonic() < deadline:
-            QTest.qWait(10)
-        w.tick()
-        self.assertFalse(g.analysis_enabled)
-        w.toggle_analysis(True)
-        w.tick()
-        self.assertTrue(g.analysis_enabled)
-        self.assertTrue(w.analysis_action.isChecked())
-        while g.analysis_busy and time.monotonic() < deadline:
-            QTest.qWait(10)
-        w.tick()
-        self.assertIn("Engine evaluation:", w.engine_metrics.text())
-        self.assertNotIn("favours White", w.engine_metrics.text())
-        w.toggle_analysis(False)
-        def choose():
-            dialog = self.qt.activeModalWidget()
-            dialog.findChild(QComboBox, "engineStrength").setCurrentIndex(1)
-            rating = dialog.findChild(QSpinBox, "engineRating")
-            self.assertEqual((rating.minimum(), rating.maximum()), (1320, 3190))
-            rating.setValue(1600)
-            dialog.findChild(QComboBox, "engineStyle").setCurrentText("Active")
-            dialog.accept()
-        QTimer.singleShot(0, choose)
-        w.engine_settings()
-        config = settings.load_config()
-        self.assertEqual(config["engine_elo"], 1600)
-        self.assertEqual(config["engine_style"], "Active")
-        self.assertEqual(config["engine_path"], str(executable))
+        with patch.object(settings, "ENGINE_DIR", ENGINE_DIR):
+            g.load_engine_path(str(executable))
+            deadline = time.monotonic() + 8
+            while g.engine_loading and time.monotonic() < deadline:
+                QTest.qWait(10)
+            w.tick()
+            self.assertFalse(g.analysis_enabled)
+            w.toggle_analysis(True)
+            w.tick()
+            self.assertTrue(g.analysis_enabled)
+            self.assertTrue(w.analysis_action.isChecked())
+            while g.analysis_busy and time.monotonic() < deadline:
+                QTest.qWait(10)
+            w.tick()
+            self.assertIn("Engine evaluation:", w.engine_metrics.text())
+            self.assertNotIn("favours White", w.engine_metrics.text())
+            w.toggle_analysis(False)
+            def choose():
+                dialog = self.qt.activeModalWidget()
+                dialog.findChild(QComboBox, "engineStrength").setCurrentIndex(1)
+                rating = dialog.findChild(QSpinBox, "engineRating")
+                self.assertEqual((rating.minimum(), rating.maximum()), (1320, 3190))
+                rating.setValue(1600)
+                dialog.findChild(QComboBox, "engineStyle").setCurrentText("Active")
+                dialog.accept()
+            QTimer.singleShot(0, choose)
+            w.engine_settings()
+            config = settings.load_config()
+            self.assertEqual(config["engine_elo"], 1600)
+            self.assertEqual(config["engine_style"], "Active")
+            self.assertEqual(config["engine_path"], str(executable))
 
     def test_engine_rating_keeps_edits_modes_and_saved_values(self):
         w, g = self.window, self.game
+        fake_engine = Path(self.folder.name) / "stockfish.exe"
+        fake_engine.write_bytes(b"fixture")
+        fake_path = str(fake_engine)
         g.engine_manager.engine = Mock()
         g.engine_manager.engine.strength_range.return_value = (1320, 3190)
-        g.engine_manager.path = sys.executable
-        g.engine_var.set(sys.executable)
+        g.engine_manager.path = fake_path
+        g.engine_var.set(fake_path)
         g.cfg["engine_elo"] = 1600
         def edit_minimum():
             dialog = self.qt.activeModalWidget()
@@ -1793,9 +1797,9 @@ class DesktopTests(unittest.TestCase):
             strength.setCurrentIndex(1)
             self.assertEqual(rating.value(), 1320)
             engine = next(combo for combo in dialog.findChildren(QComboBox)
-                          if combo.isEditable() and combo.currentText() == sys.executable)
+                          if combo.isEditable() and combo.currentText() == fake_path)
             engine.setCurrentText("")
-            engine.setCurrentText(sys.executable)
+            engine.setCurrentText(fake_path)
             self.assertEqual(rating.value(), 1320)
             strength.setCurrentIndex(0)
             dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()

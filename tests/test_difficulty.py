@@ -142,7 +142,8 @@ class DifficultyTests(unittest.TestCase):
             candidate = Mock()
             candidate.configuration_snapshot.return_value = {'name': 'Other engine'}
             manager = EngineManager(SimpleNamespace(cfg={'engine_difficulty': 'custom'}))
-            with patch.object(uci.Engine, 'open', return_value=candidate):
+            with patch('otb_chess.services.settings.ENGINE_DIR', Path(folder)), \
+                    patch.object(uci.Engine, 'open', return_value=candidate):
                 ok, message = manager.load(str(path))
             self.assertFalse(ok)
             self.assertIn('Only Stockfish and Fairy-Stockfish', message)

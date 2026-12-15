@@ -824,7 +824,15 @@ class LichessChallengeDialog(QDialog):
                     flag_img_tag = f"<img src='{flag_uri}' width='16' height='12'> "
             loc_text = html.escape(bot.location) if bot.location else html.escape(bot.country)
             meta_parts.append(f"<b>Location:</b> {flag_img_tag}{loc_text}")
-        profile_href = sanitize_external_url(bot.profile_url) or f"https://lichess.org/@/{urllib.parse.quote(bot.username, safe='')}"
+        allowed_hosts = {"lichess.org"}
+        configured_host = urllib.parse.urlparse(getattr(self.client, "server_url", "") or "").hostname
+        if configured_host:
+            allowed_hosts.add(configured_host.lower())
+        candidate_profile = sanitize_external_url(bot.profile_url)
+        if candidate_profile and (urllib.parse.urlparse(candidate_profile).hostname or "").lower() in allowed_hosts:
+            profile_href = candidate_profile
+        else:
+            profile_href = f"https://lichess.org/@/{urllib.parse.quote(bot.username, safe='')}"
         meta_parts.append(
             f"<a href='{html.escape(profile_href)}' style='color:#d5944a;'>View on Lichess (@{html.escape(bot.username)})</a>"
         )
@@ -890,9 +898,15 @@ class LichessChallengeDialog(QDialog):
         def worker():
             try:
                 enriched_bot, assets = self.client.fetch_bot_details_and_assets(bot)
-                self.bot_assets_loaded.emit(bot.username, enriched_bot, assets)
+                try:
+                    self.bot_assets_loaded.emit(bot.username, enriched_bot, assets)
+                except RuntimeError:
+                    pass
             except Exception:
-                self.bot_assets_loaded.emit(bot.username, bot, {})
+                try:
+                    self.bot_assets_loaded.emit(bot.username, bot, {})
+                except RuntimeError:
+                    pass
 
         threading.Thread(target=worker, daemon=True).start()
 

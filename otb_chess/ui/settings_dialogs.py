@@ -489,10 +489,17 @@ class SettingsActions:
                     return
                 dialog.accept()
                 return
-            for path in (engine.currentText().strip(), book.currentText().strip()):
-                if path and not Path(path).is_file():
-                    QMessageBox.warning(dialog, "File not found", path)
+            engine_text = engine.currentText().strip()
+            if engine_text:
+                from otb_chess.services.engine import is_trusted_engine_path
+                trusted, reason = is_trusted_engine_path(engine_text)
+                if not trusted:
+                    QMessageBox.warning(dialog, "Engine location not allowed", reason)
                     return
+            book_text = book.currentText().strip()
+            if book_text and not Path(book_text).is_file():
+                QMessageBox.warning(dialog, "File not found", book_text)
+                return
             dialog.accept()
 
         buttons.accepted.connect(accept)

@@ -103,6 +103,8 @@ class AppearanceSettings:
             if Path(path).stat().st_size > 25 * 1024 * 1024:
                 raise ValueError("Background image exceeds 25 MB size limit.")
             with Image.open(path) as source:
+                if source.width * source.height > 33_554_432:
+                    raise ValueError("Background image dimensions exceed safety limit.")
                 image = ImageOps.exif_transpose(source).convert("RGB")
             max_texture_size = int(glGetIntegerv(GL_MAX_TEXTURE_SIZE))
             if max(image.size) > max_texture_size:

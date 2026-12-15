@@ -475,7 +475,12 @@ class GameActions:
             self.refresh_difficulty_actions()
             self.black_clock.refresh(g)
             self.white_clock.refresh(g)
-            self.play_button.setText("Resume clock")
+            has_moves = bool(g.history_board().move_stack)
+            self.play_button.setText(
+                ("Resume game" if has_moves else "Start game") if g.clocks_disabled
+                else ("Resume clock" if has_moves else "Start clock")
+            )
+            self._last_play_button_state = None
             self.clock_summary.setText(f"{g.time_control_var.get()} · {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}")
             self.statusBar().showMessage(g.result_text)
             self.session.save(g, force=True)

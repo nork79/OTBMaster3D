@@ -121,6 +121,14 @@ class ClockFeedbackTests(unittest.TestCase):
         self.assertEqual(w.white_clock.engine_label.text(), "ALICE")
         self.assertEqual(w.white_clock.detail_label.text(), "")
 
+        # Dynamic labels stay PlainText (no HTML / external image parsing)
+        from PySide6.QtCore import Qt as _Qt
+        for lbl in (
+            w.board_status, w.preview_status, w.game_status, w.clock_summary,
+            w.opening_name, w.engine_name, w.engine_metrics,
+        ):
+            self.assertEqual(lbl.textFormat(), _Qt.TextFormat.PlainText)
+
     def test_shared_actions_are_borderless_and_resign_the_human_side(self):
         g = self.game
         g.start_game()
@@ -376,6 +384,40 @@ class ClockFeedbackTests(unittest.TestCase):
         w.navigate_history(">")
         self.assertEqual((w.white_clock.digits.text(), w.black_clock.digits.text()),
                          (g.fmt_clock(595), g.fmt_clock(582)))
+
+    def test_clock_button_says_start_clock_before_first_move_and_resume_after(self):
+        g, w = self.game, self.window
+        # Not yet started -> "Start game"
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start game")
+
+        # Started and paused with 0 moves -> "Start clock"
+        g.start_game()
+        g.stop_clock()
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start clock")
+
+        # Switching sides before move 1 keeps clock paused with 0 moves -> "Start clock"
+        g.engine_enabled = True
+        g.engine_manager.engine = Mock()
+        g.engine_side = chess.BLACK
+        g.clock_paused = False
+        g.switch_sides()
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start clock")
+
+        # Untimed game paused with 0 moves -> "Start game"
+        g.clocks_disabled = True
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start game")
+        g.clocks_disabled = False
+
+        # Once a move has been played and paused -> "Resume clock"
+        g.clock_paused = False
+        g.board.push_uci("e2e4")
+        g.stop_clock()
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Resume clock")
 
 
 if __name__ == "__main__":

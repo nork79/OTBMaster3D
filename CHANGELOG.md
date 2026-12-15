@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4.2 - 2026-12-16
+
+- **Security Hardening Pass**:
+  - Confined UCI engine executables to `ENGINE_DIR` and blocked UNC/network paths before spawning in `EngineManager.load()`, `load_config()`, and Engine Settings.
+  - Added `_SafeRedirectHandler` stripping `Authorization` headers on cross-origin redirects, blocking HTTPS→HTTP downgrades, and re-validating redirected asset URLs against trusted hosts and non-`.svg` checks.
+  - Bound `server_url` inside the DPAPI-protected Lichess credential payload so outer tampering fails closed.
+  - Enforced `Qt.TextFormat.PlainText` on dynamic clock, status, opening, engine, and bookmark `QLabel` widgets to prevent RichText/HTML parsing of untrusted strings.
+  - Capped Lichess NDJSON stream line lengths (`256 KiB`), restricted `.zst` puzzle imports to HTTPS on `database.lichess.org` with decompression caps (`128 MiB`), and bounded HuggingFace puzzle API reads (`8 MiB`).
+  - Confined Rodent IV `personality_file` and `book_resources` under `ENGINE_DIR/rodent-iv`, hardened OAuth loopback listener against stray requests (e.g. `/favicon.ico`) with `secrets.compare_digest()`, added Zip-Slip guards to build scripts, sanitized exported PGN filenames, capped background images at `32 MP`, host-pinned Lichess bot profile URLs, and added a 15s watchdog timeout to `UciTransport._wait_ready()`.
+- **Clock Action Button Label Fix**:
+  - Updated the clock action button to display `"Start clock"` (or `"Start game"` when clocks are disabled) instead of `"Resume clock"` whenever the clock is paused before any move has been played.
+
 ## 2.4.1 - 2026-12-15
 
 - **Calibrated Elo-Free Game Rating & Trivial Great-Move Guards**:

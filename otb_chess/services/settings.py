@@ -197,6 +197,11 @@ def load_config():
             )
         except Exception:
             pass
+    if config.get("engine_path"):
+        from otb_chess.services.engine import _is_unc_or_device_path, is_trusted_engine_path
+        raw_ep = str(config["engine_path"]).strip()
+        if _is_unc_or_device_path(raw_ep) or (ENGINE_DIR.exists() and not is_trusted_engine_path(raw_ep, ENGINE_DIR)[0]):
+            config["engine_path"] = default_config()["engine_path"]
     if not config["engine_defaults_applied"]:
         defaults = default_config()
         if not config["engine_path"] and defaults["engine_path"]:

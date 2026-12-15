@@ -3,6 +3,7 @@
 from otb_chess.chess_backend import uci
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.engine_identity import identify_engine
+from otb_chess.services import settings
 
 from pathlib import Path
 from copy import deepcopy
@@ -10,6 +11,34 @@ import logging
 import sys
 import threading
 import time
+
+
+def _is_unc_or_device_path(raw: str) -> bool:
+    low = raw.lower()
+    return raw.startswith(("\\\\", "//")) or low.startswith(("\\\\?\\unc\\", "\\\\.\\"))
+
+
+def is_trusted_engine_path(path, engine_dir=None) -> tuple[bool, str]:
+    """Validate that a UCI engine path is a local executable inside ENGINE_DIR."""
+    raw = str(path or "").strip()
+    if not raw:
+        return False, "Engine path is empty."
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return False, "Engine path contains invalid control characters."
+    if _is_unc_or_device_path(raw):
+        return False, "Network (UNC) or device engine paths are not allowed."
+    try:
+        candidate = Path(raw).resolve()
+        engine_root = Path(engine_dir if engine_dir is not None else settings.ENGINE_DIR).resolve()
+    except OSError:
+        return False, "Engine path could not be resolved."
+    if not candidate.is_file():
+        return False, "Engine executable does not exist."
+    if sys.platform == "win32" and candidate.suffix.lower() != ".exe":
+        return False, "Engine executable must be a .exe file."
+    if not candidate.is_relative_to(engine_root):
+        return False, f"Engine executable must reside inside the engines folder ({engine_root})."
+    return True, ""
 
 
 class EngineManager:
@@ -26,11 +55,10 @@ class EngineManager:
         self.unload()
         try:
             from otb_chess.services.difficulty import DIFFICULTIES, engine_path
-            candidate_path = Path(path)
-            if not candidate_path.is_file():
-                raise ValueError("Engine executable does not exist.")
-            if sys.platform == "win32" and candidate_path.suffix.lower() != ".exe":
-                raise ValueError("Engine executable must be a .exe file.")
+            trusted, reason = is_trusted_engine_path(path)
+            if not trusted:
+                raise ValueError(reason)
+            candidate_path = Path(path).resolve()
             key = self.app.cfg.get("engine_difficulty", "custom")
             preset = DIFFICULTIES.get(key)
             if preset and preset.engine == 'fairy-stockfish' and candidate_path.resolve() != engine_path(key).resolve():
@@ -111,23 +139,15 @@ class EngineManager:
                 allowed.add("rodent")
             if set(settings) - allowed:
                 raise ValueError("This engine's saved configuration system is not supported yet.")
-            path = Path(config.get("executable", ""))
-            engine_root = ENGINE_DIR.resolve()
-            path_trusted = False
-            if path.is_file():
-                try:
-                    resolved_path = path.resolve()
-                    path_trusted = resolved_path.is_relative_to(engine_root) and (
-                        sys.platform != "win32" or resolved_path.suffix.lower() == ".exe"
-                    )
-                except OSError:
-                    path_trusted = False
+            raw_path = str(config.get("executable", "") or "").strip()
+            path = Path(raw_path) if raw_path else Path("")
+            path_trusted, _ = is_trusted_engine_path(raw_path, ENGINE_DIR) if raw_path else (False, "")
             if not path_trusted:
                 if engine_id == "stockfish":
                     fallback_sf = next(iter(sorted(ENGINE_DIR.rglob("stockfish*.exe"))), None)
                     if fallback_sf is not None and fallback_sf.is_file():
                         path = fallback_sf
-                        path_trusted = True
+                        path_trusted, _ = is_trusted_engine_path(fallback_sf, ENGINE_DIR)
             if not path_trusted or not path.is_file():
                 raise ValueError("Saved engine executable is unavailable or outside the engines directory.")
             options = settings.get("uci_options", {})

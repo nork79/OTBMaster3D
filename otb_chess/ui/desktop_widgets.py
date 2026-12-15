@@ -570,6 +570,7 @@ class ClockCard(QPushButton):
         self.name.hide()
         self.engine_label = QLabel("")
         self.engine_label.setObjectName("clockName")
+        self.engine_label.setTextFormat(Qt.TextFormat.PlainText)
         self.engine_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         top_row.addWidget(self.swatch)
         top_row.addWidget(self.engine_label, 1)
@@ -577,6 +578,7 @@ class ClockCard(QPushButton):
 
         self.detail_label = QLabel("")
         self.detail_label.setObjectName("clockDetail")
+        self.detail_label.setTextFormat(Qt.TextFormat.PlainText)
         self.detail_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.detail_label.setFixedHeight(12)
         layout.addWidget(self.detail_label)
@@ -586,6 +588,7 @@ class ClockCard(QPushButton):
         mid_row.setSpacing(4)
         self.digits = QLabel("0:00")
         self.digits.setObjectName("clockDigits")
+        self.digits.setTextFormat(Qt.TextFormat.PlainText)
         self.digits.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.fallen_flag = QLabel()
         self.fallen_flag.setObjectName("fallenFlag")
@@ -601,6 +604,7 @@ class ClockCard(QPushButton):
 
         self.state = QLabel("")
         self.state.setObjectName("clockState")
+        self.state.setTextFormat(Qt.TextFormat.PlainText)
         self.state.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.state)
 

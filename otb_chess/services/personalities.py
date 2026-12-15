@@ -53,13 +53,20 @@ def configure(engine, profile, elo):
     """Load style before strength; the personality can reset engine options."""
     if profile["personality"] not in PERSONALITIES or profile["book_mode"] not in BOOK_MODES:
         raise ValueError("Unsupported Rodent opponent")
-    path = Path(profile["personality_file"])
-    if not path.is_file():
+    personalities_root = (settings.ENGINE_DIR / "rodent-iv" / "personalities").resolve()
+    books_root = (settings.ENGINE_DIR / "rodent-iv" / "books").resolve()
+    expected_path = personality_path(profile["personality"]).resolve()
+    path = Path(profile["personality_file"]).resolve()
+    if not path.is_relative_to(personalities_root) or path != expected_path or not path.is_file():
         raise ValueError("Saved Rodent personality is unavailable.")
-    if profile["book_mode"] == "custom" and not Path(profile["custom_book"]).is_file():
-        raise ValueError("Saved opening book is unavailable.")
-    if any(not Path(resource).is_file() for resource in profile.get("book_resources", [])):
-        raise ValueError("Saved personality repertoire is unavailable.")
+    if profile["book_mode"] == "custom":
+        custom_raw = str(profile.get("custom_book") or "").strip()
+        if custom_raw.startswith(("\\\\", "//")) or not Path(custom_raw).is_file():
+            raise ValueError("Saved opening book is unavailable.")
+    for resource in profile.get("book_resources", []):
+        resolved_res = Path(resource).resolve()
+        if not resolved_res.is_relative_to(books_root) or not resolved_res.is_file():
+            raise ValueError("Saved personality repertoire is unavailable.")
     engine.restore_options({"PersonalityFile": str(path)})
     engine.restore_options({"UseBook": profile["book_mode"] == "personality"})
     limits = engine.strength_range()

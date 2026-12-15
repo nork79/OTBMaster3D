@@ -13,6 +13,7 @@ import sqlite3
 import tempfile
 import time
 from typing import Any, Iterable
+import urllib.parse
 import urllib.request
 
 from otb_chess.chess_backend.position import ChessPosition
@@ -30,6 +31,9 @@ PUZZLE_CATEGORIES: tuple[tuple[str, str], ...] = (
 
 CATEGORY_LABELS: dict[str, str] = dict(PUZZLE_CATEGORIES)
 LICHESS_PUZZLE_DB_URL = "https://database.lichess.org/lichess_db_puzzle.csv.zst"
+TRUSTED_PUZZLE_HOSTS: frozenset[str] = frozenset({"database.lichess.org"})
+MAX_PUZZLE_API_BYTES = 8 * 1024 * 1024
+MAX_ZST_DECOMPRESSED_BYTES = 128 * 1024 * 1024
 
 _GENERIC_LICHESS_THEMES: frozenset[str] = frozenset({
     "mate",
@@ -542,6 +546,14 @@ class PuzzleRepository:
         timeout: int = 30,
     ) -> dict[str, int]:
         """Stream and decompress Lichess's CC0 .csv.zst puzzle DB until quotas are satisfied."""
+        from otb_chess.services.lichess import sanitize_external_url
+
+        clean_url = sanitize_external_url(url, allow_localhost_http=False)
+        parsed = urllib.parse.urlparse(clean_url) if clean_url else None
+        host = (parsed.hostname or "").lower() if parsed else ""
+        if not clean_url or host not in TRUSTED_PUZZLE_HOSTS:
+            raise ValueError("Untrusted puzzle archive URL; expected HTTPS on database.lichess.org.")
+
         try:
             from compression import zstd
         except ImportError as exc:
@@ -549,14 +561,22 @@ class PuzzleRepository:
                 "Streaming .zst puzzle archives requires Python 3.14+ (compression.zstd)."
             ) from exc
 
-        req = urllib.request.Request(url, headers={"User-Agent": "otb-3d-chess-puzzle-loader/1.0"})
+        req = urllib.request.Request(clean_url, headers={"User-Agent": "otb-3d-chess-puzzle-loader/1.0"})
+
+        def _bounded_text_lines(lines):
+            total_bytes = 0
+            for line in lines:
+                total_bytes += len(line.encode("utf-8", errors="ignore"))
+                if total_bytes > MAX_ZST_DECOMPRESSED_BYTES:
+                    raise ValueError("Decompressed puzzle stream exceeded safety limit.")
+                yield line
 
         def _row_iter():
             with (
                 urllib.request.urlopen(req, timeout=timeout) as resp,
                 zstd.open(resp, mode="rt", encoding="utf-8", errors="replace", newline="") as lines,
             ):
-                yield from csv.DictReader(lines)
+                yield from csv.DictReader(_bounded_text_lines(lines))
 
         with contextlib.closing(_row_iter()) as rows:
             return self.import_lichess_rows(
@@ -594,7 +614,9 @@ class PuzzleRepository:
                         try:
                             conn.request("GET", path, headers={"User-Agent": "otb-3d-chess-puzzle-loader/1.0"})
                             resp = conn.getresponse()
-                            body = resp.read()
+                            body = resp.read(MAX_PUZZLE_API_BYTES + 1)
+                            if len(body) > MAX_PUZZLE_API_BYTES:
+                                raise RuntimeError("HuggingFace API response exceeded safety limit.")
                             if resp.status == 429:
                                 time.sleep(1.0 + attempt)
                                 continue

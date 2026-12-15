@@ -150,6 +150,7 @@ class MainWindow(
         self.statusBar().setSizeGripEnabled(True)
         self.board_status = QLabel("")
         self.board_status.setObjectName("hint")
+        self.board_status.setTextFormat(Qt.TextFormat.PlainText)
         self.statusBar().addPermanentWidget(self.board_status)
         self.focus_action.setChecked(bool(cfg.get("focus_mode", False)))
         self.sidebar_action.setChecked(bool(cfg.get("sidebar_visible", True)))
@@ -189,6 +190,7 @@ class MainWindow(
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(8)
         self.preview_status = QLabel()
+        self.preview_status.setTextFormat(Qt.TextFormat.PlainText)
         self.preview_status.setWordWrap(True)
         self.preview_status.setStyleSheet('font-weight: bold; color: #d5944a;')
         self.preview_status.hide()
@@ -196,6 +198,7 @@ class MainWindow(
         clock_heading.setContentsMargins(0, 0, 0, 0)
         self.game_status = QLabel()
         self.game_status.setObjectName("gameStatus")
+        self.game_status.setTextFormat(Qt.TextFormat.PlainText)
         self.game_status.setWordWrap(True)
         self.game_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         clock_heading.addWidget(self.game_status, 1)
@@ -281,6 +284,7 @@ class MainWindow(
         self.refresh_game_actions()
         self.clock_summary = QLabel("")
         self.clock_summary.setObjectName("hint")
+        self.clock_summary.setTextFormat(Qt.TextFormat.PlainText)
         self.clock_summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.clock_summary.setWordWrap(True)
         layout.addWidget(self.clock_summary)
@@ -305,6 +309,7 @@ class MainWindow(
         moves_layout.addLayout(navigation)
         self.opening_name = QLabel("")
         self.opening_name.setObjectName("openingName")
+        self.opening_name.setTextFormat(Qt.TextFormat.PlainText)
         self.opening_name.setWordWrap(True)
         self.opening_name.setToolTip("Opening detected from the displayed move history.")
         self._opening_position = None
@@ -348,6 +353,7 @@ class MainWindow(
         self.engine_panel = EngineAnalysisWindow(self)
         self.engine_name = QLabel("Stockfish - Full strength")
         self.engine_name.setObjectName("hint")
+        self.engine_name.setTextFormat(Qt.TextFormat.PlainText)
         self.engine_name.setWordWrap(True)
         self.analysis_button = QPushButton("Stop analysis" if self.game.analysis_enabled else "Start analysis")
         self.analysis_button.setObjectName("toggleEngineAnalysis")
@@ -370,6 +376,7 @@ class MainWindow(
         engine_layout.addLayout(engine_meta_row)
         self.engine_metrics = QLabel("Enable analysis from the Engine menu.")
         self.engine_metrics.setObjectName("hint")
+        self.engine_metrics.setTextFormat(Qt.TextFormat.PlainText)
         self.engine_metrics.setWordWrap(True)
         engine_layout.addWidget(self.engine_metrics)
         self.engine_line = self.engine_panel.line_view
@@ -879,11 +886,12 @@ class MainWindow(
         if online_active:
             play_text, play_enabled = "Online game active", False
         else:
+            has_moves = bool(g.history_board().move_stack)
             play_text = ("Starting game…" if self.new_game_pending
                          else "Start game" if not g.game_started or g.game_over
-                         else "Resume clock" if g.clock_paused else "Pause clock")
+                         else ("Resume clock" if has_moves else "Start clock") if g.clock_paused else "Pause clock")
             if g.clocks_disabled and g.game_started and not g.game_over and not self.new_game_pending:
-                play_text = 'Resume game' if g.clock_paused else 'Pause game'
+                play_text = ("Resume game" if has_moves else "Start game") if g.clock_paused else "Pause game"
             play_enabled = (not self.new_game_pending and
                             (not g.game_started or g.game_over or
                              not (g.engine_loading or g.engine_manager.thinking)))

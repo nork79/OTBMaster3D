@@ -456,6 +456,7 @@ class BookmarkPanel(QDialog):
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         self.detail_title = QLabel("")
+        self.detail_title.setTextFormat(Qt.TextFormat.PlainText)
         self.detail_title.setStyleSheet("font-size: 14px; font-weight: 700;")
         self.detail_title.setWordWrap(True)
         title_row.addWidget(self.detail_title, 1)
@@ -473,16 +474,19 @@ class BookmarkPanel(QDialog):
         meta_row.setSpacing(6)
         self.eco_badge = QLabel("")
         self.eco_badge.setObjectName("historyPillEngine")
+        self.eco_badge.setTextFormat(Qt.TextFormat.PlainText)
         self.eco_badge.setFixedHeight(22)
         meta_row.addWidget(self.eco_badge)
 
         self.turn_badge = QLabel("")
         self.turn_badge.setObjectName("historyPillPgn")
+        self.turn_badge.setTextFormat(Qt.TextFormat.PlainText)
         self.turn_badge.setFixedHeight(22)
         meta_row.addWidget(self.turn_badge)
 
         self.clock_badge = QLabel("")
         self.clock_badge.setObjectName("historyPillLichess")
+        self.clock_badge.setTextFormat(Qt.TextFormat.PlainText)
         self.clock_badge.setFixedHeight(22)
         meta_row.addWidget(self.clock_badge)
 
@@ -497,6 +501,7 @@ class BookmarkPanel(QDialog):
 
         self.opening_label = QLabel("")
         self.opening_label.setObjectName("hint")
+        self.opening_label.setTextFormat(Qt.TextFormat.PlainText)
         self.opening_label.setWordWrap(True)
         detail_layout.addWidget(self.opening_label)
 
