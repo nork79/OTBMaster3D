@@ -180,6 +180,141 @@ class GameSummaryTests(unittest.TestCase):
         self.assertEqual(book_plus_blunder.white.blunders, 1)
         self.assertLess(book_plus_blunder.white.opening_accuracy, 80.0)
 
+    def test_high_precision_gm_loss_pattern_and_sharp_shrinkage(self):
+        # 1. Gukesh Game 12 pattern: 20 near-perfect moves + 2 inaccuracies + 3 late mistakes (0 blunders)
+        gm_loss_moves = [
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=15), EngineScore(centipawns=15), confirmed_best=True)
+            for i in range(1, 21)
+        ] + [
+            ReviewedMove(41, True, EngineScore(centipawns=-28), EngineScore(centipawns=-86), classification=INACCURACY),
+            ReviewedMove(43, True, EngineScore(centipawns=-54), EngineScore(centipawns=-191), classification=MISTAKE),
+            ReviewedMove(
+                45, True, EngineScore(centipawns=-170), EngineScore(centipawns=-277),
+                classification=INACCURACY, second_best_score=EngineScore(centipawns=-263),
+            ),
+            ReviewedMove(47, True, EngineScore(centipawns=-187), EngineScore(centipawns=-346), classification=MISTAKE),
+            ReviewedMove(49, True, EngineScore(centipawns=-325), EngineScore(centipawns=-727), classification=MISTAKE),
+        ]
+        gm_loss = compute_game_summary(gm_loss_moves).white
+        self.assertGreaterEqual(gm_loss.estimated_rating, 2250)
+
+        # 2. Sharp-move sample-size shrinkage: 0 moves -> 0 swing; 1 borderline sharp move << 8 sharp moves
+        no_sharp = estimate_game_rating(
+            91.2, 22.0, mistakes=3, evaluated_moves=28, effective_decisions=28.0,
+            sharp_accuracy=75.0, sharp_moves=0, baseline_accuracy=94.0, equivalent_acpl=21.0,
+        )
+        baseline = estimate_game_rating(
+            91.2, 22.0, mistakes=3, evaluated_moves=28, effective_decisions=28.0,
+            sharp_accuracy=None, sharp_moves=0, baseline_accuracy=94.0, equivalent_acpl=21.0,
+        )
+        one_sharp = estimate_game_rating(
+            91.2, 22.0, mistakes=3, evaluated_moves=28, effective_decisions=28.0,
+            sharp_accuracy=75.0, sharp_moves=1, baseline_accuracy=94.0, equivalent_acpl=21.0,
+        )
+        many_sharp = estimate_game_rating(
+            91.2, 22.0, mistakes=3, evaluated_moves=28, effective_decisions=28.0,
+            sharp_accuracy=75.0, sharp_moves=8, baseline_accuracy=94.0, equivalent_acpl=21.0,
+        )
+        self.assertEqual(no_sharp, baseline)
+        self.assertGreaterEqual(baseline - one_sharp, 0)
+        self.assertLessEqual(baseline - one_sharp, 50)
+        self.assertGreaterEqual(one_sharp, many_sharp)
+
+        # 3. Already-lost (-325 -> -727) slip hurts less than equal-position (+20 -> -380) 400cp blunder
+        lost_slip_moves = [
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=10), EngineScore(centipawns=10), confirmed_best=True)
+            for i in range(1, 20)
+        ] + [ReviewedMove(39, True, EngineScore(centipawns=-325), EngineScore(centipawns=-727), classification=MISTAKE)]
+        equal_blunder_moves = [
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=10), EngineScore(centipawns=10), confirmed_best=True)
+            for i in range(1, 20)
+        ] + [ReviewedMove(39, True, EngineScore(centipawns=20), EngineScore(centipawns=-380), classification=BLUNDER)]
+        lost_slip_rating = compute_game_summary(lost_slip_moves).white.estimated_rating
+        equal_blunder_rating = compute_game_summary(equal_blunder_moves).white.estimated_rating
+        self.assertGreater(lost_slip_rating, equal_blunder_rating + 200)
+
+        # 4. Full skill-tier monotonic separation
+        beginner = compute_game_summary([
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=0), EngineScore(centipawns=-130), classification=MISTAKE)
+            for i in range(1, 16)
+        ] + [
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=0), EngineScore(centipawns=-320), classification=BLUNDER)
+            for i in range(16, 22)
+        ]).white.estimated_rating
+        club = compute_game_summary([
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=20), EngineScore(centipawns=-20))
+            for i in range(1, 18)
+        ] + [
+            ReviewedMove(35, True, EngineScore(centipawns=20), EngineScore(centipawns=-140), classification=MISTAKE),
+            ReviewedMove(37, True, EngineScore(centipawns=0), EngineScore(centipawns=-280), classification=BLUNDER),
+        ]).white.estimated_rating
+        expert = compute_game_summary([
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=20), EngineScore(centipawns=20), confirmed_best=True)
+            for i in range(1, 11)
+        ] + [
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=20), EngineScore(centipawns=-5))
+            for i in range(11, 19)
+        ] + [
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=20), EngineScore(centipawns=-45), classification=INACCURACY)
+            for i in range(19, 23)
+        ] + [
+            ReviewedMove(i * 2 - 1, True, EngineScore(centipawns=20), EngineScore(centipawns=-110), classification=MISTAKE)
+            for i in range(23, 25)
+        ]).white.estimated_rating
+        super_gm = compute_game_summary([
+            ReviewedMove(
+                i * 2 - 1, True, EngineScore(centipawns=40), EngineScore(centipawns=38),
+                confirmed_best=True, second_best_score=EngineScore(centipawns=-70),
+            )
+            for i in range(1, 27)
+        ]).white.estimated_rating
+
+        self.assertLess(beginner, 900)
+        self.assertGreaterEqual(club, 1200)
+        self.assertLessEqual(club, 1700)
+        self.assertGreaterEqual(expert, 1800)
+        self.assertLessEqual(expert, 2200)
+        self.assertGreaterEqual(gm_loss.estimated_rating, 2250)
+        self.assertGreaterEqual(super_gm, 2750)
+        self.assertLess(beginner, club)
+        self.assertLess(club, expert)
+        self.assertLess(expert, gm_loss.estimated_rating)
+        self.assertLess(gm_loss.estimated_rating, super_gm)
+
+    def test_quiet_low_complexity_draw_caps_below_super_gm(self):
+        quiet_draw = compute_game_summary([
+            ReviewedMove(
+                i * 2 - 1, True, EngineScore(centipawns=5), EngineScore(centipawns=5),
+                confirmed_best=True, second_best_score=EngineScore(centipawns=2),
+            )
+            for i in range(1, 19)
+        ]).white
+        sharp_masterpiece = compute_game_summary([
+            ReviewedMove(
+                i * 2 - 1, True, EngineScore(centipawns=40), EngineScore(centipawns=38),
+                classification=(BRILLIANT if i == 1 else (GREAT if i <= 3 else None)),
+                confirmed_best=True, second_best_score=EngineScore(centipawns=-85),
+            )
+            for i in range(1, 33)
+        ]).white
+
+        self.assertGreaterEqual(quiet_draw.estimated_rating, 2350)
+        self.assertLessEqual(quiet_draw.estimated_rating, 2550)
+        self.assertGreaterEqual(sharp_masterpiece.estimated_rating, 2750)
+        self.assertGreaterEqual(sharp_masterpiece.estimated_rating - quiet_draw.estimated_rating, 300)
+
+        # Forced recaptures with huge second-best gaps must not inflate complexity_score above the quiet cap
+        recapture_only = compute_game_summary([
+            ReviewedMove(
+                i * 2 - 1, True, EngineScore(centipawns=120), EngineScore(centipawns=120),
+                confirmed_best=True,
+                second_best_score=EngineScore(centipawns=-450 if i % 6 == 0 else 118),
+                is_recapture=(i % 6 == 0),
+            )
+            for i in range(1, 19)
+        ]).white
+        self.assertLessEqual(recapture_only.estimated_rating, 2550)
+
 
 if __name__ == "__main__":
     unittest.main()

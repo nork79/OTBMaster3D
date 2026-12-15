@@ -343,7 +343,7 @@ class DesktopTests(unittest.TestCase):
 
     def test_background_presets_render_persist_and_replace_images(self):
         w,g = self.window,self.game
-        self.assertEqual(len(w.background_actions),8)
+        self.assertEqual(len(w.background_actions),9)
         original = g.board.fen()
         for mode in ('2D','3D'):
             g.board_mode = mode

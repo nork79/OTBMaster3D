@@ -20,6 +20,7 @@ from otb_chess.services.lichess import (
     LichessGameSummary,
     LichessLoginParameters,
     LichessChallengeOptions,
+    LichessOpponentDossier,
     LICHESS_SCOPES,
     LICHESS_CHALLENGE_PRESETS,
     LICHESS_SEEK_PRESETS,
@@ -27,6 +28,7 @@ from otb_chess.services.lichess import (
     sanitize_external_url,
     validate_game_id,
 )
+from otb_chess.ui.interface_themes import THEMES
 
 
 class LichessMenu(QMenu):
@@ -118,6 +120,8 @@ class LichessMenu(QMenu):
         )
         self.verify_action.setEnabled(bool(client and client.token))
         self.logout_action.setEnabled(bool(client and (client.token or client.is_authenticated)))
+        if hasattr(self.owner, "refresh_header_controls"):
+            self.owner.refresh_header_controls()
 
 
 class LichessLoginDialog(QDialog):
@@ -1450,41 +1454,284 @@ class LichessHistoryDialog(QDialog):
             self.accept()
 
 
+def _render_opponent_initials_pixmap(name: str, size: int = 44, accent_hex: str = "#4a90e2") -> QPixmap:
+    """Render a clean circular-style dark initials badge when no avatar image is available."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setPen(QPen(QColor(accent_hex), 1.5))
+    painter.setBrush(QColor("#1e2736"))
+    painter.drawRoundedRect(1, 1, size - 2, size - 2, 10, 10)
+    clean = "".join(ch for ch in (name or "OP").strip() if ch.isalnum())
+    initials = (clean[:2] or "OP").upper()
+    painter.setPen(QColor("#e8eef8"))
+    painter.setFont(QFont("Segoe UI", max(10, int(size * 0.32)), QFont.Weight.Bold))
+    painter.drawText(0, 0, size, size, int(Qt.AlignmentFlag.AlignCenter), initials)
+    painter.end()
+    return pixmap
+
+
 class LichessChatDialog(QDialog):
-    """Compact modeless game chat popup anchored at the top right of the main window."""
+    """Compact modeless opponent dossier and live game chat popup anchored top-right."""
+
+    _PERF_CARDS = (
+        ("bullet", "Bullet"),
+        ("blitz", "Blitz"),
+        ("rapid", "Rapid"),
+        ("classical", "Classical"),
+    )
+    _QUICK_CHATS = ("gl hf", "gg", "Thanks!", "Rematch?")
 
     def __init__(self, owner):
-        super().__init__(owner, Qt.WindowType.Tool)
+        super().__init__(
+            owner,
+            Qt.WindowType.Dialog | Qt.WindowType.WindowMinimizeButtonHint | Qt.WindowType.WindowCloseButtonHint,
+        )
         self.owner = owner
         if owner is not None and owner.testAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen):
             self.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         self._game_id = ""
         self._opponent_name = "Opponent"
+        self._opponent_title = ""
+        self._opponent_rating: int | None = None
+        self._speed = "rapid"
+        self._rated = False
+        self._profile_url = ""
         self._my_username = ""
         self._pending_self_texts: list[str] = []
+        self._dossier: LichessOpponentDossier | None = None
+        self._drawer_expanded = True
+        self._docked = False
+        self._collapsed = False
+        self._unread_count = 0
+        self._expanded_size = None
 
         self.setObjectName("lichessChatPopup")
         self.setWindowTitle("Lichess Game Chat")
-        self.setMinimumSize(300, 240)
-        self.resize(320, 280)
+        self.setMinimumSize(340, 380)
+        self.resize(372, 512)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(6)
+        self._outer_layout = QVBoxLayout(self)
+        self._outer_layout.setContentsMargins(0, 0, 0, 0)
+        self._outer_layout.setSpacing(0)
 
-        self.header_label = QLabel("Game Chat")
+        self.content_widget = QWidget()
+        self.content_widget.setObjectName("lichessChatContent")
+        layout = QVBoxLayout(self.content_widget)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(7)
+        self._outer_layout.addWidget(self.content_widget)
+
+        # Compact Window Control Bar (always visible whether expanded, collapsed, or docked)
+        self.control_bar = QWidget()
+        self.control_bar.setObjectName("lichessChatControlBar")
+        cb_lay = QHBoxLayout(self.control_bar)
+        cb_lay.setContentsMargins(0, 0, 0, 0)
+        cb_lay.setSpacing(5)
+
+        self.compact_summary_label = QLabel("Lichess Opponent")
+        self.compact_summary_label.setObjectName("lichessChatCompactSummary")
+        self.compact_summary_label.setTextFormat(Qt.TextFormat.PlainText)
+        cb_lay.addWidget(self.compact_summary_label, 1)
+
+        self.unread_badge = QLabel("")
+        self.unread_badge.setObjectName("lichessChatUnreadBadge")
+        self.unread_badge.setTextFormat(Qt.TextFormat.PlainText)
+        self.unread_badge.hide()
+        cb_lay.addWidget(self.unread_badge)
+
+        self.collapse_button = QPushButton("—")
+        self.collapse_button.setObjectName("lichessChatCollapseBtn")
+        self.collapse_button.setFixedSize(26, 22)
+        self.collapse_button.setToolTip("Minimize / collapse chat bar")
+        self.collapse_button.clicked.connect(self.toggle_collapsed)
+        cb_lay.addWidget(self.collapse_button)
+
+        self.dock_button = QPushButton("Dock")
+        self.dock_button.setObjectName("lichessChatDockBtn")
+        self.dock_button.setFixedHeight(22)
+        self.dock_button.setToolTip("Dock into right sidebar")
+        self.dock_button.clicked.connect(self.toggle_docked)
+        cb_lay.addWidget(self.dock_button)
+        layout.addWidget(self.control_bar)
+
+        self.body_container = QWidget()
+        body_lay = QVBoxLayout(self.body_container)
+        body_lay.setContentsMargins(0, 0, 0, 0)
+        body_lay.setSpacing(7)
+        layout.addWidget(self.body_container, 1)
+
+        # 1. Opponent Header Card
+        self.header_card = QFrame()
+        self.header_card.setObjectName("lichessChatHeaderCard")
+        hc_layout = QHBoxLayout(self.header_card)
+        hc_layout.setContentsMargins(9, 8, 9, 8)
+        hc_layout.setSpacing(9)
+
+        self.avatar_label = QLabel()
+        self.avatar_label.setObjectName("lichessChatAvatar")
+        self.avatar_label.setFixedSize(44, 44)
+        self.avatar_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hc_layout.addWidget(self.avatar_label, 0, Qt.AlignmentFlag.AlignTop)
+
+        id_col = QVBoxLayout()
+        id_col.setContentsMargins(0, 0, 0, 0)
+        id_col.setSpacing(2)
+        name_row = QHBoxLayout()
+        name_row.setContentsMargins(0, 0, 0, 0)
+        name_row.setSpacing(5)
+
+        self.title_badge = QLabel("")
+        self.title_badge.setObjectName("lichessChatTitleBadge")
+        self.title_badge.setTextFormat(Qt.TextFormat.PlainText)
+        self.title_badge.hide()
+        name_row.addWidget(self.title_badge)
+
+        self.header_label = QLabel("Opponent")
         self.header_label.setObjectName("lichessChatHeader")
         self.header_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.header_label.setStyleSheet("font-weight: 600;")
-        layout.addWidget(self.header_label)
+        name_row.addWidget(self.header_label)
 
+        self.flag_label = QLabel()
+        self.flag_label.setObjectName("lichessChatFlag")
+        self.flag_label.setFixedSize(18, 13)
+        self.flag_label.hide()
+        name_row.addWidget(self.flag_label)
+
+        self.profile_link_btn = QPushButton("↗")
+        self.profile_link_btn.setObjectName("lichessChatProfileLink")
+        self.profile_link_btn.setFixedSize(20, 20)
+        self.profile_link_btn.setToolTip("Open opponent profile on Lichess")
+        self.profile_link_btn.clicked.connect(self._open_profile_url)
+        name_row.addWidget(self.profile_link_btn)
+        name_row.addStretch(1)
+        id_col.addLayout(name_row)
+
+        self.subtitle_label = QLabel("Loading opponent profile…")
+        self.subtitle_label.setObjectName("lichessChatSubtitle")
+        self.subtitle_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.subtitle_label.setWordWrap(True)
+        id_col.addWidget(self.subtitle_label)
+        hc_layout.addLayout(id_col, 1)
+
+        right_col = QVBoxLayout()
+        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.setSpacing(3)
+        right_col.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+
+        self.active_rating_label = QLabel("—")
+        self.active_rating_label.setObjectName("lichessChatActiveRating")
+        self.active_rating_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.active_rating_label.setAlignment(Qt.AlignmentFlag.AlignRight)
+        right_col.addWidget(self.active_rating_label)
+
+        self.streak_badge = QLabel("")
+        self.streak_badge.setObjectName("lichessChatStreak")
+        self.streak_badge.setTextFormat(Qt.TextFormat.PlainText)
+        self.streak_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.streak_badge.hide()
+        right_col.addWidget(self.streak_badge, 0, Qt.AlignmentFlag.AlignRight)
+
+        self.form_dots_widget = QWidget()
+        self.form_dots_layout = QHBoxLayout(self.form_dots_widget)
+        self.form_dots_layout.setContentsMargins(0, 1, 0, 0)
+        self.form_dots_layout.setSpacing(3)
+        self._form_dot_labels: list[QLabel] = []
+        for _ in range(5):
+            dot = QLabel("")
+            dot.setFixedSize(14, 14)
+            dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            dot.hide()
+            self._form_dot_labels.append(dot)
+            self.form_dots_layout.addWidget(dot)
+        self.form_dots_widget.hide()
+        right_col.addWidget(self.form_dots_widget, 0, Qt.AlignmentFlag.AlignRight)
+
+        hc_layout.addLayout(right_col)
+        body_lay.addWidget(self.header_card)
+
+        # 2. 4-Column Ratings Strip
+        ratings_row = QHBoxLayout()
+        ratings_row.setContentsMargins(0, 0, 0, 0)
+        ratings_row.setSpacing(5)
+        self._perf_cards_widgets: dict[str, tuple[QFrame, QLabel, QLabel]] = {}
+        for key, title_txt in self._PERF_CARDS:
+            card = QFrame()
+            card.setObjectName(f"lichessChatPerf_{key}")
+            c_lay = QVBoxLayout(card)
+            c_lay.setContentsMargins(6, 4, 6, 4)
+            c_lay.setSpacing(1)
+            top_line = QHBoxLayout()
+            top_line.setContentsMargins(0, 0, 0, 0)
+            top_line.setSpacing(3)
+            icon_lbl = QLabel()
+            icon_lbl.setFixedSize(12, 12)
+            icon_lbl.setPixmap(_render_speed_icon_pixmap(key, 12))
+            top_line.addWidget(icon_lbl)
+            name_lbl = QLabel(title_txt)
+            name_lbl.setTextFormat(Qt.TextFormat.PlainText)
+            top_line.addWidget(name_lbl)
+            top_line.addStretch(1)
+            val_lbl = QLabel("—")
+            val_lbl.setTextFormat(Qt.TextFormat.PlainText)
+            c_lay.addLayout(top_line)
+            c_lay.addWidget(val_lbl)
+            ratings_row.addWidget(card, 1)
+            self._perf_cards_widgets[key] = (card, name_lbl, val_lbl)
+        body_lay.addLayout(ratings_row)
+
+        # 3. Collapsible Player Info & Record Drawer
+        self.drawer_card = QFrame()
+        self.drawer_card.setObjectName("lichessChatDrawer")
+        dr_lay = QVBoxLayout(self.drawer_card)
+        dr_lay.setContentsMargins(8, 5, 8, 6)
+        dr_lay.setSpacing(4)
+
+        self.drawer_toggle = QPushButton("▾ Player Info && Record")
+        self.drawer_toggle.setObjectName("lichessChatDrawerToggle")
+        self.drawer_toggle.clicked.connect(self._toggle_drawer)
+        dr_lay.addWidget(self.drawer_toggle)
+
+        self.drawer_body = QWidget()
+        db_lay = QVBoxLayout(self.drawer_body)
+        db_lay.setContentsMargins(0, 0, 0, 0)
+        db_lay.setSpacing(3)
+        self.bio_label = QLabel("")
+        self.bio_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.bio_label.setWordWrap(True)
+        self.bio_label.hide()
+        db_lay.addWidget(self.bio_label)
+
+        self.record_label = QLabel("Fetching rating record…")
+        self.record_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.record_label.setWordWrap(True)
+        db_lay.addWidget(self.record_label)
+        dr_lay.addWidget(self.drawer_body)
+        body_lay.addWidget(self.drawer_card)
+
+        # 4. Recessed Live Chat Log
         self.messages_view = QTextBrowser()
         self.messages_view.setObjectName("lichessChatLog")
         self.messages_view.setOpenLinks(False)
         self.messages_view.setStyleSheet(
-            "QTextBrowser { background: #0f1318; color: #e8eaf0; border: 1px solid #353f4d; border-radius: 4px; padding: 4px; }"
+            "QTextBrowser { background: #0f1318; color: #e8eaf0; border: 1px solid #353f4d; border-radius: 4px; padding: 5px; }"
         )
-        layout.addWidget(self.messages_view, 1)
+        body_lay.addWidget(self.messages_view, 1)
+
+        # 5. Quick-Chat Chips + Input Row
+        chips_row = QHBoxLayout()
+        chips_row.setContentsMargins(0, 0, 0, 0)
+        chips_row.setSpacing(5)
+        self._quick_buttons: list[QPushButton] = []
+        for phrase in self._QUICK_CHATS:
+            btn = QPushButton(phrase)
+            btn.setObjectName("lichessChatQuickChip")
+            btn.clicked.connect(lambda _checked=False, p=phrase: self._send_text(p))
+            chips_row.addWidget(btn)
+            self._quick_buttons.append(btn)
+        chips_row.addStretch(1)
+        body_lay.addLayout(chips_row)
 
         input_row = QHBoxLayout()
         input_row.setSpacing(6)
@@ -1499,7 +1746,7 @@ class LichessChatDialog(QDialog):
         self.send_button.setObjectName("lichessChatSendButton")
         self.send_button.clicked.connect(self.submit_message)
         input_row.addWidget(self.send_button)
-        layout.addLayout(input_row)
+        body_lay.addLayout(input_row)
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("lichessChatStatus")
@@ -1507,7 +1754,222 @@ class LichessChatDialog(QDialog):
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet("color: #9ba8b8; font-size: 11px;")
         self.status_label.hide()
-        layout.addWidget(self.status_label)
+        body_lay.addWidget(self.status_label)
+
+        self._apply_theme_styles()
+
+    def _palette(self) -> dict[str, str]:
+        theme_name = getattr(self.owner, "interface_theme", "Blue") if self.owner is not None else "Blue"
+        return THEMES.get(theme_name, THEMES["Blue"])
+
+    def _apply_theme_styles(self):
+        p = self._palette()
+        panel = p["sidebar"]
+        panel_alt = p["input"]
+        border = p["border"]
+        accent = p["accent"]
+        text = p["text"]
+        muted = p["muted"]
+
+        self.header_card.setStyleSheet(
+            f"QFrame#lichessChatHeaderCard {{ background: {panel}; border: 1px solid {border}; border-radius: 7px; }}"
+        )
+        self.header_label.setStyleSheet(f"color: {text}; font-size: 13px; font-weight: 700;")
+        self.subtitle_label.setStyleSheet(f"color: {muted}; font-size: 11px;")
+        self.active_rating_label.setStyleSheet(f"color: {text}; font-size: 13px; font-weight: 700;")
+        self.title_badge.setStyleSheet(
+            "background: rgba(213, 148, 74, 0.22); color: #f0b267; border: 1px solid #d5944a; "
+            "border-radius: 4px; padding: 0px 4px; font-size: 10px; font-weight: 700;"
+        )
+        self.profile_link_btn.setStyleSheet(
+            f"QPushButton {{ background: transparent; color: {muted}; border: 1px solid transparent; border-radius: 4px; font-size: 11px; }}"
+            f"QPushButton:hover {{ color: {text}; border-color: {border}; background: {panel_alt}; }}"
+        )
+        self.drawer_card.setStyleSheet(
+            f"QFrame#lichessChatDrawer {{ background: {panel}; border: 1px solid {border}; border-radius: 6px; }}"
+        )
+        self.drawer_toggle.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; color: {text}; font-size: 11px; font-weight: 600; text-align: left; padding: 0px; }}"
+            f"QPushButton:hover {{ color: {accent}; }}"
+        )
+        self.bio_label.setStyleSheet(f"color: {text}; font-size: 11px; font-style: italic;")
+        self.record_label.setStyleSheet(f"color: {muted}; font-size: 11px;")
+        chip_css = (
+            f"QPushButton {{ background: {panel_alt}; color: {text}; border: 1px solid {border}; border-radius: 10px; padding: 2px 8px; font-size: 11px; }}"
+            f"QPushButton:hover {{ border-color: {accent}; }}"
+        )
+        for btn in self._quick_buttons:
+            btn.setStyleSheet(chip_css)
+        ctrl_btn_css = (
+            f"QPushButton {{ background: {panel_alt}; color: {muted}; border: 1px solid {border}; border-radius: 5px; padding: 1px 7px; font-size: 11px; font-weight: 600; }}"
+            f"QPushButton:hover {{ color: {text}; border-color: {accent}; }}"
+        )
+        self.collapse_button.setStyleSheet(ctrl_btn_css)
+        self.dock_button.setStyleSheet(ctrl_btn_css)
+        self.compact_summary_label.setStyleSheet(f"color: {muted}; font-size: 11px; font-weight: 600;")
+        self.unread_badge.setStyleSheet(
+            "background: rgba(67, 160, 71, 0.24); color: #81e6a8; border: 1px solid #43a047; "
+            "border-radius: 8px; padding: 0px 6px; font-size: 10px; font-weight: 700;"
+        )
+        self._refresh_perf_card_styles()
+
+    @property
+    def is_docked(self) -> bool:
+        return self._docked
+
+    @property
+    def is_collapsed(self) -> bool:
+        return self._collapsed
+
+    def _update_compact_summary(self):
+        speed_lbl = self._speed.capitalize()
+        rat_txt = f" · {self._opponent_rating} {speed_lbl}" if self._opponent_rating is not None else f" · {speed_lbl}"
+        self.compact_summary_label.setText(f"{self._opponent_name}{rat_txt}")
+        self._refresh_unread_indicators()
+
+    def _refresh_unread_indicators(self):
+        if self._unread_count > 0:
+            self.unread_badge.setText(f"• {self._unread_count} new")
+            self.unread_badge.show()
+        else:
+            self.unread_badge.clear()
+            self.unread_badge.hide()
+        tabs = getattr(self.owner, "sidebar_tabs", None)
+        if self._docked and tabs is not None:
+            idx = tabs.indexOf(self.content_widget)
+            if idx != -1:
+                tabs.setTabText(idx, f"Chat ({self._unread_count})" if self._unread_count > 0 else "Chat")
+
+    def clear_unread(self):
+        if self._unread_count != 0:
+            self._unread_count = 0
+            self._refresh_unread_indicators()
+
+    def set_collapsed(self, collapsed: bool):
+        if self._docked:
+            return
+        want = bool(collapsed)
+        if want == self._collapsed:
+            return
+        self._collapsed = want
+        if want:
+            if self.height() > 80:
+                self._expanded_size = self.size()
+            self.body_container.hide()
+            self.setMinimumSize(340, 0)
+            target_h = max(36, self.control_bar.sizeHint().height() + 18)
+            self.resize(self.width(), target_h)
+            self.collapse_button.setText("▢")
+            self.collapse_button.setToolTip("Expand chat & profile")
+        else:
+            self.setMinimumSize(340, 380)
+            self.body_container.show()
+            restored = self._expanded_size
+            self.resize(restored.width() if restored else 372, restored.height() if restored else 512)
+            self.collapse_button.setText("—")
+            self.collapse_button.setToolTip("Minimize / collapse chat bar")
+            self.clear_unread()
+        self.position_top_right()
+
+    def toggle_collapsed(self):
+        self.set_collapsed(not self._collapsed)
+
+    def set_docked(self, docked: bool):
+        want = bool(docked)
+        tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
+        if want and tabs is None:
+            return
+        if want == self._docked:
+            if want and tabs is not None:
+                tabs.setCurrentWidget(self.content_widget)
+                self.clear_unread()
+            return
+        self._docked = want
+        if want:
+            if self._collapsed:
+                self._collapsed = False
+                self.setMinimumSize(340, 380)
+                self.body_container.show()
+                self.collapse_button.setText("—")
+            self._outer_layout.removeWidget(self.content_widget)
+            idx = tabs.indexOf(self.content_widget)
+            if idx == -1:
+                idx = tabs.addTab(self.content_widget, "Chat")
+            tabs.setTabEnabled(idx, True)
+            tabs.setCurrentIndex(idx)
+            self.dock_button.setText("Float")
+            self.dock_button.setToolTip("Pop out as floating window")
+            self.collapse_button.hide()
+            if hasattr(self.owner, "focus_action") and self.owner.focus_action.isChecked():
+                self.owner.focus_action.setChecked(False)
+            self.hide()
+            self.clear_unread()
+        else:
+            if tabs is not None:
+                idx = tabs.indexOf(self.content_widget)
+                if idx != -1:
+                    tabs.removeTab(idx)
+            self.content_widget.setParent(self)
+            self._outer_layout.addWidget(self.content_widget)
+            self.dock_button.setText("Dock")
+            self.dock_button.setToolTip("Dock into right sidebar")
+            self.collapse_button.show()
+            if self.owner is not None and self.owner.styleSheet():
+                self.setStyleSheet(self.owner.styleSheet())
+            self._apply_theme_styles()
+            self.setMinimumSize(340, 380)
+            self.resize(372, 512)
+            self.position_top_right()
+            self.show()
+            self.raise_()
+            self.clear_unread()
+
+    def toggle_docked(self):
+        self.set_docked(not self._docked)
+
+    def undock_and_close(self):
+        tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
+        if tabs is not None:
+            idx = tabs.indexOf(self.content_widget)
+            if idx != -1:
+                tabs.removeTab(idx)
+        if self._docked:
+            self._docked = False
+            self.content_widget.setParent(self)
+            self._outer_layout.addWidget(self.content_widget)
+            self.dock_button.setText("Dock")
+            self.collapse_button.show()
+        if self._collapsed:
+            self._collapsed = False
+            self.setMinimumSize(340, 380)
+            self.body_container.show()
+            self.collapse_button.setText("—")
+        self.clear_unread()
+        self.close()
+
+    def _refresh_perf_card_styles(self):
+        p = self._palette()
+        active_key = (self._speed or "rapid").strip().lower()
+        for key, (card, name_lbl, val_lbl) in self._perf_cards_widgets.items():
+            is_active = key == active_key
+            border_color = p["accent"] if is_active else p["border"]
+            bg_color = p["input"] if is_active else p["sidebar"]
+            card.setStyleSheet(
+                f"QFrame#lichessChatPerf_{key} {{ background: {bg_color}; border: 1px solid {border_color}; border-radius: 6px; }}"
+            )
+            name_lbl.setStyleSheet(f"color: {p['muted']}; font-size: 10px;")
+            val_lbl.setStyleSheet(f"color: {p['text']}; font-size: 12px; font-weight: 700;")
+
+    def _toggle_drawer(self):
+        self._drawer_expanded = not self._drawer_expanded
+        self.drawer_body.setVisible(self._drawer_expanded)
+        arrow = "▾" if self._drawer_expanded else "▸"
+        self.drawer_toggle.setText(f"{arrow} Player Info && Record")
+
+    def _open_profile_url(self):
+        safe = sanitize_external_url(self._profile_url)
+        if safe:
+            webbrowser.open(safe)
 
     def position_top_right(self):
         if self.owner is None:
@@ -1525,24 +1987,212 @@ class LichessChatDialog(QDialog):
             target_y = max(avail.top(), min(target_y, avail.bottom() - self.height()))
         self.move(target_x, target_y)
 
-    def show_for_game(self, game_id: str, opponent_name: str, my_username: str = ""):
+    def show_for_game(
+        self,
+        game_id: str,
+        opponent_name: str,
+        my_username: str = "",
+        *,
+        opponent_title: str = "",
+        opponent_rating: int | None = None,
+        speed: str = "rapid",
+        rated: bool = False,
+        profile_url: str = "",
+    ):
         gid = (game_id or "").strip()
         opp = (opponent_name or "Opponent").strip() or "Opponent"
         self._my_username = (my_username or "").strip()
+        self._opponent_title = (opponent_title or "").strip().upper()
+        self._opponent_rating = opponent_rating if isinstance(opponent_rating, int) else None
+        self._speed = (speed or "rapid").strip().lower()
+        self._rated = bool(rated)
+        clean_name = opp.split()[-1] if self._opponent_title and opp.upper().startswith(self._opponent_title + " ") else opp
+        self._profile_url = (profile_url or f"https://lichess.org/@/{urllib.parse.quote(clean_name, safe='')}").strip()
+
         if gid != self._game_id:
             self._game_id = gid
             self._pending_self_texts.clear()
+            self._dossier = None
             self.messages_view.clear()
             self.status_label.clear()
             self.status_label.hide()
-        self._opponent_name = opp
-        self.setWindowTitle(f"Chat — {opp}")
-        self.header_label.setText(f"Chat with {opp}")
+            self._render_initial_header(clean_name)
+
+        self._opponent_name = clean_name
+        self._update_compact_summary()
+        speed_title = self._speed.capitalize()
+        mode_txt = "Rated" if self._rated else "Casual"
+        self.setWindowTitle(f"Chat — {clean_name} ({mode_txt} {speed_title})")
         if self.owner is not None and self.owner.styleSheet():
             self.setStyleSheet(self.owner.styleSheet())
-        self.position_top_right()
-        self.show()
-        self.raise_()
+        self._apply_theme_styles()
+        self.clear_unread()
+        if self._docked:
+            tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
+            if tabs is not None:
+                idx = tabs.indexOf(self.content_widget)
+                if idx == -1:
+                    idx = tabs.addTab(self.content_widget, "Chat")
+                tabs.setTabEnabled(idx, True)
+                tabs.setCurrentIndex(idx)
+        else:
+            if self._collapsed:
+                self.set_collapsed(False)
+            self.position_top_right()
+            self.show()
+            self.raise_()
+
+    def _render_initial_header(self, clean_name: str):
+        p = self._palette()
+        self.avatar_label.setPixmap(_render_opponent_initials_pixmap(clean_name, 44, p["accent"]))
+        self.header_label.setText(clean_name)
+        if self._opponent_title:
+            self.title_badge.setText(self._opponent_title)
+            self.title_badge.show()
+        else:
+            self.title_badge.hide()
+        self.flag_label.clear()
+        self.flag_label.hide()
+        self.subtitle_label.setText("Loading opponent profile…")
+        speed_label = self._speed.capitalize()
+        self.active_rating_label.setText(
+            f"{self._opponent_rating} {speed_label}" if self._opponent_rating is not None else speed_label
+        )
+        self.streak_badge.hide()
+        self.form_dots_widget.hide()
+        for key, (_card, _nl, val_lbl) in self._perf_cards_widgets.items():
+            val_lbl.setText(str(self._opponent_rating) if (key == self._speed and self._opponent_rating is not None) else "—")
+        self.bio_label.hide()
+        self.record_label.setText("Fetching rating record…")
+        self.profile_link_btn.setEnabled(bool(sanitize_external_url(self._profile_url)))
+
+    def set_opponent_dossier(self, dossier: LichessOpponentDossier | None, *, game_id: str = ""):
+        """Populate opponent ratings, streaks, form, bio, and imagery from fetched dossier."""
+        if game_id and self._game_id and game_id != self._game_id:
+            return
+        self._dossier = dossier
+        if dossier is None:
+            self.subtitle_label.setText("Lichess opponent")
+            self.record_label.setText("Profile stats unavailable.")
+            return
+
+        acct = dossier.account
+        p = self._palette()
+        if acct.profile_url:
+            self._profile_url = acct.profile_url
+            self.profile_link_btn.setEnabled(bool(sanitize_external_url(self._profile_url)))
+
+        # Avatar / Flair
+        avatar_pm = None
+        for key in ("avatar", "flair"):
+            raw_bytes = dossier.assets.get(key)
+            if raw_bytes:
+                pm = QPixmap()
+                if pm.loadFromData(raw_bytes) and not pm.isNull():
+                    avatar_pm = pm.scaled(44, 44, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+                    break
+        if avatar_pm is None:
+            avatar_pm = _render_opponent_initials_pixmap(acct.username, 44, p["accent"])
+        self.avatar_label.setPixmap(avatar_pm)
+
+        # Name, Title, Flag, Subtitle
+        self.header_label.setText(acct.username)
+        if acct.title:
+            self.title_badge.setText(acct.title.upper())
+            self.title_badge.show()
+        else:
+            self.title_badge.hide()
+
+        flag_bytes = dossier.assets.get("flag")
+        flag_pm = QPixmap()
+        if flag_bytes and flag_pm.loadFromData(flag_bytes) and not flag_pm.isNull():
+            self.flag_label.setPixmap(flag_pm.scaled(18, 13, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            self.flag_label.setToolTip(acct.country or "Country")
+            self.flag_label.show()
+        else:
+            self.flag_label.clear()
+            self.flag_label.hide()
+
+        sub_parts = [part for part in (acct.real_name, acct.location or acct.country) if part]
+        self.subtitle_label.setText(" · ".join(sub_parts) if sub_parts else "Lichess player")
+
+        # Active Rating + Streak Badge + Recent Form Dots
+        active_key = dossier.perf_key or self._speed
+        active_rat = acct.perfs.get(active_key, self._opponent_rating)
+        if isinstance(active_rat, int):
+            self._opponent_rating = active_rat
+        self._update_compact_summary()
+        self.active_rating_label.setText(
+            f"{active_rat} {active_key.capitalize()}" if active_rat is not None else active_key.capitalize()
+        )
+        if dossier.current_streak > 0:
+            self.streak_badge.setText(f"🔥 {dossier.current_streak}W streak")
+            self.streak_badge.setStyleSheet(
+                "background: rgba(67, 160, 71, 0.22); color: #81c784; border: 1px solid #43a047; "
+                "border-radius: 9px; padding: 1px 7px; font-size: 10px; font-weight: 700;"
+            )
+            self.streak_badge.show()
+        elif dossier.current_streak < 0:
+            self.streak_badge.setText(f"❄ {abs(dossier.current_streak)}L streak")
+            self.streak_badge.setStyleSheet(
+                "background: rgba(229, 57, 53, 0.18); color: #ef9a9a; border: 1px solid #c62828; "
+                "border-radius: 9px; padding: 1px 7px; font-size: 10px; font-weight: 700;"
+            )
+            self.streak_badge.show()
+        else:
+            self.streak_badge.hide()
+
+        recent = dossier.recent_results[-5:]
+        if recent:
+            for idx, dot in enumerate(self._form_dot_labels):
+                if idx < len(recent):
+                    res = recent[idx]
+                    if res == "W":
+                        bg, fg = "#2e7d32", "#e8f5e9"
+                    elif res == "L":
+                        bg, fg = "#b71c1c", "#ffebee"
+                    else:
+                        bg, fg = "#455a64", "#eceff1"
+                    dot.setText(res)
+                    dot.setStyleSheet(
+                        f"background: {bg}; color: {fg}; border-radius: 3px; font-size: 9px; font-weight: 700;"
+                    )
+                    dot.show()
+                else:
+                    dot.hide()
+            self.form_dots_widget.setToolTip("Recent form (oldest → latest): " + " ".join(recent))
+            self.form_dots_widget.show()
+        else:
+            self.form_dots_widget.hide()
+
+        # 4-Column Ratings Strip (hide unplayed 0-game provisional pools except the active game's pool)
+        for key, (_card, _nl, val_lbl) in self._perf_cards_widgets.items():
+            rating_val = acct.perfs.get(key)
+            has_games = acct.perf_games.get(key, 1) > 0 or key == active_key
+            val_lbl.setText(str(rating_val) if (isinstance(rating_val, int) and has_games) else "—")
+        self._refresh_perf_card_styles()
+
+        # Drawer: Bio + Record
+        if acct.bio:
+            bio_one_line = " ".join(acct.bio.splitlines()).strip()
+            if len(bio_one_line) > 140:
+                bio_one_line = bio_one_line[:137].rstrip() + "…"
+            self.bio_label.setText(f"“{bio_one_line}”")
+            self.bio_label.show()
+        else:
+            self.bio_label.hide()
+
+        rec_parts: list[str] = []
+        if acct.total_games > 0:
+            w_pct = round(100.0 * acct.wins / acct.total_games)
+            d_pct = round(100.0 * acct.draws / acct.total_games)
+            l_pct = max(0, 100 - w_pct - d_pct)
+            rec_parts.append(f"{acct.total_games:,} games · {w_pct}%W / {d_pct}%D / {l_pct}%L")
+        if dossier.peak_rating is not None:
+            rec_parts.append(f"Peak {dossier.peak_rating}")
+        if dossier.best_win_streak > 0:
+            rec_parts.append(f"Best {dossier.best_win_streak}W")
+        self.record_label.setText(" · ".join(rec_parts) if rec_parts else "No rated game history yet.")
 
     def _append_html_line(self, sender: str, text: str):
         clean_sender = (sender or "").strip() or "Lichess"
@@ -1578,19 +2228,31 @@ class LichessChatDialog(QDialog):
             self._pending_self_texts.pop(0)
             return
         self._append_html_line(sender, clean_text)
+        tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
+        hidden_in_tab = self._docked and tabs is not None and tabs.currentWidget() is not self.content_widget
+        is_self = bool(self._my_username and sender.lower() == self._my_username.lower())
+        if not is_self and (self._collapsed or hidden_in_tab):
+            self._unread_count += 1
+            self._refresh_unread_indicators()
+
+    def _send_text(self, text: str):
+        clean = (text or "").strip()
+        if not clean or not self._game_id:
+            return
+        self.status_label.clear()
+        self.status_label.hide()
+        sender = self._my_username or "You"
+        if self._my_username:
+            self._pending_self_texts.append(clean)
+        self._append_html_line(sender, clean)
+        self.owner.send_lichess_chat_message(self._game_id, clean)
 
     def submit_message(self):
         text = self.input_edit.text().strip()
         if not text or not self._game_id:
             return
         self.input_edit.clear()
-        self.status_label.clear()
-        self.status_label.hide()
-        sender = self._my_username or "You"
-        if self._my_username:
-            self._pending_self_texts.append(text)
-        self._append_html_line(sender, text)
-        self.owner.send_lichess_chat_message(self._game_id, text)
+        self._send_text(text)
 
     def set_error(self, message: str):
         msg = (message or "").strip()

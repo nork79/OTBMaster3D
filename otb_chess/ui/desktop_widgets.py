@@ -17,7 +17,7 @@ from otb_chess.core.game import Chess3D
 from otb_chess.graphics.gl_primitives import setup_gl
 from otb_chess.services.position_evaluation import GameReviewEvaluator, PositionEvaluator
 from otb_chess.services.settings import ENGINE_DIR, TIME_CONTROLS, TimeControl
-from otb_chess.ui.chess_symbols import clock_engine_label, flag_icon, promotion_icon
+from otb_chess.ui.chess_symbols import clock_engine_display, clock_engine_label, flag_icon, promotion_icon
 from otb_chess.ui.variation_preview import VariationPreview
 
 
@@ -44,7 +44,9 @@ QPushButton#headerIconBtn:checked { background: #333127; border: 1px solid #d594
 QPushButton#lichessStatusPill { background: #252e3a; border: 1px solid #364152; border-radius: 12px;
     padding: 2px 10px; font-size: 11px; font-weight: 600; color: #a3afc1; }
 QPushButton#lichessStatusPill:hover { background: #39475b; border: 1px solid #414b5b; color: #e8eaf0; }
-QPushButton#lichessStatusPill[connected="true"] { border: 1px solid #80bfab; color: #e8eaf0; }
+QPushButton#lichessStatusPill[connected="true"] { background: rgb(29, 54, 44); border: 1px solid rgb(67, 160, 71); color: rgb(129, 230, 168); }
+QPushButton#lichessStatusPill[connected="true"]:hover { background: rgb(37, 70, 56); border: 1px solid rgb(102, 187, 106); color: rgb(200, 247, 214); }
+QPushButton#lichessStatusPill[live="true"] { background: rgb(33, 77, 51); border: 1px solid rgb(102, 187, 106); color: rgb(185, 246, 202); }
 QWidget#sidebar { background: #1b212b; }
 QLabel#section, QLabel#moveListEvaluation, QLabel#materialBalance { color: #a3afc1; font-size: 11px; font-weight: 600; }
 QLabel#hint, QLabel#gameStatus { color: #a3afc1; font-size: 12px; }
@@ -71,6 +73,8 @@ QLabel#clockDigits { font-family: 'Consolas'; font-size: 27px; font-weight: 700;
 QLabel#clockDigits[active="true"] { color: #e8eaf0; }
 QLabel#clockName { color: #a3afc1; font-size: 10px; font-weight: 600; }
 QLabel#clockName[active="true"] { color: #e8eaf0; }
+QLabel#clockDetail { color: #d5944a; font-size: 9px; font-weight: 600; }
+QLabel#clockDetail[active="true"] { color: #e5a65c; }
 QLabel#clockState { color: #748095; font-size: 9px; font-weight: 600; }
 QLabel#clockState[active="true"] { color: #e5a65c; }
 QLabel#clockSwatchWhite { background: #e8eaf0; border: 1px solid #414b5b; border-radius: 2px; }
@@ -548,13 +552,13 @@ class ClockCard(QPushButton):
     def __init__(self, name, color, owner):
         super().__init__()
         self.setObjectName("clock")
-        self.setFixedHeight(88)
+        self.setFixedHeight(92)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.color = color
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(9, 7, 9, 6)
-        layout.setSpacing(2)
+        layout.setContentsMargins(9, 5, 9, 4)
+        layout.setSpacing(1)
 
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
@@ -571,8 +575,14 @@ class ClockCard(QPushButton):
         top_row.addWidget(self.engine_label, 1)
         layout.addLayout(top_row)
 
+        self.detail_label = QLabel("")
+        self.detail_label.setObjectName("clockDetail")
+        self.detail_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.detail_label.setFixedHeight(12)
+        layout.addWidget(self.detail_label)
+
         mid_row = QHBoxLayout()
-        mid_row.setContentsMargins(0, 2, 0, 0)
+        mid_row.setContentsMargins(0, 0, 0, 0)
         mid_row.setSpacing(4)
         self.digits = QLabel("0:00")
         self.digits.setObjectName("clockDigits")
@@ -594,7 +604,7 @@ class ClockCard(QPushButton):
         self.state.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.state)
 
-        for widget in (self.swatch, self.name, self.engine_label, self.state, self.digits, self.fallen_flag):
+        for widget in (self.swatch, self.name, self.engine_label, self.detail_label, self.state, self.digits, self.fallen_flag):
             widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.clicked.connect(lambda *_: owner.edit_clock(color) if owner.game.clocks_editable() else owner.hit_clock(color))
         self.setToolTip("In OTB mode, click the running clock after making your move.")
@@ -602,9 +612,9 @@ class ClockCard(QPushButton):
     def refresh(self, game):
         remaining = game.displayed_clock_time(self.color)
         digits_text = '∞' if game.clocks_disabled else game.fmt_clock(remaining)
-        label = clock_engine_label(game, self.color)
-        compact_label = label[len("Lichess · "):] if label.startswith("Lichess · ") else label
-        display_label = compact_label.upper() if compact_label else (game.cfg.get("player_name") or "PLAYER").strip().upper()
+        primary, detail, label = clock_engine_display(game, self.color)
+        display_label = primary.upper() if primary else (game.cfg.get("player_name") or "PLAYER").strip().upper()
+        display_detail = detail.upper() if detail else ""
         background = self.palette().color(self.backgroundRole())
         flag_visible = not game.clocks_disabled and game.game_over and remaining <= 0
         active = not game.clocks_disabled and game.game_started and not game.game_over and game.active_clock_color == self.color
@@ -616,6 +626,7 @@ class ClockCard(QPushButton):
             digits_text,
             label,
             display_label,
+            display_detail,
             active,
             waiting,
             editable,
@@ -624,6 +635,7 @@ class ClockCard(QPushButton):
             game.clocks_disabled,
             flag_visible,
             self.engine_label.width(),
+            self.detail_label.width(),
             background.name(),
         )
         if getattr(self, "_last_clock_state", None) == state_key:
@@ -634,6 +646,11 @@ class ClockCard(QPushButton):
         elide_w = max(40, self.engine_label.width())
         self.engine_label.setText(
             self.engine_label.fontMetrics().elidedText(display_label, Qt.TextElideMode.ElideRight, elide_w)
+        )
+        self.detail_label.setToolTip(label)
+        detail_elide_w = max(40, self.detail_label.width())
+        self.detail_label.setText(
+            self.detail_label.fontMetrics().elidedText(display_detail, Qt.TextElideMode.ElideRight, detail_elide_w)
         )
         if getattr(self, "_flag_background", None) != background.name():
             self._flag_background = background.name()
@@ -651,7 +668,7 @@ class ClockCard(QPushButton):
             self.style().unpolish(self)
             self.style().polish(self)
         if self.digits.property("active") != highlight_digits:
-            for sub in (self.digits, self.engine_label, self.state):
+            for sub in (self.digits, self.engine_label, self.detail_label, self.state):
                 sub.setProperty("active", highlight_digits)
                 sub.style().unpolish(sub)
                 sub.style().polish(sub)

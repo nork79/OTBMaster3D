@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.1 - 2026-12-15
+
+- **Calibrated Elo-Free Game Rating & Trivial Great-Move Guards**:
+  - Added criticality-weighted baseline accuracy, trimmed sustained accuracy, win-drop-equivalent ACPL with Weibull mapping, non-recapture complexity scoring, Bayesian sharp-move shrinkage, and quiet-draw ceiling damping to strictly Elo-free `estimate_game_rating()`.
+  - Suppressed `!` (`Great`) on trivial captures of undefended non-pawn pieces and forced non-capturing king check evasions.
+- **Lichess Opponent Dossier, Dockable Chat & Green Status Pill**:
+  - Upgraded `LichessChatDialog` with opponent avatar/title/ratings/streak/recent form and a collapsible `Player Info & Record` drawer, plus minimize, 1-click collapse, and sidebar `Dock`/`Float` controls with unread badge.
+  - Fixed async opponent dossier event delivery and lit up the header Lichess status pill green when connected and during live games.
+- **Punk Knight Splash & Matching OTBMaster Studio Backdrop**:
+  - Redesigned the launch splash screen knight emblem with a punk-mohawk look and added the matching `OTBMaster Studio` (`otb_studio`) default 3D backdrop.
+- **Engine & Difficulty Clock Labels**:
+  - Updated `clock_engine_display` and `ClockCard` to display both the active engine and difficulty/personality/rating on two lines during engine games, updating immediately on difficulty/engine/side changes without being shadowed by auto-generated PGN headers.
+
 ## 2.4 - 2026-12-14
 
 - **Chess.com-Grade Move Annotations, Accuracy % & Elo-Free Game Rating**:

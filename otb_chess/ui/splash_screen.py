@@ -29,7 +29,7 @@ STARTUP_STEPS = (
 
 
 def _knight_path(rect: QRectF) -> QPainterPath:
-    """Return a sharp geometric right-facing chess knight scaled inside *rect*."""
+    """Return an angular, spiky-maned aggressive punk chess knight scaled inside *rect*."""
     sx = rect.width() / 100.0
     sy = rect.height() / 100.0
     ox, oy = rect.left(), rect.top()
@@ -38,30 +38,48 @@ def _knight_path(rect: QRectF) -> QPainterPath:
         return QPointF(ox + x * sx, oy + y * sy)
 
     path = QPainterPath()
-    # Base plinth
-    path.moveTo(pt(18, 92))
-    path.lineTo(pt(82, 92))
-    path.lineTo(pt(82, 85))
-    path.cubicTo(pt(80, 80), pt(74, 78), pt(68, 76))
-    path.lineTo(pt(66, 71))
-    path.lineTo(pt(72, 71))
-    path.cubicTo(pt(72, 66), pt(67, 63), pt(60, 62))
-    # Chest curving up into jaw
-    path.cubicTo(pt(58, 53), pt(60, 46), pt(65, 42))
-    # Underside of muzzle & nostril
-    path.cubicTo(pt(71, 43), pt(77, 45), pt(81, 44))
-    path.cubicTo(pt(84, 43), pt(85, 39), pt(83, 35))
-    # Forehead sweeping up to pointed ear
-    path.cubicTo(pt(79, 28), pt(71, 21), pt(62, 16))
-    path.lineTo(pt(59, 6))
-    path.lineTo(pt(50, 14))
-    # Back of head & sweeping mane down left side
-    path.cubicTo(pt(36, 17), pt(25, 29), pt(23, 45))
-    path.cubicTo(pt(22, 53), pt(26, 58), pt(34, 62))
-    path.cubicTo(pt(29, 64), pt(26, 67), pt(26, 71))
-    path.lineTo(pt(32, 71))
-    path.lineTo(pt(30, 76))
-    path.cubicTo(pt(24, 78), pt(18, 81), pt(18, 85))
+    # Chiseled angular base plinth
+    path.moveTo(pt(16, 93))
+    path.lineTo(pt(84, 93))
+    path.lineTo(pt(80, 84))
+    path.lineTo(pt(70, 79))
+    path.lineTo(pt(67, 72))
+    path.lineTo(pt(74, 72))
+    path.lineTo(pt(69, 64))
+    # Muscular angular chest up to snarling jaw
+    path.lineTo(pt(60, 61))
+    path.lineTo(pt(58, 49))
+    path.lineTo(pt(66, 43))
+    # Open snarling lower jaw -> fang/snarl notch -> aggressive muzzle
+    path.lineTo(pt(77, 46))
+    path.lineTo(pt(84, 43))
+    path.lineTo(pt(75, 40))
+    path.lineTo(pt(87, 37))
+    path.lineTo(pt(89, 31))
+    #Sharp angular snout & flared brow ridge
+    path.lineTo(pt(79, 24))
+    path.lineTo(pt(70, 17))
+    # Pinned-back razor ears
+    path.lineTo(pt(64, 5))
+    path.lineTo(pt(56, 13))
+    path.lineTo(pt(51, 5))
+    path.lineTo(pt(46, 14))
+    # 5-spike punk mohawk sweeping down the neck
+    path.lineTo(pt(33, 6))
+    path.lineTo(pt(37, 17))
+    path.lineTo(pt(22, 14))
+    path.lineTo(pt(30, 25))
+    path.lineTo(pt(14, 26))
+    path.lineTo(pt(25, 35))
+    path.lineTo(pt(12, 40))
+    path.lineTo(pt(24, 47))
+    path.lineTo(pt(15, 55))
+    path.lineTo(pt(30, 61))
+    # Left plinth step
+    path.lineTo(pt(25, 72))
+    path.lineTo(pt(32, 72))
+    path.lineTo(pt(29, 79))
+    path.lineTo(pt(20, 84))
     path.closeSubpath()
     return path
 
@@ -213,41 +231,79 @@ class SplashScreen(QWidget):
         painter.setPen(QPen(crest_grad, 4.0))
         painter.drawRoundedRect(crest_rect, 22.0, 22.0)
 
-        # Knight silhouette inside the crest
-        knight_box = crest_rect.adjusted(10.0, 8.0, -10.0, -4.0)
+        # Punk Knight silhouette inside the crest
+        knight_box = crest_rect.adjusted(8.0, 6.0, -8.0, -4.0)
+        sx = knight_box.width() / 100.0
+        sy = knight_box.height() / 100.0
+        ox, oy = knight_box.left(), knight_box.top()
+
+        def kpt(x: float, y: float) -> QPointF:
+            return QPointF(ox + x * sx, oy + y * sy)
+
         knight_grad = QLinearGradient(knight_box.topLeft(), knight_box.bottomRight())
-        knight_grad.setColorAt(0.0, QColor("#f2c27f"))
-        knight_grad.setColorAt(0.5, QColor("#d8984e"))
-        knight_grad.setColorAt(1.0, QColor("#b3732c"))
+        knight_grad.setColorAt(0.0, QColor("#f5c77e"))
+        knight_grad.setColorAt(0.5, QColor("#d89444"))
+        knight_grad.setColorAt(1.0, QColor("#9f5c1d"))
         knight_path = _knight_path(knight_box)
-        painter.setPen(QPen(QColor(255, 224, 175, 110), 1.0))
+        painter.setPen(QPen(QColor(255, 224, 175, 130), 1.1))
         painter.setBrush(knight_grad)
         painter.drawPath(knight_path)
 
-        # Subtle carved mane grooves and eye detail
-        painter.setPen(QPen(QColor(23, 28, 38, 175), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for dy, curve_x in ((22.0, 28.0), (34.0, 26.0), (46.0, 30.0)):
-            mane = QPainterPath()
-            mane.moveTo(knight_box.left() + knight_box.width() * 0.44, knight_box.top() + knight_box.height() * (dy / 100.0))
-            mane.quadTo(
-                knight_box.left() + knight_box.width() * (curve_x / 100.0),
-                knight_box.top() + knight_box.height() * ((dy + 7.0) / 100.0),
-                knight_box.left() + knight_box.width() * ((curve_x + 5.0) / 100.0),
-                knight_box.top() + knight_box.height() * ((dy + 13.0) / 100.0),
-            )
-            painter.drawPath(mane)
-
+        # Crimson-amber punk mohawk tip accents
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#171c26"))
-        painter.drawEllipse(
-            QPointF(
-                knight_box.left() + knight_box.width() * 0.64,
-                knight_box.top() + knight_box.height() * 0.27,
-            ),
-            2.4,
-            2.4,
-        )
+        painter.setBrush(QColor("#e53935"))
+        for tip_pts in (
+            (kpt(33, 6), kpt(37, 17), kpt(33, 15)),
+            (kpt(22, 14), kpt(30, 25), kpt(25, 22)),
+            (kpt(14, 26), kpt(25, 35), kpt(19, 32)),
+            (kpt(12, 40), kpt(24, 47), kpt(18, 44)),
+        ):
+            tip_poly = QPainterPath()
+            tip_poly.moveTo(tip_pts[0])
+            tip_poly.lineTo(tip_pts[1])
+            tip_poly.lineTo(tip_pts[2])
+            tip_poly.closeSubpath()
+            painter.drawPath(tip_poly)
+
+        # Sharp angled brow scowl & intense bright-white punk eye (no demonic red)
+        brow_socket = QPainterPath()
+        brow_socket.moveTo(kpt(55, 21))
+        brow_socket.lineTo(kpt(70, 26))
+        brow_socket.lineTo(kpt(65, 31))
+        brow_socket.lineTo(kpt(56, 27))
+        brow_socket.closeSubpath()
+        painter.setBrush(QColor("#141821"))
+        painter.drawPath(brow_socket)
+
+        eye_slit = QPainterPath()
+        eye_slit.moveTo(kpt(59, 24.5))
+        eye_slit.lineTo(kpt(67.5, 27))
+        eye_slit.lineTo(kpt(64, 29))
+        eye_slit.closeSubpath()
+        painter.setBrush(QColor("#f5c77e"))
+        painter.drawPath(eye_slit)
+
+        # Flared nostril & bared teeth inside snarl
+        nostril = QPainterPath()
+        nostril.moveTo(kpt(80, 32))
+        nostril.lineTo(kpt(85, 31))
+        nostril.lineTo(kpt(83, 35))
+        nostril.closeSubpath()
+        painter.setBrush(QColor("#141821"))
+        painter.drawPath(nostril)
+
+        painter.setBrush(QColor("#f5f7fa"))
+        for fx in (76.0, 80.5):
+            fang = QPainterPath()
+            fang.moveTo(kpt(fx, 40.5))
+            fang.lineTo(kpt(fx + 2.5, 40.5))
+            fang.lineTo(kpt(fx + 1.2, 43.2))
+            fang.closeSubpath()
+            painter.drawPath(fang)
+
+        # Sharp cheekbone slash
+        painter.setPen(QPen(QColor("#171c26"), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(kpt(50, 34), kpt(60, 38))
 
         # Title wordmark
         title_font = QFont("Segoe UI", 26, QFont.Weight.Bold)

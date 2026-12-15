@@ -284,6 +284,14 @@ class LichessGameSession:
         return ""
 
     @property
+    def opponent_rating(self) -> int | None:
+        if self.my_color is True:
+            return self.black_rating
+        if self.my_color is False:
+            return self.white_rating
+        return None
+
+    @property
     def opponent_is_bot(self) -> bool:
         opp_id = (self.opponent_id or "").strip().lower()
         opp_title = (self.opponent_title or "").strip().upper()
@@ -542,6 +550,19 @@ class LichessAccount:
             losses=int(data.get("losses") or 0),
             draws=int(data.get("draws") or 0),
         )
+
+
+@dataclass(frozen=True)
+class LichessOpponentDossier:
+    """Rich opponent profile, ratings, streak, and recent-form snapshot for live game chat."""
+
+    account: LichessAccount
+    assets: dict[str, bytes] = field(default_factory=dict)
+    perf_key: str = "rapid"
+    current_streak: int = 0
+    best_win_streak: int = 0
+    peak_rating: int | None = None
+    recent_results: tuple[str, ...] = ()
 
 
 def format_bot_summary(bot: LichessAccount) -> str:
@@ -1223,25 +1244,16 @@ class LichessClient:
         except urllib.error.URLError as exc:
             raise ValueError(f"Could not connect to Lichess ({exc.reason}).") from None
 
-    def fetch_bot_details_and_assets(self, bot: LichessAccount, *,
-                                     timeout: float = 6.0) -> tuple[LichessAccount, dict[str, bytes]]:
-        """Enrich a bot's Lichess profile if needed and fetch its Lichess visual assets (avatar, flair, flag)."""
-        enriched = bot
-        if not (bot.bio or bot.flair or bot.country or bot.real_name or bot.total_games):
-            try:
-                user_payload = self._request_json(
-                    "GET",
-                    f"/api/user/{urllib.parse.quote(bot.username, safe='')}",
-                    timeout=timeout,
-                )
-                if isinstance(user_payload, dict) and user_payload.get("username"):
-                    enriched = LichessAccount.from_api(user_payload)
-            except Exception:
-                enriched = bot
-
+    def _download_account_assets(
+        self,
+        account: LichessAccount,
+        *,
+        timeout: float = 6.0,
+    ) -> dict[str, bytes]:
+        """Download safe, size-bounded avatar/flair/flag assets for a Lichess account."""
         assets: dict[str, bytes] = {}
         downloaded_by_url: dict[str, bytes] = {}
-        for key, asset_url in enriched.asset_urls().items():
+        for key, asset_url in account.asset_urls().items():
             if not _is_safe_asset_url(asset_url):
                 continue
             if asset_url in downloaded_by_url:
@@ -1260,7 +1272,121 @@ class LichessClient:
                         assets[key] = raw
             except Exception:
                 continue
-        return enriched, assets
+        return assets
+
+    def fetch_bot_details_and_assets(self, bot: LichessAccount, *,
+                                     timeout: float = 6.0) -> tuple[LichessAccount, dict[str, bytes]]:
+        """Enrich a bot's Lichess profile if needed and fetch its Lichess visual assets (avatar, flair, flag)."""
+        enriched = bot
+        if not (bot.bio or bot.flair or bot.country or bot.real_name or bot.total_games):
+            try:
+                user_payload = self._request_json(
+                    "GET",
+                    f"/api/user/{urllib.parse.quote(bot.username, safe='')}",
+                    timeout=timeout,
+                )
+                if isinstance(user_payload, dict) and user_payload.get("username"):
+                    enriched = LichessAccount.from_api(user_payload)
+            except Exception:
+                enriched = bot
+        return enriched, self._download_account_assets(enriched, timeout=timeout)
+
+    def fetch_opponent_dossier(
+        self,
+        username: str,
+        *,
+        perf_key: str = "rapid",
+        timeout: float = 6.0,
+    ) -> LichessOpponentDossier | None:
+        """Fetch opponent profile, assets, active-speed streak/peak, and recent form."""
+        raw_user = (username or "").strip()
+        if not raw_user:
+            return None
+        try:
+            clean_user = validate_lichess_username(raw_user)
+        except ValueError:
+            return None
+
+        encoded_user = urllib.parse.quote(clean_user, safe="")
+        try:
+            user_payload = self._request_json("GET", f"/api/user/{encoded_user}", timeout=timeout)
+        except Exception:
+            return None
+        if not isinstance(user_payload, dict) or not user_payload.get("username"):
+            return None
+
+        account = LichessAccount.from_api(user_payload)
+        assets = self._download_account_assets(account, timeout=timeout)
+
+        perf_clean = (perf_key or "rapid").strip().lower()
+        if perf_clean not in ("ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"):
+            perf_clean = "rapid"
+
+        current_streak = 0
+        best_win_streak = 0
+        peak_rating: int | None = None
+        try:
+            perf_payload = self._request_json(
+                "GET",
+                f"/api/user/{encoded_user}/perf/{urllib.parse.quote(perf_clean, safe='')}",
+                timeout=timeout,
+            )
+            if isinstance(perf_payload, dict):
+                stat = perf_payload.get("stat") if isinstance(perf_payload.get("stat"), dict) else {}
+                highest = stat.get("highest") if isinstance(stat.get("highest"), dict) else {}
+                if isinstance(highest.get("int"), int):
+                    peak_rating = int(highest["int"])
+                r_streak = stat.get("resultStreak") if isinstance(stat.get("resultStreak"), dict) else {}
+                win_s = r_streak.get("win") if isinstance(r_streak.get("win"), dict) else {}
+                loss_s = r_streak.get("loss") if isinstance(r_streak.get("loss"), dict) else {}
+                win_cur = win_s.get("cur") if isinstance(win_s.get("cur"), dict) else {}
+                loss_cur = loss_s.get("cur") if isinstance(loss_s.get("cur"), dict) else {}
+                win_max = win_s.get("max") if isinstance(win_s.get("max"), dict) else {}
+                if isinstance(win_max.get("v"), int):
+                    best_win_streak = max(0, int(win_max["v"]))
+                w_cur_v = int(win_cur["v"]) if isinstance(win_cur.get("v"), int) else 0
+                l_cur_v = int(loss_cur["v"]) if isinstance(loss_cur.get("v"), int) else 0
+                if w_cur_v > 0:
+                    current_streak = w_cur_v
+                elif l_cur_v > 0:
+                    current_streak = -l_cur_v
+        except Exception:
+            pass
+
+        recent_results: list[str] = []
+        try:
+            recent_games = self.fetch_user_games(
+                clean_user, max_games=5, perf_type=perf_clean, timeout=timeout
+            )
+            low_user = account.username.lower()
+            for g in recent_games:
+                res = g.result_label
+                if res == "*":
+                    continue
+                is_white = low_user in g.white_name.lower().split()
+                is_black = low_user in g.black_name.lower().split()
+                if not is_white and not is_black:
+                    continue
+                if res == "1/2-1/2":
+                    recent_results.append("D")
+                elif (res == "1-0" and is_white) or (res == "0-1" and is_black):
+                    recent_results.append("W")
+                else:
+                    recent_results.append("L")
+        except Exception:
+            pass
+
+        # Reverse so oldest -> newest (rightmost dot is latest game)
+        recent_tuple = tuple(reversed(recent_results[:5]))
+        return LichessOpponentDossier(
+            account=account,
+            assets=assets,
+            perf_key=perf_clean,
+            current_streak=current_streak,
+            best_win_streak=best_win_streak,
+            peak_rating=peak_rating,
+            recent_results=recent_tuple,
+        )
 
     def create_challenge(self, options: LichessChallengeOptions) -> dict:
         """Issue a direct player/bot challenge using common time controls."""

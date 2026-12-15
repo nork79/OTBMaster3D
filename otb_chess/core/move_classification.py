@@ -244,14 +244,33 @@ def is_piece_sacrifice(
 
 
 def is_trivial_great_move(board_before, board_after, move, mover: bool, *, before_win: float = 50.0) -> bool:
-    """Return True for obvious moves (uncontested Q promotions or safe pawn-chased Q retreats)."""
+    """Return True for obvious moves (free piece captures, forced check evasions, Q promos, pawn-chased Q retreats)."""
     promo = getattr(move, "promotion", None)
     is_cap = bool(board_before.is_capture(move))
     if promo == chess.QUEEN and not is_cap and before_win >= 75.0:
         if not board_after.is_attacked_by(not mover, move.to_square):
             return True
 
+    if is_cap and not board_after.is_check():
+        captured = board_before.piece_at(move.to_square)
+        if (
+            captured is not None
+            and MATERIAL_VALUES.get(captured.piece_type, 0) >= 300
+            and not board_after.is_attacked_by(not mover, move.to_square)
+        ):
+            return True
+
     moved = board_before.piece_at(move.from_square)
+    if (
+        moved is not None
+        and moved.piece_type == chess.KING
+        and board_before.is_check()
+        and not is_cap
+        and not board_after.is_check()
+    ):
+        if board_before.legal_moves.count() <= 2 or before_win >= 80.0:
+            return True
+
     if moved is not None and moved.piece_type == chess.QUEEN and not is_cap and not board_after.is_check():
         attacked_by_pawn = any(
             (att := board_before.piece_at(att_sq)) is not None and att.piece_type == chess.PAWN

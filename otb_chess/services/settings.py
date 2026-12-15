@@ -58,7 +58,7 @@ DEFAULT_DARK = (0.31, 0.20, 0.12)
 DEFAULT_FRAME = (0.22, 0.11, 0.05)
 
 
-DEFAULT_BACKGROUND = (0.055, 0.055, 0.065)
+DEFAULT_BACKGROUND = (0.063, 0.078, 0.110)
 
 
 SELECT = (0.25, 0.63, 0.92)
@@ -129,7 +129,7 @@ def default_config():
         "frame_color": list(DEFAULT_FRAME),
         "background_color": list(DEFAULT_BACKGROUND),
         "background_image": "",
-        "background_style": "solid",
+        "background_style": "otb_studio",
         "flat_piece_set": "textbook",
         "blindfold_mode": "off",
         "blindfold_remove_squares": False,

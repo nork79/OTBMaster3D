@@ -39,18 +39,19 @@ _PHASE_ORDER = {
     PHASE_ENDGAME: 2,
 }
 
+_WIN_DROP_CP_SLOPE = 0.1125
+
 _ACC_ELO_POINTS = (
     (0.0, 350.0),
-    (40.0, 500.0),
-    (55.0, 750.0),
-    (65.0, 1000.0),
-    (73.0, 1250.0),
-    (80.0, 1500.0),
-    (85.0, 1750.0),
-    (89.5, 2000.0),
-    (93.0, 2250.0),
-    (95.5, 2500.0),
-    (97.5, 2700.0),
+    (50.0, 450.0),
+    (65.0, 675.0),
+    (74.0, 925.0),
+    (80.5, 1200.0),
+    (85.5, 1500.0),
+    (89.5, 1800.0),
+    (92.5, 2100.0),
+    (95.0, 2400.0),
+    (97.2, 2650.0),
     (100.0, 2950.0),
 )
 
@@ -69,6 +70,7 @@ class ReviewedMove:
     legal_move_count: int | None = None
     phase: str = PHASE_MIDDLEGAME
     second_best_score: EngineScore | None = None
+    is_recapture: bool = False
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,13 @@ def _single_move_accuracy(item: ReviewedMove) -> float:
     return move_accuracy(item.before_score, item.after_score, item.mover_is_white)
 
 
+def _position_criticality(before_win: float, win_drop: float) -> float:
+    mid = min(before_win, 100.0 - before_win)
+    if win_drop >= 6.0 or mid >= 14.0:
+        return 1.0
+    return 0.04 + 0.96 * ((mid / 14.0) ** 1.8)
+
+
 def compute_move_weights(moves: list[ReviewedMove]) -> tuple[list[float], float, float | None]:
     """Compute per-move criticality/volatility weights, effective decisions, and sharp-move accuracy."""
     if not moves:
@@ -187,11 +196,7 @@ def compute_move_weights(moves: list[ReviewedMove]) -> tuple[list[float], float,
         bw = bws[i]
         wd = wds[i]
         acc = accs[i]
-        mid = min(bw, 100.0 - bw)
-        if wd >= 6.0 or mid >= 14.0:
-            c = 1.0
-        else:
-            c = 0.04 + 0.96 * ((mid / 14.0) ** 1.8)
+        c = _position_criticality(bw, wd)
 
         win_slice = bws[max(0, i - w_rad) : min(n, i + w_rad + 1)]
         if len(win_slice) >= 2:
@@ -204,7 +209,7 @@ def compute_move_weights(moves: list[ReviewedMove]) -> tuple[list[float], float,
         if m.second_best_score is not None:
             gap = max(0.0, bw - score_to_win_chance(m.second_best_score, m.mover_is_white))
             sh = 1.0 + min(1.5, gap / 18.0)
-            if gap >= 8.0 and (15.0 <= bw <= 85.0 or wd >= 10.0):
+            if gap >= 8.0 and 15.0 <= bw <= 85.0:
                 sharp_accs.append(acc)
         else:
             sh = 1.0
@@ -219,6 +224,62 @@ def compute_move_weights(moves: list[ReviewedMove]) -> tuple[list[float], float,
 
     sharp_acc = (sum(sharp_accs) / len(sharp_accs)) if sharp_accs else None
     return weights, eff_dec, sharp_acc
+
+
+def _compute_rating_signals(
+    moves: list[ReviewedMove],
+) -> tuple[list[float], float, float, float, float | None, int, float | None]:
+    """Extract criticality-weighted baseline, sustained 85% precision, equivalent ACPL, sharp, and complexity signals."""
+    if not moves:
+        return [], 0.0, 0.0, 0.0, None, 0, None
+
+    c_weights: list[float] = []
+    accs: list[float] = []
+    eq_cpls: list[float] = []
+    sharp_accs: list[float] = []
+    with_second = 0
+    sum_gap = 0.0
+
+    for m in moves:
+        bw = score_to_win_chance(m.before_score, m.mover_is_white)
+        aw = score_to_win_chance(m.after_score, m.mover_is_white)
+        wd = 0.0 if m.confirmed_best else max(0.0, bw - aw)
+        acc = _single_move_accuracy(m)
+        c = _position_criticality(bw, wd)
+        c_weights.append(c)
+        accs.append(acc)
+        eq_cpls.append(min(500.0, wd / _WIN_DROP_CP_SLOPE))
+        if m.second_best_score is not None:
+            with_second += 1
+            gap = max(0.0, bw - score_to_win_chance(m.second_best_score, m.mover_is_white))
+            if not m.is_recapture and 15.0 <= bw <= 85.0:
+                sum_gap += c * min(25.0, gap)
+            if gap >= 8.0 and 15.0 <= bw <= 85.0:
+                sharp_accs.append(acc)
+
+    scw = sum(c_weights)
+    if scw <= 0.0:
+        c_weights = [1.0] * len(moves)
+        scw = float(len(moves))
+
+    baseline_acc = sum(w * a for w, a in zip(c_weights, accs)) / scw
+    eq_acpl = sum(w * e for w, e in zip(c_weights, eq_cpls)) / scw
+
+    rem = 0.15 * scw
+    trim_num = 0.0
+    trim_den = 0.0
+    for acc, w in sorted(zip(accs, c_weights), key=lambda item: item[0]):
+        if rem >= w:
+            rem -= w
+            continue
+        keep = w - rem
+        rem = 0.0
+        trim_num += acc * keep
+        trim_den += keep
+    sustained_acc = (trim_num / trim_den) if trim_den > 0.0 else baseline_acc
+    sharp_acc = (sum(sharp_accs) / len(sharp_accs)) if sharp_accs else None
+    complexity_score = sum_gap if with_second >= max(1, len(moves) // 2) else None
+    return c_weights, baseline_acc, sustained_acc, eq_acpl, sharp_acc, len(sharp_accs), complexity_score
 
 
 def aggregate_accuracy(
@@ -262,25 +323,57 @@ def estimate_game_rating(
     evaluated_moves: int = 0,
     effective_decisions: float | None = None,
     sharp_accuracy: float | None = None,
+    sharp_moves: int | None = None,
+    baseline_accuracy: float | None = None,
+    sustained_accuracy: float | None = None,
+    equivalent_acpl: float | None = None,
+    complexity_score: float | None = None,
 ) -> int:
     """Estimate performance rating in [400, 2950] strictly from game play (no player Elo)."""
     if evaluated_moves <= 0:
         return 0
     eff_dec = float(evaluated_moves) if effective_decisions is None else max(0.0, float(effective_decisions))
-    acc_elo = _accuracy_to_base_elo(accuracy)
-    acpl_elo = max(350.0, min(2950.0, 350.0 + 2600.0 * math.exp(-max(0.0, float(acpl)) / 80.0)))
-    raw = 0.72 * acc_elo + 0.28 * acpl_elo
-    if sharp_accuracy is not None:
-        raw += max(-120.0, min(100.0, (float(sharp_accuracy) - float(accuracy)) * 3.0))
+    base_acc = float(accuracy) if baseline_accuracy is None else float(baseline_accuracy)
+    eff_acc = 0.48 * float(accuracy) + 0.52 * base_acc
+    acc_elo = _accuracy_to_base_elo(eff_acc)
 
-    err_scale = eff_dec / (eff_dec + 5.0)
-    err_rate = (blunders * 1.0 + misses * 0.55 + mistakes * 0.25) / max(1.0, eff_dec)
-    raw -= min(160.0, err_rate * 350.0) * err_scale
+    use_acpl = max(0.0, float(acpl) if equivalent_acpl is None else float(equivalent_acpl))
+    if equivalent_acpl is not None:
+        acpl_elo = max(350.0, min(2950.0, 350.0 + 2600.0 * math.exp(-((use_acpl / 62.0) ** 1.30))))
+    else:
+        acpl_elo = max(350.0, min(2950.0, 350.0 + 2600.0 * math.exp(-((use_acpl / 78.0) ** 1.15))))
+
+    raw = 0.50 * acc_elo + 0.50 * acpl_elo
+
+    if sustained_accuracy is not None and eff_dec > 0.0:
+        s_acc = max(0.0, min(100.0, float(sustained_accuracy)))
+        if s_acc > 97.3:
+            depth_gate = eff_dec / (eff_dec + 16.0)
+            blun_density = (blunders + 0.5 * misses) / max(1.0, eff_dec)
+            clean_gate = max(0.0, 1.0 - blun_density * 11.5)
+            s_frac = (s_acc - 97.3) / 2.7
+            raw += 115.0 * (s_frac ** 1.25) * depth_gate * clean_gate
+
+    if sharp_accuracy is not None:
+        if sharp_moves is None:
+            sh_shrink = 0.5
+        else:
+            n_sh = max(0, int(sharp_moves))
+            sh_shrink = (n_sh / (n_sh + 4.0)) if n_sh > 0 else 0.0
+        raw += max(-100.0, min(100.0, (float(sharp_accuracy) - float(accuracy)) * 2.5 * sh_shrink))
+
+    err_scale = eff_dec / (eff_dec + 4.0)
+    err_rate = (blunders * 1.0 + misses * 0.55 + mistakes * 0.22) / max(1.0, eff_dec)
+    raw -= min(250.0, err_rate * 520.0) * err_scale
     raw += min(90.0, brilliant * 45.0 + great * 20.0)
 
     prior = 1350.0
-    conf = 1.0 - math.exp(-eff_dec / (5.0 if raw > prior else 3.0))
+    conf = 1.0 - math.exp(-eff_dec / (7.0 if raw > prior else 3.0))
     shrunk = prior + conf * (raw - prior)
+    if complexity_score is not None and shrunk > 2300.0:
+        evidence = max(0.0, float(complexity_score)) + 25.0 * brilliant + 15.0 * great
+        proof = 0.20 + 0.80 * (1.0 - math.exp(-evidence / 55.0))
+        shrunk = 2300.0 + proof * (shrunk - 2300.0)
     rounded = int(round(shrunk / 50.0) * 50)
     return max(400, min(2950, rounded))
 
@@ -365,18 +458,32 @@ def _summarize_side(moves: list[ReviewedMove]) -> PlayerSummary:
     use_cpls = scored_cpls if scored_cpls else fallback_cpls
     evaluated = len(use_accs)
     if evaluated:
-        weights, eff_dec, sharp_acc = compute_move_weights(use_moves)
-        sw = sum(weights)
+        weights, eff_dec, _ = compute_move_weights(use_moves)
+        (
+            c_weights,
+            baseline_acc,
+            sustained_acc,
+            eq_acpl,
+            sharp_acc,
+            sharp_moves,
+            complexity_score,
+        ) = _compute_rating_signals(use_moves)
+        scw = sum(c_weights)
         accuracy = aggregate_accuracy(use_accs, weights)
         acpl = round(
-            (sum(w * c for w, c in zip(weights, use_cpls)) / sw)
-            if sw > 0.0
+            (sum(w * c for w, c in zip(c_weights, use_cpls)) / scw)
+            if scw > 0.0
             else (sum(use_cpls) / evaluated),
             1,
         )
     else:
         eff_dec = 0.0
+        baseline_acc = 0.0
+        sustained_acc = 0.0
+        eq_acpl = 0.0
         sharp_acc = None
+        sharp_moves = 0
+        complexity_score = None
         accuracy = 0.0
         acpl = 0.0
 
@@ -391,6 +498,11 @@ def _summarize_side(moves: list[ReviewedMove]) -> PlayerSummary:
         evaluated_moves=evaluated,
         effective_decisions=eff_dec,
         sharp_accuracy=sharp_acc,
+        sharp_moves=sharp_moves,
+        baseline_accuracy=baseline_acc,
+        sustained_accuracy=sustained_acc,
+        equivalent_acpl=eq_acpl,
+        complexity_score=complexity_score,
     )
 
     def _phase_score(key: str) -> float | None:

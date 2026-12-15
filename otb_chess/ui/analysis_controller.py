@@ -494,6 +494,14 @@ class AnalysisController:
                     and not details.capture
                     and not pos.legacy_board.is_attacked_by(not mover, owned_mv.to_square)
                 )
+                moved_piece = board_before.piece_at(owned_mv.from_square)
+                trivial_king_evasion = bool(
+                    board_before.is_check()
+                    and moved_piece is not None
+                    and moved_piece.piece_type == chess.KING
+                    and not details.capture
+                    and not pos.is_check()
+                )
                 is_tactical = details.capture or owned_mv.promotion is not None or pos.is_check()
                 prev_move = owned_mv
                 prev_was_capture = details.capture
@@ -514,6 +522,7 @@ class AnalysisController:
                     is_tactical=is_tactical,
                     trivial_retreat=trivial_retreat,
                     uncontested_queen_promo=uncontested_queen_promo,
+                    trivial_king_evasion=trivial_king_evasion,
                 )
             else:
                 pos.apply(owned_mv)
@@ -683,6 +692,10 @@ class AnalysisController:
                                 entry.get("uncontested_queen_promo")
                                 and score_to_win_chance(before_score, entry["mover"]) >= 75.0
                             )
+                            or (
+                                entry.get("trivial_king_evasion")
+                                and score_to_win_chance(before_score, entry["mover"]) >= 80.0
+                            )
                         )
                         classification = classify_move(
                             before_score,
@@ -711,6 +724,7 @@ class AnalysisController:
                                 legal_move_count=entry["legal_move_count"],
                                 phase=entry.get("phase", "middlegame"),
                                 second_best_score=second_best_score,
+                                is_recapture=entry["is_recapture"],
                             )
                         )
                 label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
@@ -804,6 +818,10 @@ class AnalysisController:
                     entry.get("uncontested_queen_promo")
                     and score_to_win_chance(before_score, entry["mover"]) >= 75.0
                 )
+                or (
+                    entry.get("trivial_king_evasion")
+                    and score_to_win_chance(before_score, entry["mover"]) >= 80.0
+                )
             )
             classification = classify_move(
                 before_score,
@@ -832,6 +850,7 @@ class AnalysisController:
                     legal_move_count=entry["legal_move_count"],
                     phase=entry.get("phase", "middlegame"),
                     second_best_score=second_best_score,
+                    is_recapture=entry["is_recapture"],
                 )
             )
         return compute_game_summary(reviewed_moves)

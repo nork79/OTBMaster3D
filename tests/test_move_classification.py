@@ -373,6 +373,25 @@ class MoveClassificationTests(unittest.TestCase):
         after_retreat.push(retreat_mv)
         self.assertTrue(is_trivial_great_move(retreat_pos, after_retreat, retreat_mv, chess.WHITE, before_win=55.0))
 
+        # Free undefended piece capture is trivial (no !); defended capture or capture with check is NOT trivial
+        free_cap_pos = chess.Board("1k6/3b4/8/8/2B5/6r1/8/2KR4 w - - 0 25")
+        free_cap_mv = chess.Move.from_uci("d1d7")
+        after_free = free_cap_pos.copy()
+        after_free.push(free_cap_mv)
+        self.assertTrue(is_trivial_great_move(free_cap_pos, after_free, free_cap_mv, chess.WHITE, before_win=95.0))
+
+        def_cap_pos = chess.Board("1k1r4/3b4/8/8/2B5/6r1/8/2KR4 w - - 0 25")
+        after_def = def_cap_pos.copy()
+        after_def.push(free_cap_mv)
+        self.assertFalse(is_trivial_great_move(def_cap_pos, after_def, free_cap_mv, chess.WHITE, before_win=65.0))
+
+        # Obvious king evasion out of check with <= 2 legal moves or winning >= 80% is trivial
+        evasion_pos = chess.Board("1k6/5R2/8/8/2B5/8/8/2K3r1 w - - 0 27")
+        evasion_mv = chess.Move.from_uci("c1d2")
+        after_evasion = evasion_pos.copy()
+        after_evasion.push(evasion_mv)
+        self.assertTrue(is_trivial_great_move(evasion_pos, after_evasion, evasion_mv, chess.WHITE, before_win=95.0))
+
         # Explanations & taxonomy constants
         self.assertEqual(BEST.symbol, "★")
         self.assertEqual(BOOK.symbol, "Bk")

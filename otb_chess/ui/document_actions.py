@@ -39,6 +39,7 @@ class DocumentActions:
             except ValueError as exc:
                 QMessageBox.warning(dialog, 'Invalid game details', str(exc))
                 return
+            self.game._pgn_user_edited = True
             g = self.game
             if g.engine_enabled and g.engine_side is not None and g.engine_manager.engine is not None:
                 key = 'Black' if g.engine_side else 'White'

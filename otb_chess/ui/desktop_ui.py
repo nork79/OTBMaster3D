@@ -699,13 +699,21 @@ class MainWindow(
             if getattr(self, "_header_lock_icon_state", None) != lock_state:
                 self._header_lock_icon_state = lock_state
                 self.header_fix_orientation_btn.setIcon(lock_icon(locked, icon_color))
-        username = getattr(self.lichess, "username", "") if hasattr(self, "lichess") else ""
-        connected = bool(username and getattr(self.lichess, "token", ""))
-        state = (connected, username)
+        lichess = getattr(self, "lichess", None)
+        account = getattr(lichess, "account", None) if lichess is not None else None
+        username = (getattr(account, "username", "") or "").strip()
+        connected = bool(username and getattr(lichess, "token", ""))
+        session = getattr(self.game, "online_session", None)
+        in_live_game = bool(session is not None and getattr(session, "active", False))
+        state = (connected, in_live_game, username)
         if state != self._header_lichess_state:
             self._header_lichess_state = state
             self.header_lichess_btn.setProperty("connected", "true" if connected else "false")
-            if connected:
+            self.header_lichess_btn.setProperty("live", "true" if (connected and in_live_game) else "false")
+            if connected and in_live_game:
+                self.header_lichess_btn.setText(f"● Live · {username}")
+                self.header_lichess_btn.setToolTip(f"Live Lichess game — signed in as {username}")
+            elif connected:
                 self.header_lichess_btn.setText(f"● {username}")
                 self.header_lichess_btn.setToolTip(f"Connected to Lichess as {username}")
             else:
@@ -713,6 +721,7 @@ class MainWindow(
                 self.header_lichess_btn.setToolTip("Lichess (not signed in)")
             self.header_lichess_btn.style().unpolish(self.header_lichess_btn)
             self.header_lichess_btn.style().polish(self.header_lichess_btn)
+            self.header_lichess_btn.update()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
@@ -726,9 +735,13 @@ class MainWindow(
             return
         current = self.sidebar_tabs.currentWidget()
         online_active = self.game.online_session is not None and self.game.online_session.active
-        if online_active and current is not self.moves_panel:
+        chat_dlg = getattr(self, "lichess_chat_dialog", None)
+        chat_content = getattr(chat_dlg, "content_widget", None) if chat_dlg is not None else None
+        if online_active and current not in (self.moves_panel, chat_content):
             self.sidebar_tabs.setCurrentWidget(self.moves_panel)
             return
+        if chat_dlg is not None and current is chat_content:
+            chat_dlg.clear_unread()
         is_engine = current is self.engine_panel
         is_graph = current is self.evaluation_graph
         self.engine_toggle.blockSignals(True)

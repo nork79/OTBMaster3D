@@ -111,9 +111,9 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         )
         self.background_image_path = self.cfg.get("background_image", "")
         from otb_chess.graphics.backgrounds import BACKGROUNDS
-        self.background_style = self.cfg.get("background_style", "solid")
+        self.background_style = self.cfg.get("background_style", "otb_studio")
         if self.background_style not in BACKGROUNDS:
-            self.background_style = "solid"
+            self.background_style = "otb_studio"
         self.background_preset_key = None
         self.background_texture = None
         self.background_texture_size = None
@@ -505,9 +505,10 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
     def reset_board(self):
         self.online_session = None
         self._lichess_loaded_game = False
-        self._lichess_loaded_game = False
         self._declared_result = None
         self._review_live = self._pgn_document = None
+        self._pgn_imported = False
+        self._pgn_user_edited = False
         self.position.reset()
         self.clock_history.clear()
         self.ply_clocks = [(float(self.white_time), float(self.black_time))]
@@ -525,11 +526,11 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
     def start_game(self, starting_fen=None):
         self.online_session = None
         self._lichess_loaded_game = False
-        self._lichess_loaded_game = False
         self.premove = None
         self.clear_arrows()
         setup_details = (self.game_details() if self._pgn_document is not None
                          and not self.game_started and not self.game_over and not self.board.move_stack else None)
+        was_user_edited = bool(setup_details is not None and getattr(self, "_pgn_user_edited", False))
         starting_position = ChessPosition(starting_fen) if starting_fen is not None else ChessPosition()
         if not starting_position.is_valid():
             raise ValueError("The starting position is not valid")
@@ -578,6 +579,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.initialize_game_details()
         if setup_details is not None:
             self.set_game_details(setup_details)
+        self._pgn_user_edited = was_user_edited
+        self._pgn_imported = False
         self.book_path = self.book_var.get()
         self.play_game_sound(self.sound_game_start)
         self.refresh_move_list()

@@ -1,6 +1,6 @@
 # OTBMaster3D
 
-**Branch: `feature/ui-overhaul` (commercial `v2.4` on private repo `OTBMaster3D-Commercial`; public GPLv3 `v1.9.5` remains on `main`)**
+**Branch: `feature/ui-overhaul` (commercial `v2.4.1` on private repo `OTBMaster3D-Commercial`; public GPLv3 `v1.9.5` remains on `main`)**
 
 OTBMaster3D is a Windows desktop chess studio for playing, analysing, and
 organizing chess games and positions. It combines a dark-slate Qt desktop UI,
@@ -19,7 +19,7 @@ Lichess.
 
 ![Ruy Lopez on Rounded Oak with the Forest interface and opening name below navigation](docs/images/3d-middlegame.png)
 
-## Commercial 2.x Progress (`v2.4`)
+## Commercial 2.x Progress (`v2.4.1`)
 
 - **Milestone 1 — Zero `python-chess` dependency (Complete):**
   - Replaced `python-chess` completely with owned modules in `otb_chess/chess_backend/`

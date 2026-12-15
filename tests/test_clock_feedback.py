@@ -25,17 +25,101 @@ class ClockFeedbackTests(unittest.TestCase):
         g = self.game
         g.engine_manager.engine = Mock()
         g.engine_manager.loaded_configuration = {"engine_id": "stockfish", "name": "Stockfish"}
+        g.cfg["engine_difficulty"] = "custom"
         g.cfg["engine_elo"] = 1900
         g.engine_side_var.set("White")
         self.window.white_clock.refresh(g)
         self.window.black_clock.refresh(g)
-        self.assertEqual(self.window.white_clock.engine_label.toolTip(), "Stockfish * 1900")
+        self.assertEqual(self.window.white_clock.engine_label.toolTip(), "Stockfish · 1900")
+        self.assertEqual(self.window.white_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(self.window.white_clock.detail_label.text(), "CUSTOM · 1900")
         self.assertEqual(self.window.black_clock.engine_label.toolTip(), "")
-        g.engine_manager.loaded_configuration = {"engine_id": "fairy-stockfish", "profile": "beginner_500", "settings": {"model": 1100}}
-        g.cfg["engine_elo"] = 1100
+        self.assertEqual(self.window.black_clock.detail_label.text(), "")
+
+        for profile, engine_id, elo, expected_engine, expected_detail, expected_tip in (
+            ("beginner_500", "fairy-stockfish", 500, "FAIRY-STOCKFISH", "BEGINNER · 500", "Fairy-Stockfish · Beginner · 500"),
+            ("level_1300", "fairy-stockfish", 1300, "FAIRY-STOCKFISH", "INTERMEDIATE · 1300", "Fairy-Stockfish · Intermediate · 1300"),
+            ("cm_practice", "stockfish", 2200, "STOCKFISH", "CM LEVEL · 2200", "Stockfish · CM Level · 2200"),
+            ("full", "stockfish", None, "STOCKFISH", "SUPER GM LEVEL", "Stockfish · Super GM Level"),
+        ):
+            g.engine_manager.loaded_configuration = {"engine_id": engine_id, "profile": profile, "settings": {}}
+            g.cfg["engine_difficulty"] = profile
+            g.cfg["engine_elo"] = elo
+            g.engine_side_var.set("Black")
+            self.window.black_clock.refresh(g)
+            self.assertEqual(self.window.black_clock.engine_label.toolTip(), expected_tip)
+            self.assertEqual(self.window.black_clock.engine_label.text(), expected_engine)
+            self.assertEqual(self.window.black_clock.detail_label.text(), expected_detail)
+
+    def test_started_engine_game_reflects_difficulty_and_updates_on_change(self):
+        g, w = self.game, self.window
+        g.cfg["player_name"] = "Alice"
+        g.cfg["engine_difficulty"] = "level_1300"
+        g.cfg["engine_elo"] = 1300
+        g.engine_enabled = True
         g.engine_side_var.set("Black")
-        self.window.black_clock.refresh(g)
-        self.assertEqual(self.window.black_clock.engine_label.toolTip(), "Fairy-Stockfish * 1100")
+        g.engine_manager.engine = Mock(id={"name": "Fairy-Stockfish 14 2022-05-08"})
+        g.engine_manager.loaded_configuration = {
+            "engine_id": "fairy-stockfish",
+            "name": "Fairy-Stockfish 14 2022-05-08",
+            "profile": "level_1300",
+            "settings": {},
+        }
+        g.start_game()
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
+        self.assertEqual(w.white_clock.engine_label.text(), "ALICE")
+        self.assertEqual(w.white_clock.detail_label.text(), "")
+        self.assertEqual(w.black_clock.engine_label.text(), "FAIRY-STOCKFISH")
+        self.assertEqual(w.black_clock.detail_label.text(), "INTERMEDIATE · 1300")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Fairy-Stockfish · Intermediate · 1300")
+
+        # Switching difficulty/engine mid-game updates immediately without requiring restart
+        g.cfg["engine_difficulty"] = "cm_practice"
+        g.cfg["engine_elo"] = 2200
+        g.engine_manager.loaded_configuration = {"engine_id": "stockfish", "name": "Stockfish 17.1", "profile": "cm_practice", "settings": {}}
+        w.black_clock.refresh(g)
+        self.assertEqual(w.black_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(w.black_clock.detail_label.text(), "CM LEVEL · 2200")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Stockfish · CM Level · 2200")
+
+        # Rodent personality shows Rodent IV + personality and Elo
+        g.cfg["engine_difficulty"] = "personality"
+        g.cfg["engine_elo"] = 1400
+        g.engine_manager.loaded_configuration = {
+            "engine_id": "rodent",
+            "profile": "personality",
+            "settings": {"rodent": {"personality": "petrosian"}},
+        }
+        w.black_clock.refresh(g)
+        self.assertEqual(w.black_clock.engine_label.text(), "RODENT IV")
+        self.assertEqual(w.black_clock.detail_label.text(), "PETROSIAN · ~1400")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Petrosian · ~1400")
+
+        # Custom engine strength shows Custom + Elo
+        g.cfg["engine_difficulty"] = "custom"
+        g.cfg["engine_elo"] = 1850
+        g.engine_manager.loaded_configuration = {"engine_id": "stockfish", "name": "Stockfish", "profile": "custom", "settings": {}}
+        w.black_clock.refresh(g)
+        self.assertEqual(w.black_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(w.black_clock.detail_label.text(), "CUSTOM · 1850")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Stockfish · 1850")
+
+        # Switching sides moves the engine label to White and clears Black
+        g.board.push_uci("e2e4")
+        g.switch_sides()
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
+        self.assertEqual(w.white_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(w.white_clock.detail_label.text(), "CUSTOM · 1850")
+        self.assertEqual(w.black_clock.engine_label.text(), "ALICE")
+        self.assertEqual(w.black_clock.detail_label.text(), "")
+
+        # Disabling engine clears the engine label
+        g.set_engine_enabled(False)
+        w.white_clock.refresh(g)
+        self.assertEqual(w.white_clock.engine_label.text(), "ALICE")
+        self.assertEqual(w.white_clock.detail_label.text(), "")
 
     def test_shared_actions_are_borderless_and_resign_the_human_side(self):
         g = self.game
