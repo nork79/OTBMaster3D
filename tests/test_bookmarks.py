@@ -336,6 +336,32 @@ class BookmarkStoreTests(unittest.TestCase):
         self.assertTrue(store.save(collection))
         self.assertIsNone(store.error)
 
+    def test_bookmark_notes_starred_and_tag_roundtrip_and_validation(self):
+        collection = BookmarkCollection()
+        folder = collection.create_folder(collection.root_id, "Study")
+        item = collection.create_bookmark(folder, "Najdorf", capture_position(rules.Board()))
+        node = collection.get(item)
+        self.assertEqual(node["notes"], "")
+        self.assertFalse(node["starred"])
+        self.assertEqual(node["tag"], "")
+
+        collection.set_notes(item, "Watch ...Qxb2 complications.")
+        collection.set_starred(item, True)
+        collection.set_tag(item, "Openings")
+
+        with self.assertRaises(ValueError):
+            collection.set_notes(folder, "not allowed on folder")
+        with self.assertRaises(ValueError):
+            collection.set_starred(item, "yes")
+        with self.assertRaises(ValueError):
+            collection.set_tag(folder, "openings")
+
+        reloaded = BookmarkCollection.from_dict(collection.to_dict())
+        saved = reloaded.get(item)
+        self.assertEqual(saved["notes"], "Watch ...Qxb2 complications.")
+        self.assertTrue(saved["starred"])
+        self.assertEqual(saved["tag"], "openings")
+
 
 if __name__ == "__main__":
     unittest.main()

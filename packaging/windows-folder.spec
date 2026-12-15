@@ -29,6 +29,7 @@ a = Analysis(
         'tests', 'tools', 'Cython', 'cython', 'pytest', 'chess',
     ],
     module_collection_mode={'PySide6':'py','shiboken6':'py'},
+    optimize=1,
     noarchive=False,
 )
 

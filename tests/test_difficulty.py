@@ -60,9 +60,10 @@ class DifficultyTests(unittest.TestCase):
             **{f'level_{rating}': ('fairy-stockfish', rating)
                for rating in (600, 700, 800, 900, 1100, 1300, 1400, 1500)},
             **{f'level_{rating}': ('stockfish', rating)
-               for rating in (1600, 1700, 1800, 1900)},
-            'cm_practice': ('stockfish', 2000),
-            'master': ('stockfish', 2200),
+               for rating in (1600, 1700, 1800, 1900, 2000, 2100)},
+            'cm_practice': ('stockfish', 2200),
+            'fm_practice': ('stockfish', 2300),
+            'master': ('stockfish', 2400),
             'expert': ('stockfish', 2500),
             'full': ('stockfish', None),
         }
@@ -142,7 +143,8 @@ class DifficultyTests(unittest.TestCase):
             candidate = Mock()
             candidate.configuration_snapshot.return_value = {'name': 'Other engine'}
             manager = EngineManager(SimpleNamespace(cfg={'engine_difficulty': 'custom'}))
-            with patch.object(uci.Engine, 'open', return_value=candidate):
+            with patch('otb_chess.services.settings.ENGINE_DIR', Path(folder)), \
+                    patch.object(uci.Engine, 'open', return_value=candidate):
                 ok, message = manager.load(str(path))
             self.assertFalse(ok)
             self.assertIn('Only Stockfish and Fairy-Stockfish', message)

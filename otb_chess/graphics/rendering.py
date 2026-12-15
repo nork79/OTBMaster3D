@@ -277,6 +277,7 @@ class BoardRendering:
                 )
         self.draw_legal_markers()
         self.draw_best_move_arrow()
+        self.draw_user_arrows()
         glPopMatrix()
 
     def draw_legal_markers(self):
@@ -311,6 +312,33 @@ class BoardRendering:
         x1, z1 = 3.5 - chess.square_file(src), chess.square_rank(src) - 3.5
         x2, z2 = 3.5 - chess.square_file(dst), chess.square_rank(dst) - 3.5
         draw_move_arrow(x1, z1, x2, z2)
+
+    def draw_user_arrows(self):
+        arrows = getattr(self, "user_arrows", ()) or ()
+        for arrow in arrows:
+            if not arrow or len(arrow) != 2:
+                continue
+            src, dst = arrow
+            if src is None or dst is None or src == dst:
+                continue
+            x1, z1 = 3.5 - chess.square_file(src), chess.square_rank(src) - 3.5
+            x2, z2 = 3.5 - chess.square_file(dst), chess.square_rank(dst) - 3.5
+            draw_move_arrow(
+                x1, z1, x2, z2,
+                color=(1.0, 0.84, 0.08), alpha=0.84, y=0.068,
+                shaft_half_w=0.10, head_half_w=0.20, head_len=0.39,
+            )
+        drag = getattr(self, "arrow_drag", None)
+        if drag and len(drag) == 2:
+            src, dst = drag
+            if src is not None and dst is not None and src != dst and (src, dst) not in arrows:
+                x1, z1 = 3.5 - chess.square_file(src), chess.square_rank(src) - 3.5
+                x2, z2 = 3.5 - chess.square_file(dst), chess.square_rank(dst) - 3.5
+                draw_move_arrow(
+                    x1, z1, x2, z2,
+                    color=(1.0, 0.84, 0.08), alpha=0.62, y=0.070,
+                    shaft_half_w=0.10, head_half_w=0.20, head_len=0.39,
+                )
 
     def draw_game_piece(self, piece, x, z, lifted=False):
         if piece_hidden_by_blindfold(getattr(self, "blindfold_mode", "off"), piece):

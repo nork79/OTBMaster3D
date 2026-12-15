@@ -39,10 +39,7 @@ class LichessController:
                 "Finish or resign the active Lichess game before loading a historical game.",
             )
             return
-        from otb_chess.ui.lichess_dialog import LichessHistoryDialog
-        dialog = LichessHistoryDialog(self)
-        dialog.exec()
-        dialog.deleteLater()
+        self.open_game_history(initial_tab="lichess")
 
     def load_lichess_history_game(self, summary, pgn_text: str) -> bool:
         if self.game.online_session is not None and self.game.online_session.active:
@@ -67,6 +64,23 @@ class LichessController:
             return False
         loaded = self.import_notation(text, "pgn")
         if loaded:
+            self.game._lichess_loaded_game = True
+            if hasattr(self, "game_history"):
+                self.game_history.save_lichess_summary(
+                    summary, text, server_url=self.lichess.server_url
+                )
+            if self.game._pgn_document is not None:
+                from dataclasses import replace
+                headers = dict(self.game._pgn_document.headers)
+                if not headers.get("White") and getattr(summary, "white_name", ""):
+                    headers["White"] = str(summary.white_name)
+                if not headers.get("Black") and getattr(summary, "black_name", ""):
+                    headers["Black"] = str(summary.black_name)
+                if not headers.get("WhiteElo") and getattr(summary, "white_rating", None) is not None:
+                    headers["WhiteElo"] = str(summary.white_rating)
+                if not headers.get("BlackElo") and getattr(summary, "black_rating", None) is not None:
+                    headers["BlackElo"] = str(summary.black_rating)
+                self.game._pgn_document = replace(self.game._pgn_document, headers=headers)
             if not getattr(self.game, "ply_clocks", None) and getattr(summary, "ply_clocks", None):
                 self.game.ply_clocks = list(summary.ply_clocks)
                 self.game.clocks_disabled = False
@@ -105,6 +119,7 @@ class LichessController:
             try:
                 for event in self.lichess.iter_game_stream(gid):
                     self.lichess_events.put(("stream_event", gid, event))
+                self.lichess_events.put(("stream_closed", gid, None))
             except Exception as exc:
                 self.lichess_events.put(("stream_error", gid, str(exc)))
 
@@ -210,6 +225,18 @@ class LichessController:
         self.engine_toggle.setChecked(False)
         if hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible():
             self.evaluation_graph.close()
+        if hasattr(self, "sidebar_tabs"):
+            self.sidebar_tabs.setCurrentIndex(0)
+            locked_widgets = {
+                getattr(self, name, None)
+                for name in ("engine_panel", "evaluation_graph", "review_panel")
+            }
+            for idx in range(self.sidebar_tabs.count()):
+                if self.sidebar_tabs.widget(idx) in locked_widgets:
+                    self.sidebar_tabs.setTabEnabled(idx, False)
+        self._manual_review_signature = None
+        if hasattr(self, "refresh_game_review"):
+            self.refresh_game_review()
 
     def get_lichess_chat_dialog(self):
         if self.lichess_chat_dialog is None:
@@ -227,11 +254,51 @@ class LichessController:
             else self.game.cfg.get("lichess_username", "")
         )
         dialog = self.get_lichess_chat_dialog()
-        dialog.show_for_game(target.game_id, target.opponent_name, my_username=my_user)
+        dialog.show_for_game(
+            target.game_id,
+            target.opponent_name,
+            my_username=my_user,
+            opponent_title=getattr(target, "opponent_title", ""),
+            opponent_rating=getattr(target, "opponent_rating", None),
+            speed=getattr(target, "speed", "rapid"),
+            rated=bool(getattr(target, "rated", False)),
+        )
+        opp_lookup = (getattr(target, "opponent_id", "") or getattr(target, "opponent_name", "")).strip()
+        if opp_lookup:
+            cache_key = (target.game_id, opp_lookup.lower())
+            cached_dossier = getattr(self, "_lichess_opponent_dossiers", {}).get(cache_key)
+            if cached_dossier is not None:
+                dialog.set_opponent_dossier(cached_dossier, game_id=target.game_id)
+            else:
+                self._request_lichess_opponent_dossier(target.game_id, opp_lookup, getattr(target, "speed", "rapid"))
+
+    def _request_lichess_opponent_dossier(self, game_id: str, username: str, perf_key: str):
+        gid = (game_id or "").strip()
+        opp = (username or "").strip()
+        if not gid or not opp:
+            return
+        in_flight = getattr(self, "_lichess_dossier_in_flight", None)
+        if in_flight is None:
+            in_flight = set()
+            self._lichess_dossier_in_flight = in_flight
+        req_key = (gid, opp.lower())
+        if req_key in in_flight:
+            return
+        in_flight.add(req_key)
+
+        def worker():
+            dossier = None
+            try:
+                dossier = self.lichess.fetch_opponent_dossier(opp, perf_key=perf_key)
+            except Exception:
+                dossier = None
+            self.lichess_events.put(("opponent_dossier", gid, (opp.lower(), dossier)))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def close_lichess_chat(self):
         if self.lichess_chat_dialog is not None:
-            self.lichess_chat_dialog.close()
+            self.lichess_chat_dialog.undock_and_close()
 
     def send_lichess_chat_message(self, game_id: str, text: str):
         gid = (game_id or "").strip()
@@ -254,6 +321,8 @@ class LichessController:
         if self.game.online_session is not None:
             self.game.online_session = None
         self._release_lichess_fair_play_lock()
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def _release_lichess_fair_play_lock(self):
         saved = self._pre_lichess_state
@@ -263,6 +332,9 @@ class LichessController:
         self.analysis_button.setText("Stop analysis" if self.game.analysis_enabled else "Start analysis")
         if hasattr(self, "eval_bar_action"):
             self.eval_bar_action.setEnabled(True)
+        if hasattr(self, "sidebar_tabs"):
+            for idx in range(1, self.sidebar_tabs.count()):
+                self.sidebar_tabs.setTabEnabled(idx, True)
         self.apply_visibility()
         if saved is not None:
             self.game.engine_enabled = bool(saved.get("engine_enabled", True))
@@ -296,6 +368,8 @@ class LichessController:
                     self.game.cfg["lichess_username"] = payload.username
                 if hasattr(self, "lichess_menu"):
                     self.lichess_menu.refresh()
+                elif hasattr(self, "refresh_header_controls"):
+                    self.refresh_header_controls()
                 continue
             if self.lichess_active_game_id and gid != self.lichess_active_game_id:
                 continue
@@ -347,12 +421,49 @@ class LichessController:
                     g.refresh_move_list()
                 g.result_text = f"Lichess move rejected: {payload}"
                 self.statusBar().showMessage(g.result_text)
+            elif kind == "stream_closed":
+                g = self.game
+                session = g.online_session
+                if session is not None and session.active:
+                    ending = g.position.termination()
+                    if ending is not None or g.game_over:
+                        session.status = "finished"
+                        g.game_started = False
+                        g.game_over = True
+                        if ending is not None and not g.result_text:
+                            g.result_text = ending.reason
+                        self._release_lichess_fair_play_lock()
+                        if hasattr(self, "lichess_menu"):
+                            self.lichess_menu.refresh()
             elif kind in ("stream_error", "action_error"):
-                self.game.result_text = str(payload)
-                self.statusBar().showMessage(self.game.result_text)
+                g = self.game
+                g.result_text = str(payload)
+                self.statusBar().showMessage(g.result_text)
+                if kind == "stream_error" and g.online_session is not None and g.online_session.active:
+                    if g.position.termination() is not None or g.game_over:
+                        g.online_session.status = "finished"
+                        g.game_started = False
+                        g.game_over = True
+                        self._release_lichess_fair_play_lock()
+                        if hasattr(self, "lichess_menu"):
+                            self.lichess_menu.refresh()
             elif kind == "chat_failed":
                 if self.lichess_chat_dialog is not None:
                     self.lichess_chat_dialog.set_error(str(payload))
+            elif kind == "opponent_dossier":
+                opp_key, dossier = payload if isinstance(payload, tuple) and len(payload) == 2 else ("", payload)
+                cache_key = (gid, opp_key)
+                in_flight = getattr(self, "_lichess_dossier_in_flight", None)
+                if isinstance(in_flight, set):
+                    in_flight.discard(cache_key)
+                if dossier is not None and opp_key:
+                    cache = getattr(self, "_lichess_opponent_dossiers", None)
+                    if cache is None:
+                        cache = {}
+                        self._lichess_opponent_dossiers = cache
+                    cache[cache_key] = dossier
+                if self.lichess_chat_dialog is not None:
+                    self.lichess_chat_dialog.set_opponent_dossier(dossier, game_id=gid)
 
     def _handle_lichess_stream_event(self, event: dict):
         from datetime import date
@@ -431,6 +542,8 @@ class LichessController:
             self.white_clock.refresh(g)
             self.black_clock.refresh(g)
             self.refresh_game_actions()
+            if hasattr(self, "refresh_header_controls"):
+                self.refresh_header_controls()
             if session.active and session.opponent_is_human:
                 self.open_lichess_chat_window(session)
             else:

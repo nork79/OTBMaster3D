@@ -63,10 +63,14 @@ class SettingsActions:
         self.game.persist()
         if hasattr(self, "moves"):
             self.refresh_moves()
+        if hasattr(self, "review_panel"):
+            self.review_panel.refresh_theme()
 
     def set_mode(self, mode):
         self.game.board_mode_var.set(mode)
         self.game.change_board_mode()
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def set_board_type(self, key):
         if key in BOARD_TYPES:
@@ -83,7 +87,11 @@ class SettingsActions:
         g.fix_orientation = bool(enabled)
         if g.fix_orientation:
             g.right_drag = g.ctrl_left_rotate = g.board_pan_drag = False
+        else:
+            g.arrow_drag = None
         g.persist()
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def apply_visibility(self, *_):
         if not hasattr(self, "focus_action"):
@@ -92,7 +100,10 @@ class SettingsActions:
         if self.sidebar.isVisible() and not self.sidebar_action.isChecked():
             self.sidebar_width = self.sidebar.width()
         self.sidebar.setVisible(self.sidebar_action.isChecked())
-        self.moves_panel.setVisible(not focus)
+        if hasattr(self, "sidebar_tabs"):
+            self.sidebar_tabs.setVisible(not focus)
+        else:
+            self.moves_panel.setVisible(not focus)
         always_static = self.static_evaluation_action.isChecked()
         self.move_list_evaluation.setVisible(always_static)
         self.static_evaluation.setVisible(not always_static)
@@ -100,6 +111,8 @@ class SettingsActions:
         if hasattr(self, "eval_bar") and hasattr(self, "eval_bar_action"):
             self.eval_bar.setVisible(self.eval_bar_action.isChecked() and not online_active)
         self.focus_spacer.setVisible(focus)
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def toggle_static_evaluation(self, enabled):
         self.game.cfg["always_show_static_evaluation"] = enabled
@@ -139,7 +152,7 @@ class SettingsActions:
                 button.setAutoDefault(False)
                 button.setAutoRepeat(True)
                 button.setAccessibleName(f"{'Increase' if step > 0 else 'Decrease'} {label.lower()}")
-                button.clicked.connect(lambda checked=False, s=step: field.stepBy(s))
+                button.clicked.connect(lambda *_, s=step: field.stepBy(s))
                 row.addWidget(button)
             form.addRow(label, row)
             return field
@@ -326,7 +339,7 @@ class SettingsActions:
             row = QHBoxLayout()
             row.addWidget(widget, 1)
             button = QPushButton("Browse…")
-            button.clicked.connect(lambda _, w=widget, f=folder, t=file_filter: browse(w, f, t))
+            button.clicked.connect(lambda *_, w=widget, f=folder, t=file_filter: browse(w, f, t))
             row.addWidget(button)
             form.addRow(label, row)
         form.addRow("Engine plays", side)
@@ -476,10 +489,17 @@ class SettingsActions:
                     return
                 dialog.accept()
                 return
-            for path in (engine.currentText().strip(), book.currentText().strip()):
-                if path and not Path(path).is_file():
-                    QMessageBox.warning(dialog, "File not found", path)
+            engine_text = engine.currentText().strip()
+            if engine_text:
+                from otb_chess.services.engine import is_trusted_engine_path
+                trusted, reason = is_trusted_engine_path(engine_text)
+                if not trusted:
+                    QMessageBox.warning(dialog, "Engine location not allowed", reason)
                     return
+            book_text = book.currentText().strip()
+            if book_text and not Path(book_text).is_file():
+                QMessageBox.warning(dialog, "File not found", book_text)
+                return
             dialog.accept()
 
         buttons.accepted.connect(accept)
@@ -607,6 +627,8 @@ class SettingsActions:
         for key, action in self.sound_profile_actions.items():
             action.setChecked(key == profile)
         g.persist()
+        if hasattr(self, "refresh_header_controls"):
+            self.refresh_header_controls()
 
     def show_controls(self):
         QMessageBox.information(self, "Controls",

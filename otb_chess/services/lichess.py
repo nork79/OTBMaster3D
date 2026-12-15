@@ -31,6 +31,7 @@ LICHESS_SCOPES = "board:play challenge:read challenge:write"
 
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_NDJSON_BYTES = 10 * 1024 * 1024
+MAX_STREAM_LINE_BYTES = 256 * 1024
 MAX_ASSET_BYTES = 2 * 1024 * 1024
 MAX_ERROR_BYTES = 64 * 1024
 MAX_PROTECTED_TOKEN_CHARS = 16384
@@ -110,6 +111,73 @@ def _read_bounded(response, max_bytes: int) -> bytes:
     if len(data) > max_bytes:
         raise ValueError("Response size exceeded safety limit.")
     return data
+
+
+def _iter_bounded_lines(response, max_line_bytes: int = MAX_STREAM_LINE_BYTES):
+    """Yield lines from an HTTP stream while capping each individual line size."""
+    readline = getattr(response, "readline", None)
+    if readline is not None:
+        while True:
+            raw_line = readline(max_line_bytes + 1)
+            if not raw_line:
+                break
+            if len(raw_line) > max_line_bytes:
+                raise ValueError("Stream line exceeded safety limit.")
+            yield raw_line
+    else:
+        for raw_line in response:
+            if len(raw_line) > max_line_bytes:
+                raise ValueError("Stream line exceeded safety limit.")
+            yield raw_line
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Strip Bearer tokens on cross-origin redirects and enforce HTTPS / asset host policies."""
+
+    def __init__(self, *, asset_mode: bool = False, max_redirects: int = 3):
+        super().__init__()
+        self.asset_mode = asset_mode
+        self.max_redirects = max_redirects
+
+    @staticmethod
+    def _origin(parsed) -> tuple[str, str, int]:
+        scheme = parsed.scheme.lower()
+        host = (parsed.hostname or "").lower()
+        port = parsed.port or (443 if scheme == "https" else 80)
+        return scheme, host, port
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        count = int(getattr(req, "_safe_redirect_count", 0)) + 1
+        if count > self.max_redirects:
+            raise urllib.error.HTTPError(req.full_url, code, "Too many redirects.", headers, fp)
+
+        clean = sanitize_external_url(resolved, allow_localhost_http=(not self.asset_mode))
+        if not clean:
+            raise urllib.error.HTTPError(req.full_url, code, "Blocked unsafe redirect target.", headers, fp)
+
+        orig_parsed = urllib.parse.urlparse(req.full_url)
+        dest_parsed = urllib.parse.urlparse(clean)
+        if orig_parsed.scheme.lower() == "https" and dest_parsed.scheme.lower() != "https":
+            raise urllib.error.HTTPError(req.full_url, code, "Blocked HTTPS to HTTP downgrade redirect.", headers, fp)
+
+        if self.asset_mode and not _is_safe_asset_url(clean):
+            raise urllib.error.HTTPError(req.full_url, code, "Blocked redirect to untrusted asset host.", headers, fp)
+
+        redirected = super().redirect_request(req, fp, code, msg, headers, clean)
+        if redirected is None:
+            return None
+        redirected._safe_redirect_count = count
+        if self._origin(orig_parsed) != self._origin(dest_parsed):
+            for header_map in (redirected.headers, redirected.unredirected_hdrs):
+                for key in list(header_map.keys()):
+                    if key.lower() == "authorization":
+                        del header_map[key]
+        return redirected
+
+
+_SAFE_API_OPENER = urllib.request.build_opener(_SafeRedirectHandler(asset_mode=False))
+_SAFE_ASSET_OPENER = urllib.request.build_opener(_SafeRedirectHandler(asset_mode=True))
 
 # Common time controls from settings.TIME_CONTROLS.
 # Direct challenges (/api/challenge/*) accept Blitz, Rapid, and Classical (Bullet/Hyperbullet are not supported).
@@ -282,6 +350,14 @@ class LichessGameSession:
         if self.my_color is False:
             return self.white_title
         return ""
+
+    @property
+    def opponent_rating(self) -> int | None:
+        if self.my_color is True:
+            return self.black_rating
+        if self.my_color is False:
+            return self.white_rating
+        return None
 
     @property
     def opponent_is_bot(self) -> bool:
@@ -544,6 +620,19 @@ class LichessAccount:
         )
 
 
+@dataclass(frozen=True)
+class LichessOpponentDossier:
+    """Rich opponent profile, ratings, streak, and recent-form snapshot for live game chat."""
+
+    account: LichessAccount
+    assets: dict[str, bytes] = field(default_factory=dict)
+    perf_key: str = "rapid"
+    current_streak: int = 0
+    best_win_streak: int = 0
+    peak_rating: int | None = None
+    recent_results: tuple[str, ...] = ()
+
+
 def format_bot_summary(bot: LichessAccount) -> str:
     """Format a Lichess bot account for the challenge dropdown as 'BotName: Bullet X, Blitz Y, Rapid Z, Classical W'."""
     parts = []
@@ -604,6 +693,8 @@ def parse_cli_login_args(argv=None) -> tuple[LichessLoginParameters | None, list
     client_id = known.lichess_client_id if known.lichess_client_id is not None else env_client_id
     username = known.lichess_username
     if any(v is not None for v in (token, url, client_id, username)):
+        if known.lichess_token is not None:
+            log.warning("Passing a Lichess token via --lichess-token exposes it in process listings; prefer OAuth or OTB_LICHESS_TOKEN.")
         return LichessLoginParameters(
             server_url=url or settings.DEFAULT_LICHESS_URL,
             client_id=client_id or settings.DEFAULT_LICHESS_CLIENT_ID,
@@ -786,15 +877,37 @@ def load_stored_auth(path: Path | None = None, *, protector: CredentialProtector
             log.warning("Stored Lichess credentials have an incompatible or missing protection scheme.")
             return None
         try:
-            token = active_protector.unprotect(encrypted_token).strip()
+            raw_secret = active_protector.unprotect(encrypted_token).strip()
         except CredentialProtectionError as exc:
             log.warning("Stored Lichess credentials could not be decrypted: %s", exc)
             return None
-        if not token:
+        if not raw_secret:
             log.warning("Stored Lichess credentials decrypted to an empty token.")
             return None
         resolved = dict(data)
-        resolved["token"] = token
+        if raw_secret.startswith("{"):
+            try:
+                envelope = json.loads(raw_secret)
+            except ValueError:
+                log.warning("Stored Lichess credential envelope is malformed.")
+                return None
+            if not isinstance(envelope, dict):
+                log.warning("Stored Lichess credential envelope has an invalid format.")
+                return None
+            token = str(envelope.get("t") or "").strip()
+            bound_url = sanitize_external_url(str(envelope.get("u") or ""), allow_localhost_http=True)
+            if not token or not bound_url:
+                log.warning("Stored Lichess credential envelope is incomplete.")
+                return None
+            bound_url = bound_url.rstrip("/")
+            outer_url = str(data.get("server_url") or "").strip().rstrip("/")
+            if outer_url and outer_url != bound_url:
+                log.warning("Stored Lichess server_url does not match encrypted credential binding.")
+                return None
+            resolved["token"] = token
+            resolved["server_url"] = bound_url
+        else:
+            resolved["token"] = raw_secret
         return resolved
 
     legacy_token = data.get("token")
@@ -835,14 +948,17 @@ def save_stored_auth(token: str, account: LichessAccount | None = None,
         log.warning("Lichess credentials could not be saved: access token is empty.")
         return False
     active_protector = protector or get_default_credential_protector()
+    clean_server = sanitize_external_url(str(server_url or settings.DEFAULT_LICHESS_URL), allow_localhost_http=True)
+    clean_server = (clean_server or settings.DEFAULT_LICHESS_URL).rstrip("/")
     temporary = None
     try:
-        encrypted_token = active_protector.protect(clean_token)
+        envelope = json.dumps({"t": clean_token, "u": clean_server}, separators=(",", ":"))
+        encrypted_token = active_protector.protect(envelope)
         payload = json.dumps({
             "version": 2,
             "token_scheme": active_protector.scheme,
             "encrypted_token": encrypted_token,
-            "server_url": server_url.rstrip("/"),
+            "server_url": clean_server,
             "client_id": client_id.strip(),
             "account": account.to_dict() if account is not None else None,
         }, indent=2)
@@ -878,11 +994,25 @@ def clear_stored_auth(path: Path | None = None) -> bool:
 
 class _OAuthCallbackServer(HTTPServer):
     allow_reuse_address = True
+    timeout = 1.0
 
     def __init__(self, server_address, RequestHandlerClass):
         super().__init__(server_address, RequestHandlerClass)
         self.oauth_result: dict[str, str] = {}
         self.received_event = threading.Event()
+        self._stopped = False
+        self._requests_handled = 0
+
+    def process_request(self, request, client_address):
+        self._requests_handled += 1
+        super().process_request(request, client_address)
+
+    def serve_until_callback(self, max_requests: int = 10):
+        while not self.received_event.is_set() and not self._stopped and self._requests_handled < max_requests:
+            try:
+                self.handle_request()
+            except OSError:
+                break
 
     def record_callback(self, code: str = "", state: str = "", error: str = "", error_description: str = ""):
         self.oauth_result = {
@@ -952,7 +1082,8 @@ class LichessClient:
         self.client_id = (client_id or settings.DEFAULT_LICHESS_CLIENT_ID).strip()
         self.token = (token or "").strip()
         self.account = account
-        self._opener = opener or urllib.request.urlopen
+        self._opener = opener or _SAFE_API_OPENER.open
+        self._asset_opener = opener or _SAFE_ASSET_OPENER.open
         self._oauth_server: _OAuthCallbackServer | None = None
         self._active_seek_response = None
         self._seek_cancelled = threading.Event()
@@ -1065,6 +1196,7 @@ class LichessClient:
             server = self._oauth_server
             self._oauth_server = None
         if server is not None:
+            server._stopped = True
             server.received_event.set()
             try:
                 server.server_close()
@@ -1101,7 +1233,7 @@ class LichessClient:
                 query += "&" + urllib.parse.urlencode({"username": params.username.strip()})
             auth_url = f"{self.server_url}/oauth?{query}"
 
-            thread = threading.Thread(target=server.handle_request, daemon=True)
+            thread = threading.Thread(target=server.serve_until_callback, daemon=True)
             thread.start()
             open_browser(auth_url)
 
@@ -1113,7 +1245,7 @@ class LichessClient:
             if result.get("error"):
                 desc = result.get("error_description") or result["error"]
                 raise ValueError(f"Lichess authorization failed: {desc}")
-            if result.get("state") != state or not result.get("code"):
+            if not secrets.compare_digest(str(result.get("state") or ""), state) or not result.get("code"):
                 raise ValueError("Invalid OAuth callback state from Lichess.")
 
             token_response = self._request_json(
@@ -1223,6 +1355,37 @@ class LichessClient:
         except urllib.error.URLError as exc:
             raise ValueError(f"Could not connect to Lichess ({exc.reason}).") from None
 
+    def _download_account_assets(
+        self,
+        account: LichessAccount,
+        *,
+        timeout: float = 6.0,
+    ) -> dict[str, bytes]:
+        """Download safe, size-bounded avatar/flair/flag assets for a Lichess account."""
+        assets: dict[str, bytes] = {}
+        downloaded_by_url: dict[str, bytes] = {}
+        for key, asset_url in account.asset_urls().items():
+            if not _is_safe_asset_url(asset_url):
+                continue
+            if asset_url in downloaded_by_url:
+                assets[key] = downloaded_by_url[asset_url]
+                continue
+            try:
+                request = urllib.request.Request(
+                    asset_url,
+                    headers={"User-Agent": self.user_agent, "Accept": "image/*,*/*;q=0.8"},
+                    method="GET",
+                )
+                opener = self._opener if self._opener is not _SAFE_API_OPENER.open else self._asset_opener
+                with opener(request, timeout=timeout) as response:
+                    raw = _read_bounded(response, MAX_ASSET_BYTES)
+                    if raw:
+                        downloaded_by_url[asset_url] = raw
+                        assets[key] = raw
+            except Exception:
+                continue
+        return assets
+
     def fetch_bot_details_and_assets(self, bot: LichessAccount, *,
                                      timeout: float = 6.0) -> tuple[LichessAccount, dict[str, bytes]]:
         """Enrich a bot's Lichess profile if needed and fetch its Lichess visual assets (avatar, flair, flag)."""
@@ -1238,29 +1401,104 @@ class LichessClient:
                     enriched = LichessAccount.from_api(user_payload)
             except Exception:
                 enriched = bot
+        return enriched, self._download_account_assets(enriched, timeout=timeout)
 
-        assets: dict[str, bytes] = {}
-        downloaded_by_url: dict[str, bytes] = {}
-        for key, asset_url in enriched.asset_urls().items():
-            if not _is_safe_asset_url(asset_url):
-                continue
-            if asset_url in downloaded_by_url:
-                assets[key] = downloaded_by_url[asset_url]
-                continue
-            try:
-                request = urllib.request.Request(
-                    asset_url,
-                    headers={"User-Agent": self.user_agent, "Accept": "image/*,*/*;q=0.8"},
-                    method="GET",
-                )
-                with self._opener(request, timeout=timeout) as response:
-                    raw = _read_bounded(response, MAX_ASSET_BYTES)
-                    if raw:
-                        downloaded_by_url[asset_url] = raw
-                        assets[key] = raw
-            except Exception:
-                continue
-        return enriched, assets
+    def fetch_opponent_dossier(
+        self,
+        username: str,
+        *,
+        perf_key: str = "rapid",
+        timeout: float = 6.0,
+    ) -> LichessOpponentDossier | None:
+        """Fetch opponent profile, assets, active-speed streak/peak, and recent form."""
+        raw_user = (username or "").strip()
+        if not raw_user:
+            return None
+        try:
+            clean_user = validate_lichess_username(raw_user)
+        except ValueError:
+            return None
+
+        encoded_user = urllib.parse.quote(clean_user, safe="")
+        try:
+            user_payload = self._request_json("GET", f"/api/user/{encoded_user}", timeout=timeout)
+        except Exception:
+            return None
+        if not isinstance(user_payload, dict) or not user_payload.get("username"):
+            return None
+
+        account = LichessAccount.from_api(user_payload)
+        assets = self._download_account_assets(account, timeout=timeout)
+
+        perf_clean = (perf_key or "rapid").strip().lower()
+        if perf_clean not in ("ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"):
+            perf_clean = "rapid"
+
+        current_streak = 0
+        best_win_streak = 0
+        peak_rating: int | None = None
+        try:
+            perf_payload = self._request_json(
+                "GET",
+                f"/api/user/{encoded_user}/perf/{urllib.parse.quote(perf_clean, safe='')}",
+                timeout=timeout,
+            )
+            if isinstance(perf_payload, dict):
+                stat = perf_payload.get("stat") if isinstance(perf_payload.get("stat"), dict) else {}
+                highest = stat.get("highest") if isinstance(stat.get("highest"), dict) else {}
+                if isinstance(highest.get("int"), int):
+                    peak_rating = int(highest["int"])
+                r_streak = stat.get("resultStreak") if isinstance(stat.get("resultStreak"), dict) else {}
+                win_s = r_streak.get("win") if isinstance(r_streak.get("win"), dict) else {}
+                loss_s = r_streak.get("loss") if isinstance(r_streak.get("loss"), dict) else {}
+                win_cur = win_s.get("cur") if isinstance(win_s.get("cur"), dict) else {}
+                loss_cur = loss_s.get("cur") if isinstance(loss_s.get("cur"), dict) else {}
+                win_max = win_s.get("max") if isinstance(win_s.get("max"), dict) else {}
+                if isinstance(win_max.get("v"), int):
+                    best_win_streak = max(0, int(win_max["v"]))
+                w_cur_v = int(win_cur["v"]) if isinstance(win_cur.get("v"), int) else 0
+                l_cur_v = int(loss_cur["v"]) if isinstance(loss_cur.get("v"), int) else 0
+                if w_cur_v > 0:
+                    current_streak = w_cur_v
+                elif l_cur_v > 0:
+                    current_streak = -l_cur_v
+        except Exception:
+            pass
+
+        recent_results: list[str] = []
+        try:
+            recent_games = self.fetch_user_games(
+                clean_user, max_games=5, perf_type=perf_clean, timeout=timeout
+            )
+            low_user = account.username.lower()
+            for g in recent_games:
+                res = g.result_label
+                if res == "*":
+                    continue
+                is_white = low_user in g.white_name.lower().split()
+                is_black = low_user in g.black_name.lower().split()
+                if not is_white and not is_black:
+                    continue
+                if res == "1/2-1/2":
+                    recent_results.append("D")
+                elif (res == "1-0" and is_white) or (res == "0-1" and is_black):
+                    recent_results.append("W")
+                else:
+                    recent_results.append("L")
+        except Exception:
+            pass
+
+        # Reverse so oldest -> newest (rightmost dot is latest game)
+        recent_tuple = tuple(reversed(recent_results[:5]))
+        return LichessOpponentDossier(
+            account=account,
+            assets=assets,
+            perf_key=perf_clean,
+            current_streak=current_streak,
+            best_win_streak=best_win_streak,
+            peak_rating=peak_rating,
+            recent_results=recent_tuple,
+        )
 
     def create_challenge(self, options: LichessChallengeOptions) -> dict:
         """Issue a direct player/bot challenge using common time controls."""
@@ -1428,7 +1666,7 @@ class LichessClient:
             with self._opener(request, timeout=timeout) as response:
                 with self._lock:
                     self._active_seek_response = response
-                for raw_line in response:
+                for raw_line in _iter_bounded_lines(response):
                     if state.cancelled.is_set() or self._seek_cancelled.is_set():
                         return None
                     if state.matched_event.is_set() and state.matched_game_id:
@@ -1519,7 +1757,7 @@ class LichessClient:
                     self._event_stream_response = response
                 if ready_event is not None:
                     ready_event.set()
-                for raw_line in response:
+                for raw_line in _iter_bounded_lines(response):
                     line = raw_line.decode("utf-8", errors="replace").strip() if isinstance(raw_line, bytes) else str(raw_line).strip()
                     if not line:
                         continue
@@ -1565,7 +1803,7 @@ class LichessClient:
             with self._opener(request, timeout=timeout) as response:
                 with self._lock:
                     self._game_stream_response = response
-                for raw_line in response:
+                for raw_line in _iter_bounded_lines(response):
                     if self._game_stream_cancelled.is_set():
                         return
                     line = raw_line.decode("utf-8", errors="replace").strip() if isinstance(raw_line, bytes) else str(raw_line).strip()

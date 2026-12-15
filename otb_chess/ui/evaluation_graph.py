@@ -3,7 +3,7 @@ import math
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QLabel, QWidget
 
 from otb_chess.core.evaluation import evaluate_position
 from otb_chess.chess_backend import rules as chess
@@ -49,12 +49,12 @@ def _parse_bar_evaluation(text: str) -> tuple[float, str]:
 
 
 class EvaluationBar(QWidget):
-    """Lichess-style vertical evaluation bar reflecting the Move List score."""
+    """Modern vertical evaluation bar with rounded track and unclipped floating score pill."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("evaluationBar")
-        self.setFixedWidth(17)
+        self.setFixedWidth(44)
         self.setMinimumHeight(180)
         self.score_text = ""
         self.badge_text = ""
@@ -93,47 +93,71 @@ class EvaluationBar(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(0.5, 0.5, max(1.0, self.width() - 1.0), max(1.0, self.height() - 1.0))
-        white_color = QColor("#e8e6e3")
-        black_color = QColor("#262421")
-        if self.facing == "white":
-            black_h = rect.height() * (1.0 - self.white_ratio)
-            painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), black_h), black_color)
-            painter.fillRect(
-                QRectF(rect.left(), rect.top() + black_h, rect.width(), rect.height() - black_h),
-                white_color,
-            )
-            badge_at_bottom = self.white_ratio >= 0.5
-        else:
-            white_h = rect.height() * self.white_ratio
-            painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), white_h), white_color)
-            painter.fillRect(
-                QRectF(rect.left(), rect.top() + white_h, rect.width(), rect.height() - white_h),
-                black_color,
-            )
-            badge_at_bottom = self.white_ratio < 0.5
 
-        mid_y = rect.center().y()
-        painter.setPen(QPen(QColor(180, 120, 70, 170), 1.2))
-        painter.drawLine(QPointF(rect.left(), mid_y), QPointF(rect.right(), mid_y))
+        margin_y = 8.0
+        track_w = 14.0
+        track_x = (self.width() - track_w) / 2.0
+        track_h = max(24.0, self.height() - 2.0 * margin_y)
+        track = QRectF(track_x, margin_y, track_w, track_h)
+        radius = track_w / 2.0
+
+        white_color = QColor("#edeae5")
+        black_color = QColor("#232730")
+        border_color = QColor("#414b5b")
+
+        clip_path = QPainterPath()
+        clip_path.addRoundedRect(track, radius, radius)
+
+        painter.save()
+        painter.setClipPath(clip_path)
+        if self.facing == "white":
+            split_y = track.top() + track.height() * (1.0 - self.white_ratio)
+            painter.fillRect(QRectF(track.left(), track.top(), track.width(), split_y - track.top()), black_color)
+            painter.fillRect(QRectF(track.left(), split_y, track.width(), track.bottom() - split_y), white_color)
+        else:
+            split_y = track.top() + track.height() * self.white_ratio
+            painter.fillRect(QRectF(track.left(), track.top(), track.width(), split_y - track.top()), white_color)
+            painter.fillRect(QRectF(track.left(), split_y, track.width(), track.bottom() - split_y), black_color)
+
+        # Center 0.00 reference tick
+        mid_y = track.center().y()
+        painter.setPen(QPen(QColor(213, 148, 74, 190), 1.4))
+        painter.drawLine(QPointF(track.left(), mid_y), QPointF(track.right(), mid_y))
+        painter.restore()
+
+        painter.setPen(QPen(border_color, 1.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(clip_path)
 
         if self.badge_text:
-            font = QFont(self.font())
-            font.setPointSizeF(5.5)
-            font.setBold(True)
-            painter.setFont(font)
-            white_advantage = self.white_ratio >= 0.5
-            painter.setPen(black_color if white_advantage else white_color)
-            text_rect = (
-                QRectF(rect.left(), rect.bottom() - 16, rect.width(), 14)
-                if badge_at_bottom
-                else QRectF(rect.left(), rect.top() + 2, rect.width(), 14)
-            )
-            painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, self.badge_text)
+            pill_w = max(32.0, self.width() - 4.0)
+            pill_h = 20.0
+            pill_x = (self.width() - pill_w) / 2.0
+            pill_y = max(track.top() + 2.0, min(track.bottom() - pill_h - 2.0, split_y - pill_h / 2.0))
+            pill_rect = QRectF(pill_x, pill_y, pill_w, pill_h)
 
-        painter.setPen(QPen(QColor("#4a4744"), 1.0))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(rect)
+            white_advantage = self.white_ratio >= 0.5
+            pill_bg = QColor("#f3f1ed") if white_advantage else QColor("#232730")
+            pill_fg = QColor("#171b22") if white_advantage else QColor("#f3f1ed")
+            pill_border = QColor("#b8b2a6") if white_advantage else QColor("#596578")
+
+            pill_path = QPainterPath()
+            pill_path.addRoundedRect(pill_rect, 6.0, 6.0)
+            painter.fillPath(pill_path, pill_bg)
+            painter.setPen(QPen(pill_border, 1.0))
+            painter.drawPath(pill_path)
+
+            font = QFont(self.font())
+            font.setBold(True)
+            pt = 7.5
+            font.setPointSizeF(pt)
+            painter.setFont(font)
+            while pt > 5.5 and painter.fontMetrics().horizontalAdvance(self.badge_text) > pill_w - 6.0:
+                pt -= 0.5
+                font.setPointSizeF(pt)
+                painter.setFont(font)
+            painter.setPen(pill_fg)
+            painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, self.badge_text)
 
 
 class EvaluationChart(QWidget):
@@ -143,23 +167,23 @@ class EvaluationChart(QWidget):
         super().__init__(parent)
         self.values = []
         self.current = 0
-        self.setMinimumSize(320, 180)
+        self.setMinimumSize(220, 160)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName('Stockfish evaluation by move; click to review a position')
 
     def plot_rect(self):
-        return QRectF(52, 20, max(1, self.width()-72), max(1, self.height()-58))
+        return QRectF(36, 14, max(1, self.width() - 48), max(1, self.height() - 42))
 
     def point(self, index, value, limit):
         rect = self.plot_rect()
-        return QPointF(rect.left()+rect.width()*index/max(1,len(self.values)-1),
-                       rect.center().y()-rect.height()*.5*value/limit)
+        return QPointF(rect.left() + rect.width() * index / max(1, len(self.values) - 1),
+                       rect.center().y() - rect.height() * 0.5 * value / limit)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.values:
             rect = self.plot_rect()
-            fraction = max(0, min(1, (event.position().x()-rect.left())/rect.width()))
-            self.selected.emit(round(fraction*(len(self.values)-1)))
+            fraction = max(0, min(1, (event.position().x() - rect.left()) / rect.width()))
+            self.selected.emit(round(fraction * (len(self.values) - 1)))
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -167,57 +191,95 @@ class EvaluationChart(QWidget):
         rect = self.plot_rect()
         ink = self.palette().text().color()
         grid = QColor(ink)
-        grid.setAlpha(55)
+        grid.setAlpha(45)
+        axis_font = QFont(self.font())
+        axis_font.setPointSizeF(8.0)
+        painter.setFont(axis_font)
         finite = [abs(value) for value in self.values if math.isfinite(value)]
         limit = max(1, math.ceil(max(finite, default=0)))
-        for value in (-limit,0,limit):
-            y = self.point(0,value,limit).y()
-            painter.setPen(QPen(grid,1))
-            painter.drawLine(QPointF(rect.left(),y),QPointF(rect.right(),y))
+        for value in (-limit, 0, limit):
+            y = self.point(0, value, limit).y()
+            pen = QPen(QColor(213, 148, 74, 120) if value == 0 else grid, 1.0)
+            if value == 0:
+                pen.setStyle(Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
             painter.setPen(ink)
-            painter.drawText(QRectF(0,y-10,46,20),Qt.AlignmentFlag.AlignRight,f'{value:+.0f}')
-        painter.drawText(QRectF(rect.left(),rect.bottom()+8,70,22),'Start')
-        painter.drawText(QRectF(rect.right()-110,rect.bottom()+8,110,22),
-                         Qt.AlignmentFlag.AlignRight,f'{max(0,len(self.values)-1)} plies')
+            painter.drawText(QRectF(0, y - 9, 30, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f'{value:+.0f}')
+        painter.drawText(QRectF(rect.left(), rect.bottom() + 6, 60, 18), 'Start')
+        painter.drawText(QRectF(rect.right() - 90, rect.bottom() + 6, 90, 18),
+                         Qt.AlignmentFlag.AlignRight, f'{max(0, len(self.values) - 1)} plies')
         if not self.values:
             return
-        path = QPainterPath()
-        points = [self.point(i,max(-limit,min(limit,v)),limit) for i,v in enumerate(self.values)]
-        path.moveTo(points[0])
+        points = [self.point(i, max(-limit, min(limit, v)), limit) for i, v in enumerate(self.values)]
+        zero_y = rect.center().y()
+        curve = QPainterPath()
+        curve.moveTo(points[0])
         for point in points[1:]:
-            path.lineTo(point)
-        painter.setPen(QPen(QColor('#dba35e'),2.2))
-        painter.drawPath(path)
-        point = points[min(self.current,len(points)-1)]
-        painter.setPen(QPen(ink,1,Qt.PenStyle.DashLine))
-        painter.drawLine(QPointF(point.x(),rect.top()),QPointF(point.x(),rect.bottom()))
-        painter.setBrush(QColor('#dba35e'))
+            curve.lineTo(point)
+
+        # Subtle area fill relative to the 0.00 midline
+        area = QPainterPath(curve)
+        area.lineTo(QPointF(points[-1].x(), zero_y))
+        area.lineTo(QPointF(points[0].x(), zero_y))
+        area.closeSubpath()
+        painter.save()
+        painter.setClipRect(QRectF(rect.left(), rect.top(), rect.width(), zero_y - rect.top()))
+        painter.fillPath(area, QColor(232, 234, 240, 58))
+        painter.restore()
+        painter.save()
+        painter.setClipRect(QRectF(rect.left(), zero_y, rect.width(), rect.bottom() - zero_y))
+        painter.fillPath(area, QColor(17, 23, 32, 110))
+        painter.restore()
+
+        painter.setPen(QPen(QColor('#e5a65c'), 2.0))
+        painter.drawPath(curve)
+        point = points[min(self.current, len(points) - 1)]
+        painter.setPen(QPen(QColor('#e5a65c'), 1.1, Qt.PenStyle.DashLine))
+        painter.drawLine(QPointF(point.x(), rect.top()), QPointF(point.x(), rect.bottom()))
+        painter.setBrush(QColor('#e5a65c'))
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(point,4,4)
+        painter.drawEllipse(point, 4.0, 4.0)
 
 
-class EvaluationGraph(QDialog):
+class EvaluationGraph(QWidget):
+    """Docked Evaluation Graph tab panel (clickable move-by-move Stockfish advantage chart)."""
+
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
+        self.setObjectName('evaluationGraphPanel')
         self.signature = None
         self._scores_version = -1
         self.labels = []
-        self.setWindowTitle('Evaluation Graph')
-        self.resize(580,300)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel('Stockfish evaluation · pawns · positive favours White'))
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+        subtitle = QLabel('Stockfish evaluation · pawns (+ favours White)')
+        subtitle.setObjectName('hint')
+        subtitle.setWordWrap(True)
+        layout.addWidget(subtitle)
         self.chart = EvaluationChart(self)
-        layout.addWidget(self.chart,1)
+        layout.addWidget(self.chart, 1)
         self.position_label = QLabel()
         self.position_label.setWordWrap(True)
         layout.addWidget(self.position_label)
-        layout.addWidget(QLabel('Click to review a position. Live play pauses; Resume clock continues play.'))
+        tip = QLabel('Click anywhere on the graph to jump to that move.')
+        tip.setObjectName('hint')
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
         self.chart.selected.connect(self.select_ply)
         self.timer = QTimer(self)
         self.timer.setInterval(250)
         self.timer.timeout.connect(self.refresh)
         self.refresh()
+
+    def close(self):
+        self.timer.stop()
+        tabs = getattr(self.owner, 'sidebar_tabs', None)
+        if tabs is not None and tabs.currentWidget() is self:
+            tabs.setCurrentIndex(0)
+        return super().close()
 
     def showEvent(self, event):
         self.refresh()

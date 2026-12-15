@@ -1,5 +1,5 @@
 #define AppName "OTBMaster3D"
-#define AppVersion "1.9.5"
+#define AppVersion "2.4.3"
 
 [Setup]
 AppId={{5E090E3F-4FD2-4E88-B0BE-81A3C7347D19}
@@ -25,7 +25,7 @@ WizardStyle=modern
 DisableProgramGroupPage=yes
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=1.9.5.0
+VersionInfoVersion=2.4.3.0
 
 [Types]
 Name: "full"; Description: "Full installation (OTBMaster3D + standalone GPLv3 chess engines)"

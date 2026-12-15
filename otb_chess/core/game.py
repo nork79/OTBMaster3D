@@ -111,9 +111,9 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         )
         self.background_image_path = self.cfg.get("background_image", "")
         from otb_chess.graphics.backgrounds import BACKGROUNDS
-        self.background_style = self.cfg.get("background_style", "solid")
+        self.background_style = self.cfg.get("background_style", "otb_studio")
         if self.background_style not in BACKGROUNDS:
-            self.background_style = "solid"
+            self.background_style = "otb_studio"
         self.background_preset_key = None
         self.background_texture = None
         self.background_texture_size = None
@@ -138,6 +138,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.selected = self.drag_piece = self.drag_world = self.left_down_pos = None
         self.hint_squares = ()
         self.best_move_arrow = None
+        self.user_arrows = []
+        self.arrow_drag = None
         self.was_drag = False
         self.right_drag = False
         self.ctrl_left_rotate = False
@@ -180,6 +182,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.pending_engine_error = None
         self.book_path = self.cfg.get("book_path", "")
         self.online_session = None
+        self._lichess_loaded_game = False
         self.last_local_uci_move = None
         self.premove = None
         self.ui = None
@@ -440,7 +443,15 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             play_sound(path)
 
     def switch_sides(self):
-        if not self.engine_enabled or self.engine_side is None or self.engine_manager.engine is None or self.game_over:
+        has_engine_player = (
+            self.engine_enabled
+            and self.engine_side is not None
+            and self.engine_manager.engine is not None
+        )
+        if not has_engine_player:
+            self.flip_board()
+            return
+        if self.game_over:
             return
         self.return_to_live()
         self.update_clock()
@@ -466,6 +477,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
                     headers[black] = old_white
             self._pgn_document = replace(self._pgn_document, headers=headers)
         self.engine_side_var.set("White" if self.engine_side else "Black")
+        self.set_board_facing("black" if self.engine_side else "white")
         self.last_clock_tick = time.perf_counter()
         self.result_text = "Sides switched - clocks paused"
 
@@ -489,6 +501,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.game_started = True
         self.selected = None
         self.premove = None
+        self.clear_arrows()
         self.game_over = False
         self.awaiting_clock_press = False
         self.awaiting_clock_color = None
@@ -500,13 +513,17 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
 
     def reset_board(self):
         self.online_session = None
+        self._lichess_loaded_game = False
         self._declared_result = None
         self._review_live = self._pgn_document = None
+        self._pgn_imported = False
+        self._pgn_user_edited = False
         self.position.reset()
         self.clock_history.clear()
         self.ply_clocks = [(float(self.white_time), float(self.black_time))]
         self.selected = None
         self.premove = None
+        self.clear_arrows()
         self.game_started = False
         self.game_over = False
         self.clock_paused = False
@@ -517,9 +534,12 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
 
     def start_game(self, starting_fen=None):
         self.online_session = None
+        self._lichess_loaded_game = False
         self.premove = None
+        self.clear_arrows()
         setup_details = (self.game_details() if self._pgn_document is not None
                          and not self.game_started and not self.game_over and not self.board.move_stack else None)
+        was_user_edited = bool(setup_details is not None and getattr(self, "_pgn_user_edited", False))
         starting_position = ChessPosition(starting_fen) if starting_fen is not None else ChessPosition()
         if not starting_position.is_valid():
             raise ValueError("The starting position is not valid")
@@ -568,6 +588,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.initialize_game_details()
         if setup_details is not None:
             self.set_game_details(setup_details)
+        self._pgn_user_edited = was_user_edited
+        self._pgn_imported = False
         self.book_path = self.book_var.get()
         self.play_game_sound(self.sound_game_start)
         self.refresh_move_list()

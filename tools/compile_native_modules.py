@@ -7,12 +7,15 @@ modules are compiled to native x64 extension modules with no debug symbols (.pdb
 from __future__ import annotations
 
 import argparse
+import ast
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import getpass
 import hashlib
 import importlib.machinery
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -96,10 +99,96 @@ def _python_build_paths() -> tuple[Path, Path]:
     return include_dir, libs_dir
 
 
+def _is_docstring_stmt(stmt: ast.stmt) -> bool:
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Constant)
+        and isinstance(stmt.value.value, str)
+    )
+
+
+class _StripAndOptimizeAST(ast.NodeTransformer):
+    """Remove docstrings, asserts, and __debug__ branches before Cythonization."""
+
+    def _clean_body(self, body: list[ast.stmt], *, strip_docstring: bool = False) -> list[ast.stmt]:
+        stmts = list(body)
+        if strip_docstring and stmts and _is_docstring_stmt(stmts[0]):
+            stmts.pop(0)
+        cleaned: list[ast.stmt] = []
+        for stmt in stmts:
+            if isinstance(stmt, ast.Assert):
+                continue
+            if (
+                isinstance(stmt, ast.If)
+                and isinstance(stmt.test, ast.Name)
+                and stmt.test.id == "__debug__"
+            ):
+                for alt in stmt.orelse:
+                    visited = self.visit(alt)
+                    if isinstance(visited, list):
+                        cleaned.extend(visited)
+                    elif visited is not None:
+                        cleaned.append(visited)
+                continue
+            visited = self.visit(stmt)
+            if isinstance(visited, list):
+                cleaned.extend(visited)
+            elif visited is not None:
+                cleaned.append(visited)
+        return cleaned or [ast.Pass()]
+
+    def visit_Module(self, node: ast.Module) -> ast.Module:
+        node.body = self._clean_body(node.body, strip_docstring=True)
+        return node
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        node.body = self._clean_body(node.body, strip_docstring=True)
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        node.body = self._clean_body(node.body, strip_docstring=True)
+        return node
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef:
+        node.body = self._clean_body(node.body, strip_docstring=True)
+        return node
+
+
+def _stage_obfuscated_source(src_path: Path, dst_path: Path) -> Path:
+    source_text = src_path.read_text(encoding="utf-8")
+    tree = ast.parse(source_text, filename=str(src_path))
+    stripped = _StripAndOptimizeAST().visit(tree)
+    ast.fix_missing_locations(stripped)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    dst_path.write_text(ast.unparse(stripped) + "\n", encoding="utf-8")
+    return dst_path
+
+
+_PYX_FILE_TABLE_RE = re.compile(
+    r"(static\s+const\s+char\s*\*\s*const\s+__pyx_f\[\]\s*=\s*\{)(.*?)(\};)",
+    re.DOTALL,
+)
+
+
+def _scrub_c_source_paths(c_path: Path, opaque_id: str) -> None:
+    text = c_path.read_text(encoding="utf-8", errors="replace")
+
+    def _replace_table(match: re.Match[str]) -> str:
+        inner = re.sub(r'"[^"]*"', f'"{opaque_id}"', match.group(2))
+        return match.group(1) + inner + match.group(3)
+
+    scrubbed = _PYX_FILE_TABLE_RE.sub(_replace_table, text)
+    if scrubbed != text:
+        c_path.write_text(scrubbed, encoding="utf-8")
+
+
 def _cythonize_one(
     mod_name: str,
     src_path: Path,
     c_dir: Path,
+    *,
+    stage_dir: Path | None = None,
+    opaque_id: str | None = None,
 ) -> Path:
     from Cython.Compiler import Options
     from Cython.Compiler.Main import CompilationOptions, compile as cython_compile
@@ -107,7 +196,13 @@ def _cythonize_one(
     Options.docstrings = False
     Options.embed_pos_in_docstring = False
 
-    c_path = c_dir / (mod_name.replace(".", "_") + ".c")
+    compile_src = src_path
+    if stage_dir is not None:
+        staged = stage_dir / src_path.relative_to(ROOT)
+        compile_src = _stage_obfuscated_source(src_path, staged)
+
+    c_stem = opaque_id or mod_name.replace(".", "_")
+    c_path = c_dir / f"{c_stem}.c"
     c_path.parent.mkdir(parents=True, exist_ok=True)
     options = CompilationOptions(
         output_file=str(c_path),
@@ -119,14 +214,27 @@ def _cythonize_one(
             "always_allow_keywords": True,
             "annotation_typing": False,
             "emit_code_comments": False,
+            "embedsignature": False,
+            "profile": False,
+            "linetrace": False,
+            "nonecheck": False,
+            "initializedcheck": False,
+            "unraisable_tracebacks": False,
+            "type_version_tag": True,
+            "optimize.use_switch": True,
+            "optimize.unpack_method_calls": True,
+            "optimize.unpack_method_calls_in_pyinit": True,
+            "optimize.inline_defnode_calls": True,
         },
-        include_path=[str(ROOT)],
+        include_path=[str(stage_dir)] if stage_dir is not None else [str(ROOT)],
     )
-    result = cython_compile(str(src_path), options=options, full_module_name=mod_name)
+    result = cython_compile(str(compile_src), options=options, full_module_name=mod_name)
     if result.num_errors:
         raise RuntimeError(f"Cython failed on {mod_name} ({src_path}) with {result.num_errors} error(s)")
     if not c_path.is_file():
         raise RuntimeError(f"Cython did not generate C file for {mod_name}: {c_path}")
+    if opaque_id is not None:
+        _scrub_c_source_paths(c_path, opaque_id)
     return c_path
 
 
@@ -145,7 +253,7 @@ def _compile_c_to_pyd(
     pyd_path = out_root.joinpath(*rel_parts[:-1], rel_parts[-1] + ext_suffix)
     pyd_path.parent.mkdir(parents=True, exist_ok=True)
 
-    stem = mod_name.replace(".", "_")
+    stem = c_path.stem
     obj_path = obj_dir / f"{stem}.obj"
     obj_path.parent.mkdir(parents=True, exist_ok=True)
     # Place linker intermediates (.lib/.exp) strictly in obj_dir so out_root stays spotless.
@@ -156,15 +264,25 @@ def _compile_c_to_pyd(
         "/nologo",
         "/c",
         "/O2",
+        "/Ob3",
+        "/Oi",
+        "/Ot",
+        "/GL",
+        "/Gy",
+        "/Gw",
+        "/GF",
         "/MD",
         "/DNDEBUG",
+        "/DCYTHON_WITHOUT_ASSERTIONS",
+        "/DCYTHON_CLINE_IN_TRACEBACK=0",
+        "/DCYTHON_USE_TYPE_SLOTS=1",
         "/W1",
         "/utf-8",
         f"/I{include_dir}",
-        str(c_path),
+        c_path.name,
         f"/Fo{obj_path}",
     ]
-    res = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    res = subprocess.run(cmd, cwd=c_path.parent, env=env, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"cl.exe failed for {mod_name}:\n{res.stdout}\n{res.stderr}")
 
@@ -173,9 +291,15 @@ def _compile_c_to_pyd(
         "/nologo",
         "/DLL",
         "/MACHINE:X64",
+        "/LTCG",
         "/OPT:REF",
-        "/OPT:ICF",
+        "/OPT:ICF=5",
         "/DEBUG:NONE",
+        "/PDBALTPATH:none",
+        "/Brepro",
+        "/DYNAMICBASE",
+        "/HIGHENTROPYVA",
+        "/NXCOMPAT",
         f"/LIBPATH:{libs_dir}",
         f"/OUT:{pyd_path}",
         f"/IMPLIB:{implib_path}",
@@ -185,6 +309,25 @@ def _compile_c_to_pyd(
     if res.returncode != 0:
         raise RuntimeError(f"link.exe failed for {mod_name}:\n{res.stdout}\n{res.stderr}")
     return pyd_path
+
+
+def _check_pyd_hardening(pyd_path: Path, repo_root: Path) -> None:
+    """Ensure no build-machine workspace paths or username leaked into compiled binaries."""
+    data = pyd_path.read_bytes()
+    needles = []
+    repo_marker = repo_root.name.encode("ascii", errors="ignore")
+    if len(repo_marker) >= 4:
+        needles.append(repo_marker)
+    try:
+        user_marker = getpass.getuser().encode("ascii", errors="ignore")
+        if len(user_marker) >= 4:
+            needles.append(user_marker)
+    except Exception:
+        pass
+    low = data.lower()
+    for needle in needles:
+        if needle.lower() in low:
+            raise RuntimeError(f"Build-host path/identity marker {needle!r} leaked into {pyd_path.name}")
 
 
 def verify_native_tree(out_root: Path = DEFAULT_OUTPUT, repo_root: Path = ROOT) -> dict:
@@ -251,8 +394,10 @@ def compile_all(
                 shutil.rmtree(folder)
 
     out_root.mkdir(parents=True, exist_ok=True)
+    stage_dir = temp_root / "src"
     c_dir = temp_root / "c"
     obj_dir = temp_root / "obj"
+    stage_dir.mkdir(parents=True, exist_ok=True)
     c_dir.mkdir(parents=True, exist_ok=True)
     obj_dir.mkdir(parents=True, exist_ok=True)
 
@@ -261,20 +406,27 @@ def compile_all(
     ext_suffix = _ext_suffix()
     compiled_targets, kept_markers = discover_modules(ROOT)
 
-    # Copy thin __init__.py and __main__.py package markers.
+    # Copy thin __init__.py and __main__.py package markers (and stage them for Cython include resolution).
     for rel in kept_markers:
-        dst = out_root / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / rel, dst)
+        for dst_root in (out_root, stage_dir):
+            dst = dst_root / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, dst)
 
-    print(f"Cythonizing {len(compiled_targets)} modules with Cython {Cython.__version__}...", flush=True)
+    print(f"Staging & Cythonizing {len(compiled_targets)} modules with Cython {Cython.__version__}...", flush=True)
     c_files: list[tuple[str, Path]] = []
-    for mod_name, src_path in compiled_targets:
-        c_path = _cythonize_one(mod_name, src_path, c_dir)
+    for index, (mod_name, src_path) in enumerate(compiled_targets):
+        c_path = _cythonize_one(
+            mod_name,
+            src_path,
+            c_dir,
+            stage_dir=stage_dir,
+            opaque_id=f"m{index:03d}",
+        )
         c_files.append((mod_name, c_path))
 
     worker_count = max(1, jobs if jobs is not None else min(8, os.cpu_count() or 4))
-    print(f"Compiling {len(c_files)} native x64 .pyd modules with MSVC 2022 ({worker_count} workers)...", flush=True)
+    print(f"Compiling {len(c_files)} native x64 .pyd modules with MSVC 2022 /GL+/LTCG ({worker_count} workers)...", flush=True)
     modules_manifest: dict[str, dict[str, str]] = {}
     errors: list[str] = []
 
@@ -299,6 +451,7 @@ def compile_all(
             mod_name = future_map[future]
             try:
                 pyd_path = future.result()
+                _check_pyd_hardening(pyd_path, ROOT)
                 completed += 1
                 modules_manifest[mod_name] = {
                     "pyd": pyd_path.relative_to(out_root).as_posix(),
@@ -314,6 +467,7 @@ def compile_all(
         "python": sys.version.split()[0],
         "cython": Cython.__version__,
         "vc_toolset": env.get("VCTOOLSVERSION", "unknown"),
+        "optimization": "O2+Ob3+GL+LTCG+AST-strip+path-scrub",
         "ext_suffix": ext_suffix,
         "module_count": len(modules_manifest),
         "kept_markers": [rel.as_posix() for rel in kept_markers],

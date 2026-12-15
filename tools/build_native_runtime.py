@@ -48,6 +48,10 @@ def build():
     archive = ROOT / 'release-materials/1.4.0-beta.2/sources' / entry['file']
     assert digest(archive) == entry['sha256'], 'GLFW source hash mismatch'
     with zipfile.ZipFile(archive) as z:
+        extract_root = (OUT / 'source').resolve()
+        for zip_entry in z.infolist():
+            if not (extract_root / zip_entry.filename).resolve().is_relative_to(extract_root):
+                raise ValueError('Unsafe archive path')
         z.extractall(OUT / 'source')
     source = OUT / 'source/glfw-3.4'
     vcvars = VS / 'VC/Auxiliary/Build/vcvars64.bat'

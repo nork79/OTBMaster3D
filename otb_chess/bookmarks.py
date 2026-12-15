@@ -130,6 +130,16 @@ def _bookmark(node):
     for field in ("created_at", "modified_at"):
         if datetime.fromisoformat(node[field]).tzinfo is None:
             raise ValueError("Timestamp must include timezone")
+    node.setdefault("notes", "")
+    if not isinstance(node["notes"], str):
+        raise ValueError("Bookmark notes must be text")
+    node.setdefault("starred", False)
+    if not isinstance(node["starred"], bool):
+        raise ValueError("Bookmark starred flag must be boolean")
+    node.setdefault("tag", "")
+    if not isinstance(node["tag"], str):
+        raise ValueError("Bookmark tag must be text")
+    node["tag"] = node["tag"].strip().lower()
 
 
 class BookmarkCollection:
@@ -178,10 +188,12 @@ class BookmarkCollection:
                                        "name": name, "children": []}, index)
 
     def create_bookmark(self, parent_id, name, position, *, facing="white",
-                        time_control=None, index=None, node_id=None):
+                        time_control=None, notes="", starred=False, tag="",
+                        index=None, node_id=None):
         node = _object({"id": node_id or str(uuid4()), "type": "bookmark", "name": name,
                         "position": position, "facing": facing,
-                        "time_control": time_control})
+                        "time_control": time_control,
+                        "notes": notes, "starred": starred, "tag": tag})
         _bookmark(node)
         return self._insert(parent_id, node, index)
 
@@ -190,6 +202,33 @@ class BookmarkCollection:
         node["name"] = _name(name)
         if node["type"] == "bookmark":
             node["modified_at"] = _now()
+
+    def set_notes(self, node_id, notes):
+        node = self._nodes[node_id]
+        if node["type"] != "bookmark":
+            raise ValueError("Only bookmarks can store study notes")
+        if not isinstance(notes, str):
+            raise ValueError("Bookmark notes must be text")
+        node["notes"] = notes
+        node["modified_at"] = _now()
+
+    def set_starred(self, node_id, starred):
+        node = self._nodes[node_id]
+        if node["type"] != "bookmark":
+            raise ValueError("Only bookmarks can be starred")
+        if not isinstance(starred, bool):
+            raise ValueError("Bookmark starred flag must be boolean")
+        node["starred"] = starred
+        node["modified_at"] = _now()
+
+    def set_tag(self, node_id, tag):
+        node = self._nodes[node_id]
+        if node["type"] != "bookmark":
+            raise ValueError("Only bookmarks can be tagged")
+        if not isinstance(tag, str):
+            raise ValueError("Bookmark tag must be text")
+        node["tag"] = tag.strip().lower()
+        node["modified_at"] = _now()
 
     def delete(self, node_id):
         if node_id == self.root_id:

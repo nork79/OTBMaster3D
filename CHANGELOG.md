@@ -1,5 +1,65 @@
 # Changelog
 
+## 2.4.3 - 2026-12-16
+
+- **Native Binary Optimization & Obfuscation Pass**:
+  - Added pre-compilation AST staging in `tools/compile_native_modules.py` to strip docstrings, `assert` checks, and `__debug__` branches from compiled native modules without touching source files.
+  - Enabled Cython optimization and metadata-stripping directives (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.unpack_method_calls_in_pyinit=True`, `optimize.inline_defnode_calls=True`), opaque C source filenames (`mNNN.c`), and `__pyx_f[]` path scrubbing.
+  - Enabled MSVC 2022 whole-program optimization and binary hardening (`/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF` + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT`) with automated verification against build-host path/username leakage, plus `optimize=1` in PyInstaller `Analysis`.
+- **Switch Sides Auto-Flip**:
+  - `Switch sides and pause` (`⇄` / `Game > Switch sides`) now automatically flips/orients the board in both 3D and 2D modes so the human player sits at the bottom; when no engine player is active, clicking the button flips the board without pausing clocks.
+
+## 2.4.2 - 2026-12-16
+
+- **Security Hardening Pass**:
+  - Confined UCI engine executables to `ENGINE_DIR` and blocked UNC/network paths before spawning in `EngineManager.load()`, `load_config()`, and Engine Settings.
+  - Added `_SafeRedirectHandler` stripping `Authorization` headers on cross-origin redirects, blocking HTTPS→HTTP downgrades, and re-validating redirected asset URLs against trusted hosts and non-`.svg` checks.
+  - Bound `server_url` inside the DPAPI-protected Lichess credential payload so outer tampering fails closed.
+  - Enforced `Qt.TextFormat.PlainText` on dynamic clock, status, opening, engine, and bookmark `QLabel` widgets to prevent RichText/HTML parsing of untrusted strings.
+  - Capped Lichess NDJSON stream line lengths (`256 KiB`), restricted `.zst` puzzle imports to HTTPS on `database.lichess.org` with decompression caps (`128 MiB`), and bounded HuggingFace puzzle API reads (`8 MiB`).
+  - Confined Rodent IV `personality_file` and `book_resources` under `ENGINE_DIR/rodent-iv`, hardened OAuth loopback listener against stray requests (e.g. `/favicon.ico`) with `secrets.compare_digest()`, added Zip-Slip guards to build scripts, sanitized exported PGN filenames, capped background images at `32 MP`, host-pinned Lichess bot profile URLs, and added a 15s watchdog timeout to `UciTransport._wait_ready()`.
+- **Clock Action Button Label Fix**:
+  - Updated the clock action button to display `"Start clock"` (or `"Start game"` when clocks are disabled) instead of `"Resume clock"` whenever the clock is paused before any move has been played.
+
+## 2.4.1 - 2026-12-15
+
+- **Calibrated Elo-Free Game Rating & Trivial Great-Move Guards**:
+  - Added criticality-weighted baseline accuracy, trimmed sustained accuracy, win-drop-equivalent ACPL with Weibull mapping, non-recapture complexity scoring, Bayesian sharp-move shrinkage, and quiet-draw ceiling damping to strictly Elo-free `estimate_game_rating()`.
+  - Suppressed `!` (`Great`) on trivial captures of undefended non-pawn pieces and forced non-capturing king check evasions.
+- **Lichess Opponent Dossier, Dockable Chat & Green Status Pill**:
+  - Upgraded `LichessChatDialog` with opponent avatar/title/ratings/streak/recent form and a collapsible `Player Info & Record` drawer, plus minimize, 1-click collapse, and sidebar `Dock`/`Float` controls with unread badge.
+  - Fixed async opponent dossier event delivery and lit up the header Lichess status pill green when connected and during live games.
+- **Punk Knight Splash & Matching OTBMaster Studio Backdrop**:
+  - Redesigned the launch splash screen knight emblem with a punk-mohawk look and added the matching `OTBMaster Studio` (`otb_studio`) default 3D backdrop.
+- **Engine & Difficulty Clock Labels**:
+  - Updated `clock_engine_display` and `ClockCard` to display both the active engine and difficulty/personality/rating on two lines during engine games, updating immediately on difficulty/engine/side changes without being shadowed by auto-generated PGN headers.
+
+## 2.4 - 2026-12-14
+
+- **Chess.com-Grade Move Annotations, Accuracy % & Elo-Free Game Rating**:
+  - Recalibrated Expected Points (`score_to_win_chance`) for Stockfish 19 normalized centipawns and upgraded `!!` Brilliant rules (supporting forced-mate and draw-saving sacrifices, piece-for-two-pawns sacrifices, and anti-false-positive guards for cascading hanging pieces, mutual tension, and trapped-piece desperadoes).
+  - Added amber-gold **`Miss` (`✖`)**, **`Best` (`★`)**, and **`Book` (`Bk`)** rows to the Game Review tab, transposition-safe Polyglot opening-book detection (`books/lichess-all.bin`), and 1-line educational tooltips in the Move List.
+  - Upgraded `GameReviewEvaluator` to two-pass reverse-order analysis (Pass 1 `depth=16` multi-threaded backwards TT warm-up; Pass 2 `depth=20`, `MultiPV=3` refinement on top turning points), fixed atomic MultiPV cache isolation, and restored live dynamic Game Review updates with a slim inline progress bar.
+  - Upgraded Accuracy % (CAPS2-style curve with criticality, volatility, and MultiPV sharpness weights plus monotonic game phases) and strictly Elo-free Intrinsic Game Rating with effective-decision confidence shrinkage.
+- **Game History Favorites & Persistent Filters**:
+  - Added **`★ Favorites`** tab, clickable **`★` / `☆`** column, footer favorite toggle button, and persisted **Result**, **Source**, and **Speed** dropdown selections across reopens.
+- **Master-Detail Bookmarks Studio (Option 1)**:
+  - Redesigned `BookmarkPanel` into a two-pane Master-Detail Studio with live 2D Staunton board preview (`MiniChessBoardWidget`), search bar, segmented filter pills (`All | ★ Starred | Openings | Endgames | Tactics`), ECO/turn/clock badges, tags, `Copy FEN`, and auto-saving Study Notes (schema-v1 backwards compatible).
+
+## 2.3 - 2026-12-14
+
+- **Unified Game History Archive (`File > Game History…`, `Ctrl+H`)**:
+  - Added local SQLite `GameHistoryStore` (`games_history.db`) unifying completed engine/local games (auto-saved on game end), imported/pasted PGNs, and synced Lichess games with deduplication and stored Review accuracy percentages.
+  - Added Design 1 tabbed `GameHistoryDialog` (`All Games | Engine Games | Saved PGNs | Lichess`) with search, Result/Source/Speed filters, `+ Save Current Game`, `Import PGN…`, `Sync Lichess`, `Export PGN…`, `Open in Review`, and `Load on Board`.
+- **Dedicated Game Review Tab (`Moves | Engine | Graph | Review`)**:
+  - Added `otb_chess/core/game_summary.py` and `GameReviewPanel` with circular Accuracy % rings, pure-performance Game Rating (independent of player/opponent Elo), Opening/Middlegame/Endgame phase accuracy bars, clickable `!!`/`!`/`?!`/`?`/`??` counts, ACPL readout, and `Next key moment →` navigation.
+  - Added `FullWidthTabBar` so all 4 sidebar tabs span the panel evenly.
+- **Board, Header, Splash & PGN Improvements**:
+  - Added **Design 2 Minimal Geometric Crest** `SplashScreen` with smooth animated loading stages on launch.
+  - Added `File > Paste PGN…` and updated clock faces to display player names and ratings from loaded Lichess games and pasted/opened PGNs.
+  - Added a checkable **Fix Orientation** padlock icon next to Flip Board in the slim top header bar.
+  - Added right-drag yellow board arrows when **Fix Orientation** is enabled (with live drag preview, repeat-drag toggle-off, and vacant-square left-click clear-all), plus OpenGL alpha-mask fix for clean arrow blending over white pieces.
+
 ## 1.9.5 - 2026-12-10
 
 - **Stockfish Engine & RAM Optimization**:

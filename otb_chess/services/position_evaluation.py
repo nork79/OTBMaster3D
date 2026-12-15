@@ -1,10 +1,26 @@
 """Short, independent Stockfish searches, retaining only the latest request."""
 from collections import deque
 from dataclasses import replace
+import os
 import threading
 
 from otb_chess.chess_backend import uci
+from otb_chess.core.move_classification import score_to_win_chance
 from otb_chess.services import settings
+
+
+REVIEW_PASS1_SECONDS = 0.50
+REVIEW_PASS1_DEPTH = 16
+REVIEW_PASS1_HASH_MB = 128
+
+REVIEW_PASS2_SECONDS = 1.20
+REVIEW_PASS2_DEPTH = 20
+REVIEW_PASS2_MULTIPV = 3
+REVIEW_PASS2_MAX_CANDIDATES = 8
+
+
+def _review_threads() -> int:
+    return max(1, min(4, (os.cpu_count() or 2) // 2))
 
 
 def _open_stockfish_engine():
@@ -162,21 +178,21 @@ class PositionEvaluator(_BaseEvaluator):
 
 
 class GameReviewEvaluator(_BaseEvaluator):
-    """Sequential background Stockfish evaluator for full-game review and evaluation graphs."""
+    """Two-pass reverse-order Stockfish evaluator for full-game review and evaluation graphs."""
 
     def __init__(self, idle_timeout: float | None = 3.0):
         super().__init__(idle_timeout=idle_timeout)
         self._signature = None
         self._results = deque()
 
-    def request_game(self, signature, items):
+    def request_game(self, signature, items, *, reverse: bool = False, deep_refine: bool = False):
         items = tuple(items)
         with self._condition:
             if self._closed or not items or signature == self._signature:
                 return
             self._signature = signature
             self._results.clear()
-            self._pending = (signature, items)
+            self._pending = (signature, items, bool(reverse), bool(deep_refine))
             self._stop()
             self._ensure_thread_locked()
             self._condition.notify()
@@ -194,6 +210,59 @@ class GameReviewEvaluator(_BaseEvaluator):
             self._results.clear()
             return items
 
+    @staticmethod
+    def _rank_valid(results, expected_fen: str):
+        valid = [
+            item for item in (results or ())
+            if (item is not None and item.source_fen == expected_fen
+                and item.score is not None
+                and (item.score.mate is not None or item.score.centipawns is not None))
+        ]
+        if not valid:
+            _valid_eval(None, expected_fen)
+        white_to_move = (expected_fen.split()[1] == 'w')
+        valid.sort(key=lambda item: _rank_score(item.score, white_to_move), reverse=True)
+        info = valid[0]
+        if len(valid) >= 2:
+            info = replace(info, second_best_score=valid[1].score)
+        return info
+
+    @staticmethod
+    def _select_refinement_candidates(items, pass1_by_key) -> list[tuple]:
+        priorities: dict = {}
+        history_by_key = {key: history for key, history in items}
+
+        for key, history in items:
+            info = pass1_by_key.get(key)
+            if info is None or info.second_best_score is None:
+                continue
+            mover_is_white = (history.final_fen.split()[1] == 'w')
+            bw = score_to_win_chance(info.score, mover_is_white)
+            sw = score_to_win_chance(info.second_best_score, mover_is_white)
+            gap = bw - sw
+            if gap >= 7.0 and sw < 82.0:
+                priorities[key] = max(priorities.get(key, 0.0), gap)
+
+        for idx in range(len(items) - 1):
+            key0, hist0 = items[idx]
+            key1, _ = items[idx + 1]
+            info0 = pass1_by_key.get(key0)
+            info1 = pass1_by_key.get(key1)
+            if info0 is None or info1 is None:
+                continue
+            mover_is_white = (hist0.final_fen.split()[1] == 'w')
+            w0 = score_to_win_chance(info0.score, mover_is_white)
+            w1 = score_to_win_chance(info1.score, mover_is_white)
+            swing = abs(w0 - w1)
+            mate_flip = (info0.score.mate is not None) != (info1.score.mate is not None)
+            if swing >= 12.0 or mate_flip:
+                weight = max(swing, 25.0 if mate_flip else 0.0)
+                priorities[key0] = max(priorities.get(key0, 0.0), weight)
+                priorities[key1] = max(priorities.get(key1, 0.0), weight)
+
+        ranked_keys = sorted(priorities, key=lambda k: priorities[k], reverse=True)
+        return [(key, history_by_key[key]) for key in ranked_keys[:REVIEW_PASS2_MAX_CANDIDATES]]
+
     def _run(self):
         try:
             while True:
@@ -204,9 +273,55 @@ class GameReviewEvaluator(_BaseEvaluator):
                         return
                     if self._pending is None:
                         continue
-                    signature, items = self._pending
+                    signature, items, reverse, deep_refine = self._pending
                     self._pending = None
-                for key, history in items:
+
+                iter_items = tuple(reversed(items)) if reverse else items
+                pass1_by_key = {}
+                pass1_failed = False
+                threads = _review_threads()
+
+                for key, history in iter_items:
+                    with self._condition:
+                        if self._closed:
+                            return
+                        if signature != self._signature:
+                            pass1_failed = True
+                            break
+                    try:
+                        engine = self._ensure_engine()
+                        if engine is None:
+                            return
+                        with self._condition:
+                            if self._closed or signature != self._signature:
+                                pass1_failed = True
+                                break
+                        results = engine.analyse_variations(
+                            history,
+                            seconds=REVIEW_PASS1_SECONDS,
+                            depth=REVIEW_PASS1_DEPTH,
+                            multipv=2,
+                            threads=threads,
+                            hash_mb=REVIEW_PASS1_HASH_MB,
+                        )
+                        info = self._rank_valid(results, history.final_fen)
+                        pass1_by_key[key] = info
+                        with self._condition:
+                            if not self._closed and signature == self._signature:
+                                self._results.append((signature, key, info, None))
+                    except Exception as exc:
+                        pass1_failed = True
+                        self._quit_engine()
+                        with self._condition:
+                            if not self._closed and signature == self._signature:
+                                self._results.append((signature, key, None, str(exc)))
+                        break
+
+                if pass1_failed or not deep_refine:
+                    continue
+
+                candidates = self._select_refinement_candidates(items, pass1_by_key)
+                for key, history in candidates:
                     with self._condition:
                         if self._closed:
                             return
@@ -220,28 +335,19 @@ class GameReviewEvaluator(_BaseEvaluator):
                             if self._closed or signature != self._signature:
                                 break
                         results = engine.analyse_variations(
-                            history, seconds=0.45, depth=14, multipv=2, threads=1, hash_mb=32)
-                        valid = [
-                            item for item in (results or ())
-                            if (item is not None and item.source_fen == history.final_fen
-                                and item.score is not None
-                                and (item.score.mate is not None or item.score.centipawns is not None))
-                        ]
-                        if not valid:
-                            _valid_eval(None, history.final_fen)
-                        white_to_move = (history.final_fen.split()[1] == 'w')
-                        valid.sort(key=lambda item: _rank_score(item.score, white_to_move), reverse=True)
-                        info = valid[0]
-                        if len(valid) >= 2:
-                            info = replace(info, second_best_score=valid[1].score)
+                            history,
+                            seconds=REVIEW_PASS2_SECONDS,
+                            depth=REVIEW_PASS2_DEPTH,
+                            multipv=REVIEW_PASS2_MULTIPV,
+                            threads=threads,
+                            hash_mb=REVIEW_PASS1_HASH_MB,
+                        )
+                        info = self._rank_valid(results, history.final_fen)
                         with self._condition:
                             if not self._closed and signature == self._signature:
                                 self._results.append((signature, key, info, None))
-                    except Exception as exc:
+                    except Exception:
                         self._quit_engine()
-                        with self._condition:
-                            if not self._closed and signature == self._signature:
-                                self._results.append((signature, key, None, str(exc)))
                         break
         finally:
             self._quit_engine()

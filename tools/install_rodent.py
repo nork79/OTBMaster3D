@@ -69,6 +69,10 @@ def install(archive=None, compiler=None):
     build = ROOT / "build/rodent-iv"
     target.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(archive) as source:
+        build_root = build.resolve()
+        for entry in source.infolist():
+            if not (build_root / entry.filename).resolve().is_relative_to(build_root):
+                raise ValueError("Unsafe archive path")
         source.extractall(build)
     source_root = build / ("rodent-iv-" + REVISION)
     for directory in ("personalities", "books"):

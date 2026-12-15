@@ -6,7 +6,17 @@ from unittest.mock import Mock, patch
 
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.engine_state import EngineEvaluation, EngineScore
-from otb_chess.services.position_evaluation import GameReviewEvaluator, PositionEvaluator
+from otb_chess.services.position_evaluation import (
+    GameReviewEvaluator,
+    PositionEvaluator,
+    REVIEW_PASS1_DEPTH,
+    REVIEW_PASS1_HASH_MB,
+    REVIEW_PASS1_SECONDS,
+    REVIEW_PASS2_DEPTH,
+    REVIEW_PASS2_MULTIPV,
+    REVIEW_PASS2_SECONDS,
+    _review_threads,
+)
 
 
 class PositionEvaluatorTests(unittest.TestCase):
@@ -167,10 +177,72 @@ class GameReviewEvaluatorTests(unittest.TestCase):
             time.sleep(.01)
         self.assertEqual(len(collected), 1)
         self.engine.analyse_variations.assert_called_with(
-            h, seconds=0.45, depth=14, multipv=2, threads=1, hash_mb=32)
+            h,
+            seconds=REVIEW_PASS1_SECONDS,
+            depth=REVIEW_PASS1_DEPTH,
+            multipv=2,
+            threads=_review_threads(),
+            hash_mb=REVIEW_PASS1_HASH_MB,
+        )
         info = collected[0][2]
         self.assertEqual(info.score, EngineScore(centipawns=180))
         self.assertEqual(info.second_best_score, EngineScore(centipawns=20))
+
+    def test_reverse_order_and_pass2_deep_refinement(self):
+        pos0 = ChessPosition()
+        h0 = pos0.history()
+        pos1 = pos0.copy()
+        pos1.apply(next(m for m in pos1.legal_moves() if pos1.uci(m) == 'e2e4'))
+        h1 = pos1.history()
+        pos2 = pos1.copy()
+        pos2.apply(next(m for m in pos2.legal_moves() if pos2.uci(m) == 'e7e5'))
+        h2 = pos2.history()
+
+        calls = []
+        def analyse(history, **kwargs):
+            calls.append((history.final_fen, kwargs.get('depth'), kwargs.get('multipv')))
+            if kwargs.get('depth') == REVIEW_PASS2_DEPTH:
+                if history.final_fen == h1.final_fen:
+                    return (
+                        EngineEvaluation(history.final_fen, EngineScore(centipawns=-260), REVIEW_PASS2_DEPTH),
+                        EngineEvaluation(history.final_fen, EngineScore(centipawns=-15), REVIEW_PASS2_DEPTH),
+                    )
+                return (
+                    EngineEvaluation(history.final_fen, EngineScore(centipawns=260), REVIEW_PASS2_DEPTH),
+                    EngineEvaluation(history.final_fen, EngineScore(centipawns=15), REVIEW_PASS2_DEPTH),
+                )
+            if history.final_fen == h1.final_fen:
+                return (
+                    EngineEvaluation(h1.final_fen, EngineScore(centipawns=220), REVIEW_PASS1_DEPTH),
+                    EngineEvaluation(h1.final_fen, EngineScore(centipawns=20), REVIEW_PASS1_DEPTH),
+                )
+            return (
+                EngineEvaluation(history.final_fen, EngineScore(centipawns=20), REVIEW_PASS1_DEPTH),
+                EngineEvaluation(history.final_fen, EngineScore(centipawns=10), REVIEW_PASS1_DEPTH),
+            )
+
+        self.engine.analyse_variations.side_effect = analyse
+        items = [((h.root_fen, h.moves), h) for h in (h0, h1, h2)]
+        self.evaluator.request_game(('sig_rev',), items, reverse=True, deep_refine=True)
+
+        collected = []
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            collected.extend(self.evaluator.poll_all())
+            if len([c for c in calls if c[1] == REVIEW_PASS2_DEPTH]) >= 1 and len(collected) >= 4:
+                break
+            time.sleep(.01)
+
+        # Pass 1 runs in reverse order (h2, h1, h0)
+        pass1_fens = [c[0] for c in calls[:3]]
+        self.assertEqual(pass1_fens, [h2.final_fen, h1.final_fen, h0.final_fen])
+        # Pass 2 refines turning-point positions at depth=20, MultiPV=3
+        pass2_calls = [c for c in calls if c[1] == REVIEW_PASS2_DEPTH]
+        self.assertTrue(any(c[0] == h1.final_fen and c[2] == REVIEW_PASS2_MULTIPV for c in pass2_calls))
+        h1_pass2 = [info for _, k, info, _ in collected if k == (h1.root_fen, h1.moves) and info.depth == REVIEW_PASS2_DEPTH]
+        self.assertTrue(h1_pass2)
+        self.assertEqual(h1_pass2[-1].score, EngineScore(centipawns=-260))
+        self.assertEqual(h1_pass2[-1].second_best_score, EngineScore(centipawns=-15))
 
     def test_game_review_idle_timeout_quits_engine(self):
         ev = GameReviewEvaluator(idle_timeout=0.05)

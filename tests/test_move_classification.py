@@ -5,14 +5,20 @@ import unittest
 from otb_chess.chess_backend import rules as chess
 
 from otb_chess.core.move_classification import (
+    BEST,
     BLUNDER,
+    BOOK,
     BRILLIANT,
     GREAT,
     INACCURACY,
     INTERESTING,
+    MISS,
     MISTAKE,
     classify_move,
+    explain_move_classification,
+    hanging_ally_squares,
     is_piece_sacrifice,
+    is_trivial_great_move,
     material_balance,
 )
 from otb_chess.engine_state import EngineScore
@@ -223,6 +229,183 @@ class MoveClassificationTests(unittest.TestCase):
                 after = before.copy()
                 after.push(mv)
                 self.assertEqual(is_piece_sacrifice(before, after, mv, chess.WHITE), expected)
+
+
+    def test_brilliant_forced_mate_draw_save_miss_book_and_anti_false_positive_rules(self):
+        best = Move(chess.E2, chess.E4)
+        other = Move(chess.D2, chess.D4)
+
+        # Forced-mate Queen sacrifice (Mate +4 vs 0.00 2nd best) MUST receive Brilliant (!!)
+        mate_sac = classify_move(
+            EngineScore(mate=4),
+            EngineScore(mate=3),
+            mover_is_white=True,
+            ply=28,
+            played_move=best,
+            best_move=best,
+            second_best_score=EngineScore(centipawns=0),
+            legal_move_count=22,
+            is_sacrifice=True,
+        )
+        self.assertEqual(mate_sac, BRILLIANT)
+
+        # Heroic draw-saving perpetual sacrifice (-0.10 vs -3.00 2nd best) receives Brilliant (!!)
+        draw_save = classify_move(
+            EngineScore(centipawns=-10),
+            EngineScore(centipawns=-10),
+            mover_is_white=True,
+            ply=34,
+            played_move=best,
+            best_move=best,
+            second_best_score=EngineScore(centipawns=-300),
+            legal_move_count=18,
+            is_sacrifice=True,
+        )
+        self.assertEqual(draw_save, BRILLIANT)
+
+        # Already crushing without the sacrifice (2nd best +4.50) is NOT Brilliant
+        win_more = classify_move(
+            EngineScore(mate=2),
+            EngineScore(mate=1),
+            mover_is_white=True,
+            ply=30,
+            played_move=best,
+            best_move=best,
+            second_best_score=EngineScore(centipawns=450),
+            legal_move_count=20,
+            is_sacrifice=True,
+        )
+        self.assertIsNone(win_more)
+
+        # Small 3% depth-to-depth horizon wobble on confirmed best move still awards !! / !
+        noisy_brilliant = classify_move(
+            EngineScore(centipawns=200),
+            EngineScore(centipawns=170),  # ~3.0% win drop
+            mover_is_white=True,
+            ply=20,
+            played_move=best,
+            best_move=best,
+            second_best_score=EngineScore(centipawns=0),
+            legal_move_count=20,
+            is_sacrifice=True,
+        )
+        self.assertEqual(noisy_brilliant, BRILLIANT)
+
+        # Miss (✖): failing to punish an opponent blunder (+3.20 -> +0.20, not losing but missed win)
+        missed_win = classify_move(
+            EngineScore(centipawns=320),
+            EngineScore(centipawns=20),
+            mover_is_white=True,
+            ply=22,
+            played_move=other,
+            best_move=best,
+            legal_move_count=25,
+        )
+        self.assertEqual(missed_win, MISS)
+        self.assertEqual((missed_win.symbol, missed_win.label, missed_win.color), ("✖", "Miss", "#fbc02d"))
+
+        # Sound book gambit with 7% eval dip stays unannotated (Book), while Fool's Mate g4?? still flags Blunder
+        sound_book = classify_move(
+            EngineScore(centipawns=25),
+            EngineScore(centipawns=-45),
+            mover_is_white=True,
+            ply=5,
+            played_move=other,
+            best_move=best,
+            is_book=True,
+        )
+        self.assertIsNone(sound_book)
+        fools_mate_g4 = classify_move(
+            EngineScore(centipawns=-120),
+            EngineScore(mate=-1),
+            mover_is_white=True,
+            ply=3,
+            played_move=other,
+            best_move=best,
+            is_book=True,
+        )
+        self.assertEqual(fools_mate_g4, BLUNDER)
+
+        # Cascading hanging-piece guard prevents repeated is_piece_sacrifice on untouched Rook
+        board_hang = chess.Board("2r1k3/8/8/8/8/2B5/8/4K2N w - - 0 1")
+        prev_hang = hanging_ally_squares(board_hang, chess.WHITE)
+        after_quiet = board_hang.copy()
+        mv_wait = chess.Move.from_uci("e1f1")
+        after_quiet.push(mv_wait)
+        self.assertTrue(is_piece_sacrifice(board_hang, after_quiet, mv_wait, chess.WHITE))
+        self.assertFalse(
+            is_piece_sacrifice(
+                board_hang, after_quiet, mv_wait, chess.WHITE,
+                previously_hanging_squares=prev_hang | {chess.C3},
+            )
+        )
+
+        # Mutual tension guard: both sides have hanging knights (Ba5->b6N, Bg4->f3N) -> NOT a sacrifice
+        mutual_clean = chess.Board("4k3/8/1n6/B7/6b1/5N2/8/4K3 w - - 0 1")
+        after_mc = mutual_clean.copy()
+        mv_mc = chess.Move.from_uci("e1f1")
+        after_mc.push(mv_mc)
+        self.assertFalse(is_piece_sacrifice(mutual_clean, after_mc, mv_mc, chess.WHITE))
+
+        # Trapped piece desperado guard: cornered Ra8 captures a7 pawn with c8/b8 covered -> NOT a sacrifice
+        trapped_clean = chess.Board("R2rk3/p1n5/2n5/8/8/8/8/4K3 w - - 0 1")
+        after_desp = trapped_clean.copy()
+        mv_desp = chess.Move.from_uci("a8a7")
+        after_desp.push(mv_desp)
+        self.assertFalse(is_piece_sacrifice(trapped_clean, after_desp, mv_desp, chess.WHITE))
+
+        # Trivial Queen promotion & pawn-attacked Queen retreat suppressed from Great (!)
+        promo_pos = chess.Board("6k1/3P4/8/8/8/8/8/4K3 w - - 0 1")
+        promo_mv = chess.Move.from_uci("d7d8q")
+        after_promo = promo_pos.copy()
+        after_promo.push(promo_mv)
+        self.assertTrue(is_trivial_great_move(promo_pos, after_promo, promo_mv, chess.WHITE, before_win=95.0))
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=800), EngineScore(centipawns=800),
+            mover_is_white=True, ply=50, played_move=promo_mv, best_move=promo_mv,
+            second_best_score=EngineScore(centipawns=200), legal_move_count=10,
+            is_trivial_move=True,
+        ))
+
+        retreat_pos = chess.Board("4k3/8/8/4p3/3Q4/8/8/4K3 w - - 0 1")
+        retreat_mv = chess.Move.from_uci("d4d2")
+        after_retreat = retreat_pos.copy()
+        after_retreat.push(retreat_mv)
+        self.assertTrue(is_trivial_great_move(retreat_pos, after_retreat, retreat_mv, chess.WHITE, before_win=55.0))
+
+        # Free undefended piece capture is trivial (no !); defended capture or capture with check is NOT trivial
+        free_cap_pos = chess.Board("1k6/3b4/8/8/2B5/6r1/8/2KR4 w - - 0 25")
+        free_cap_mv = chess.Move.from_uci("d1d7")
+        after_free = free_cap_pos.copy()
+        after_free.push(free_cap_mv)
+        self.assertTrue(is_trivial_great_move(free_cap_pos, after_free, free_cap_mv, chess.WHITE, before_win=95.0))
+
+        def_cap_pos = chess.Board("1k1r4/3b4/8/8/2B5/6r1/8/2KR4 w - - 0 25")
+        after_def = def_cap_pos.copy()
+        after_def.push(free_cap_mv)
+        self.assertFalse(is_trivial_great_move(def_cap_pos, after_def, free_cap_mv, chess.WHITE, before_win=65.0))
+
+        # Obvious king evasion out of check with <= 2 legal moves or winning >= 80% is trivial
+        evasion_pos = chess.Board("1k6/5R2/8/8/2B5/8/8/2K3r1 w - - 0 27")
+        evasion_mv = chess.Move.from_uci("c1d2")
+        after_evasion = evasion_pos.copy()
+        after_evasion.push(evasion_mv)
+        self.assertTrue(is_trivial_great_move(evasion_pos, after_evasion, evasion_mv, chess.WHITE, before_win=95.0))
+
+        # Explanations & taxonomy constants
+        self.assertEqual(BEST.symbol, "★")
+        self.assertEqual(BOOK.symbol, "Bk")
+        tip = explain_move_classification(
+            BRILLIANT,
+            before_score=EngineScore(mate=3),
+            after_score=EngineScore(mate=2),
+            second_best_score=EngineScore(centipawns=10),
+            mover_is_white=True,
+            is_sacrifice=True,
+        )
+        self.assertIn("Brilliant (!!)", tip)
+        self.assertIn("forced mate", tip)
+        self.assertEqual(explain_move_classification(None, is_book=True), "Book move")
 
 
 if __name__ == "__main__":

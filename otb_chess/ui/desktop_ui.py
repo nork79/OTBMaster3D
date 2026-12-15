@@ -6,10 +6,10 @@ import sys
 import time
 
 from PySide6.QtCore import Qt, QSize, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel,
-    QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget,
+    QAbstractItemView, QApplication, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QMainWindow, QMessageBox, QPushButton, QSplitter, QTableWidget, QTabWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -19,9 +19,9 @@ from otb_chess.graphics.board_types import BOARD_TYPES
 from otb_chess.services.position_evaluation import PositionEvaluator
 from otb_chess.services.settings import APP_DIR, BOOK_DIR, ENGINE_DIR
 from otb_chess.ui.analysis_controller import AnalysisController
-from otb_chess.ui.chess_symbols import engine_icon, reset_icon
+from otb_chess.ui.chess_symbols import engine_icon, lock_icon, reset_icon
 from otb_chess.ui.desktop_widgets import (
-    BoardWidget, ClockCard, DesktopGame, STYLE, Value, configure_graphics,
+    BoardWidget, ClockCard, DesktopGame, FullWidthTabWidget, STYLE, Value, configure_graphics,
 )
 from otb_chess.ui.document_actions import DocumentActions
 from otb_chess.ui.engine_analysis import EngineAnalysisWindow
@@ -78,6 +78,11 @@ class MainWindow(
         from otb_chess.services.session import SessionStore
         self.session = SessionStore()
         self.session.restore(self.game)
+        from otb_chess.services.game_history import GameHistoryStore
+        self.game_history = GameHistoryStore()
+        self._last_auto_saved_sig = None
+        self._loaded_history_sig = None
+        self._last_saved_external_id = None
         cfg = self.game.cfg
         from otb_chess.services.lichess import LichessClient
         self.lichess = LichessClient(
@@ -97,8 +102,12 @@ class MainWindow(
         self._stockfish_best_moves = {}
         self._stockfish_second_scores = {}
         self._stockfish_multipv_keys = set()
+        self._stockfish_multipv_depths = {}
         self._stockfish_scores_version = 0
         self._game_review_signature = None
+        self._game_review_expected_keys = set()
+        self._game_review_completed_keys = set()
+        self._game_review_waiting_for_scores = False
         self._game_review_error = None
         self.move_variations_dialog = None
         self.interface_theme = cfg.get("interface_theme", "Dark")
@@ -141,6 +150,7 @@ class MainWindow(
         self.statusBar().setSizeGripEnabled(True)
         self.board_status = QLabel("")
         self.board_status.setObjectName("hint")
+        self.board_status.setTextFormat(Qt.TextFormat.PlainText)
         self.statusBar().addPermanentWidget(self.board_status)
         self.focus_action.setChecked(bool(cfg.get("focus_mode", False)))
         self.sidebar_action.setChecked(bool(cfg.get("sidebar_visible", True)))
@@ -178,14 +188,17 @@ class MainWindow(
     def build_sidebar(self):
         layout = QVBoxLayout(self.sidebar)
         layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(6)
+        layout.setSpacing(8)
         self.preview_status = QLabel()
+        self.preview_status.setTextFormat(Qt.TextFormat.PlainText)
         self.preview_status.setWordWrap(True)
         self.preview_status.setStyleSheet('font-weight: bold; color: #d5944a;')
         self.preview_status.hide()
         clock_heading = QHBoxLayout()
+        clock_heading.setContentsMargins(0, 0, 0, 0)
         self.game_status = QLabel()
         self.game_status.setObjectName("gameStatus")
+        self.game_status.setTextFormat(Qt.TextFormat.PlainText)
         self.game_status.setWordWrap(True)
         self.game_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         clock_heading.addWidget(self.game_status, 1)
@@ -193,13 +206,18 @@ class MainWindow(
         layout.addWidget(self.preview_status)
         self.black_clock = ClockCard("Black", chess.BLACK, self)
         self.white_clock = ClockCard("White", chess.WHITE, self)
-        self.clocks_row = QWidget()
+        self.clocks_row = QFrame()
+        self.clocks_row.setObjectName("clockHousing")
         clocks_layout = QHBoxLayout(self.clocks_row)
-        clocks_layout.setContentsMargins(0, 0, 0, 0)
-        clocks_layout.setSpacing(6)
+        clocks_layout.setContentsMargins(7, 7, 7, 7)
+        clocks_layout.setSpacing(7)
         clocks_layout.addWidget(self.white_clock, 1)
         clocks_layout.addWidget(self.black_clock, 1)
         layout.addWidget(self.clocks_row)
+        self.play_button = QPushButton("Start game")
+        self.play_button.setObjectName("primary")
+        self.play_button.clicked.connect(self.play_pause)
+        layout.addWidget(self.play_button)
         from otb_chess.ui.material import CapturedPieces
         self.captured_white = CapturedPieces()
         self.captured_black = CapturedPieces()
@@ -230,71 +248,68 @@ class MainWindow(
         self.refresh_material()
         self.engine_enabled_button = QPushButton()
         self.engine_enabled_button.setObjectName("humanGameAction")
-        self.engine_enabled_button.setFixedSize(28, 24)
-        self.engine_enabled_button.setIconSize(QSize(22, 22))
+        self.engine_enabled_button.setFixedHeight(30)
+        self.engine_enabled_button.setIconSize(QSize(20, 20))
         self.engine_enabled_button.setCheckable(True)
         self.engine_enabled_button.setChecked(self.game.engine_enabled)
         self.engine_enabled_button.toggled.connect(self.game.set_engine_enabled)
         self.refresh_engine_toggle()
-        self.engine_enabled_button.toggled.connect(lambda _: self.refresh_engine_toggle())
+        self.engine_enabled_button.toggled.connect(lambda *_: self.refresh_engine_toggle())
         self.game_actions_row = QWidget()
         actions = QHBoxLayout(self.game_actions_row)
         actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(3)
+        actions.setSpacing(5)
         self.clock_actions = {}
         for key, symbol in (("resign", "⚑"), ("draw", "="), ("takeback", "−"), ("switch_sides", "⇄")):
             button = QPushButton(symbol)
             button.setObjectName("humanGameAction")
-            button.setFixedSize(28, 24)
-            button.setStyleSheet("QPushButton#humanGameAction { font-size: 18px; } QToolTip { font-size: 12px; padding: 4px 6px; }")
-            button.clicked.connect(lambda checked=False, action=key: self.invoke(self.human_game_action, action))
+            button.setFixedHeight(30)
+            button.setStyleSheet("QPushButton#humanGameAction { font-size: 16px; } QToolTip { font-size: 12px; padding: 4px 6px; }")
+            button.clicked.connect(lambda *_, action=key: self.invoke(self.human_game_action, action))
             self.clock_actions[key] = button
-            actions.addWidget(button)
+            actions.addWidget(button, 1)
         self.reset_board_button = QPushButton()
         self.reset_board_button.setObjectName("humanGameAction")
-        self.reset_board_button.setFixedSize(28, 24)
-        self.reset_board_button.setIconSize(QSize(22, 22))
+        self.reset_board_button.setFixedHeight(30)
+        self.reset_board_button.setIconSize(QSize(20, 20))
         self.reset_board_button.setIcon(reset_icon())
         self.reset_board_button.setToolTip(
             "Reset board to the latest saved/opened bookmark or setup position and reset both clocks.\n"
             "If unavailable, reset to the initial chess position. Clocks stay paused.")
         self.reset_board_button.setAccessibleName("Reset board and clocks")
         self.reset_board_button.clicked.connect(lambda: self.invoke(self.reset_board_and_clocks))
-        actions.addWidget(self.reset_board_button)
-        actions.addWidget(self.engine_enabled_button)
-        actions.addStretch()
+        actions.addWidget(self.reset_board_button, 1)
+        actions.addWidget(self.engine_enabled_button, 1)
         layout.addWidget(self.game_actions_row)
         self.refresh_game_actions()
         self.clock_summary = QLabel("")
         self.clock_summary.setObjectName("hint")
+        self.clock_summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.clock_summary.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.clock_summary.setWordWrap(True)
         layout.addWidget(self.clock_summary)
-        self.play_button = QPushButton("Start game")
-        self.play_button.setObjectName("primary")
-        self.play_button.clicked.connect(self.play_pause)
-        layout.insertWidget(layout.indexOf(self.clocks_row) + 1, self.play_button)
         self.moves_panel = QWidget()
         moves_layout = QVBoxLayout(self.moves_panel)
-        moves_layout.setContentsMargins(0, 4, 0, 0)
-        moves_layout.setSpacing(4)
+        moves_layout.setContentsMargins(6, 6, 6, 6)
+        moves_layout.setSpacing(5)
         navigation = QHBoxLayout()
-        navigation.setSpacing(4)
+        navigation.setSpacing(5)
         self.move_navigation = {}
         for symbol, description in (("<<", "Go to the beginning of the game"),
                                     ("<", "Move back"), (">", "Move forward"),
                                     (">>", "Go to the end of the game")):
             button = QPushButton(symbol)
             button.setObjectName("moveNavigation")
-            button.setFixedSize(34, 24)
+            button.setFixedHeight(28)
             button.setToolTip(description + " (pause the clock first)")
             button.setAccessibleName(description)
-            button.clicked.connect(lambda checked=False, step=symbol: self.navigate_history(step))
-            navigation.addWidget(button)
+            button.clicked.connect(lambda *_, step=symbol: self.navigate_history(step))
+            navigation.addWidget(button, 1)
             self.move_navigation[symbol] = button
-        navigation.addStretch()
         moves_layout.addLayout(navigation)
         self.opening_name = QLabel("")
-        self.opening_name.setObjectName("hint")
+        self.opening_name.setObjectName("openingName")
+        self.opening_name.setTextFormat(Qt.TextFormat.PlainText)
         self.opening_name.setWordWrap(True)
         self.opening_name.setToolTip("Opening detected from the displayed move history.")
         self._opening_position = None
@@ -322,9 +337,9 @@ class MainWindow(
         self.moves.setAlternatingRowColors(True)
         self.moves.setShowGrid(False)
         self.moves.setMinimumHeight(90)
-        self.moves.verticalHeader().setDefaultSectionSize(25)
+        self.moves.verticalHeader().setDefaultSectionSize(24)
         moves_layout.addWidget(self.moves, 1)
-        layout.addWidget(self.moves_panel, 1)
+
         self.static_evaluation = QLabel()
         self.static_evaluation.setObjectName("staticEvaluation")
         self.static_evaluation.setWordWrap(True)
@@ -334,28 +349,54 @@ class MainWindow(
         self.engine_toggle = QAction("Engine Analysis", self)
         self.engine_toggle.setCheckable(True)
         self.engine_toggle.toggled.connect(self.set_analysis_window_visible)
+
         self.engine_panel = EngineAnalysisWindow(self)
-        engine_layout = self.engine_panel.content_layout
-        engine_layout.addWidget(self.static_evaluation)
-        self.engine_name = QLabel("No engine loaded")
+        self.engine_name = QLabel("Stockfish - Full strength")
         self.engine_name.setObjectName("hint")
+        self.engine_name.setTextFormat(Qt.TextFormat.PlainText)
         self.engine_name.setWordWrap(True)
-        engine_layout.addWidget(self.engine_name)
         self.analysis_button = QPushButton("Stop analysis" if self.game.analysis_enabled else "Start analysis")
         self.analysis_button.setObjectName("toggleEngineAnalysis")
+        self.analysis_button.setFixedHeight(28)
         self.analysis_button.setCheckable(True)
         self.analysis_button.setChecked(self.game.analysis_enabled)
         self.analysis_button.setEnabled(True)
         self.analysis_button.setToolTip(
             "Start or stop automatic line calculation. The current short search may finish.\n"
             "Background position evaluation stays active; the engine still plays its turns.")
-        self.analysis_button.clicked.connect(lambda enabled: self.invoke(self.toggle_analysis, enabled))
-        engine_layout.addWidget(self.analysis_button)
+        self.analysis_button.clicked.connect(lambda *_: self.invoke(self.toggle_analysis, self.analysis_button.isChecked()))
+        self.engine_panel.header_row.addWidget(self.analysis_button, 1)
+        self.engine_panel.header_row.addWidget(self.engine_panel.settings_button, 0)
+        engine_layout = self.engine_panel.content_layout
+        engine_meta_row = QHBoxLayout()
+        engine_meta_row.setContentsMargins(0, 0, 0, 0)
+        engine_meta_row.setSpacing(6)
+        engine_meta_row.addWidget(self.engine_name, 1)
+        engine_meta_row.addWidget(self.static_evaluation, 0)
+        engine_layout.addLayout(engine_meta_row)
         self.engine_metrics = QLabel("Enable analysis from the Engine menu.")
+        self.engine_metrics.setObjectName("hint")
+        self.engine_metrics.setTextFormat(Qt.TextFormat.PlainText)
         self.engine_metrics.setWordWrap(True)
         engine_layout.addWidget(self.engine_metrics)
         self.engine_line = self.engine_panel.line_view
         self.engine_panel.finish_layout()
+
+        from otb_chess.ui.evaluation_graph import EvaluationGraph
+        self.evaluation_graph = EvaluationGraph(self)
+        from otb_chess.ui.game_review_panel import GameReviewPanel
+        self.review_panel = GameReviewPanel(self)
+
+        self.sidebar_tabs = FullWidthTabWidget()
+        self.sidebar_tabs.setObjectName("analysisTabs")
+        self.sidebar_tabs.setDocumentMode(False)
+        self.sidebar_tabs.addTab(self.moves_panel, "Moves")
+        self.sidebar_tabs.addTab(self.engine_panel, "Engine")
+        self.sidebar_tabs.addTab(self.evaluation_graph, "Graph")
+        self.sidebar_tabs.addTab(self.review_panel, "Review")
+        self.sidebar_tabs.currentChanged.connect(lambda *_: self._on_sidebar_tab_changed())
+        layout.addWidget(self.sidebar_tabs, 1)
+
         self.focus_spacer = QWidget()
         layout.addWidget(self.focus_spacer, 1)
 
@@ -366,7 +407,7 @@ class MainWindow(
             action.setChecked(checked)
         if shortcut:
             action.setShortcut(QKeySequence(shortcut))
-        action.triggered.connect(lambda checked=False: self.invoke(callback, checked) if checkable else self.invoke(callback))
+        action.triggered.connect(lambda *_: self.invoke(callback, action.isChecked()) if checkable else self.invoke(callback))
         menu.addAction(action)
         return action
 
@@ -379,6 +420,7 @@ class MainWindow(
 
     def build_menus(self):
         g = self.game
+        self.build_file_menu()
         game = self.menuBar().addMenu("Game")
         self.action(game, "New game…", self.new_game, "Ctrl+N")
         self.setup_position_action = self.action(game, "Setup Position…", self.setup_position)
@@ -396,7 +438,6 @@ class MainWindow(
         self.action(game, "Reset clock…", self.reset_clock)
         game.addSeparator()
         self.action(game, "Quit", self.close, "Ctrl+Q")
-        self.build_file_menu()
         view = self.menuBar().addMenu("View")
         modes = QActionGroup(self)
         self.mode_actions = {}
@@ -486,14 +527,16 @@ class MainWindow(
         difficulty_group.addAction(self.personality_difficulty_action)
         difficulty.aboutToShow.connect(self.refresh_difficulty_actions)
         self.action(engine, "Engine and opening book…", self.engine_settings)
-        self.analysis_action = self.action(engine, "Engine Analysis", self.toggle_analysis, "Ctrl+A", True,
+        self.analysis_action = self.action(engine, "Engine Analysis", self.trigger_engine_analysis, "Ctrl+A", True,
                                            checked=g.analysis_enabled)
         self.action(engine, "Open Evaluation Graph", self.open_evaluation_graph)
+        self.action(engine, "Open Game Review", self.open_game_review)
         self.static_evaluation_action = self.action(
             engine, "Always show position evaluation", self.toggle_static_evaluation,
             checkable=True, checked=bool(g.cfg.get("always_show_static_evaluation", False)))
         engine.addAction(self.eval_bar_action)
         settings = self.menuBar().addMenu("Settings")
+        self.settings_menu = settings
         self.action(settings, "Time control and clock…", self.clock_settings)
         self.action(settings, "Piece movement speed…", self.movement_settings)
         interface = settings.addMenu("Interface theme")
@@ -552,6 +595,140 @@ class MainWindow(
         self.action(help_menu, "Open Source Licences", lambda: show_licenses(self))
         self.action(help_menu, "Controls", self.show_controls)
         self.action(help_menu, "About", lambda: show_about(self))
+        self.build_header_controls()
+
+    def build_header_controls(self):
+        menu_bar = self.menuBar()
+        brand = QLabel()
+        brand.setObjectName("brandMark")
+        brand.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        brand.setFixedSize(34, 26)
+        icon_path = APP_DIR / "assets" / "app-icon.ico"
+        if icon_path.is_file():
+            brand.setPixmap(QIcon(str(icon_path)).pixmap(20, 20))
+        brand.setToolTip(f"OTBMaster3D v{__version__}")
+        menu_bar.setCornerWidget(brand, Qt.Corner.TopLeftCorner)
+
+        controls = QWidget()
+        controls.setObjectName("headerControls")
+        row = QHBoxLayout(controls)
+        row.setContentsMargins(6, 2, 10, 2)
+        row.setSpacing(6)
+
+        mode_track = QFrame()
+        mode_track.setObjectName("modeToggleTrack")
+        track_layout = QHBoxLayout(mode_track)
+        track_layout.setContentsMargins(2, 2, 2, 2)
+        track_layout.setSpacing(2)
+        self.mode_2d_btn = QPushButton("2D")
+        self.mode_2d_btn.setObjectName("modeToggleBtn")
+        self.mode_2d_btn.setCheckable(True)
+        self.mode_2d_btn.setFixedHeight(22)
+        self.mode_2d_btn.setToolTip("Switch to 2D board")
+        self.mode_2d_btn.clicked.connect(lambda *_: self.invoke(self.set_mode, "2D"))
+        self.mode_3d_btn = QPushButton("3D")
+        self.mode_3d_btn.setObjectName("modeToggleBtn")
+        self.mode_3d_btn.setCheckable(True)
+        self.mode_3d_btn.setFixedHeight(22)
+        self.mode_3d_btn.setToolTip("Switch to 3D board")
+        self.mode_3d_btn.clicked.connect(lambda *_: self.invoke(self.set_mode, "3D"))
+        track_layout.addWidget(self.mode_2d_btn)
+        track_layout.addWidget(self.mode_3d_btn)
+        row.addWidget(mode_track)
+
+        self.header_flip_btn = QPushButton("⇄")
+        self.header_flip_btn.setObjectName("headerIconBtn")
+        self.header_flip_btn.setFixedSize(26, 26)
+        self.header_flip_btn.setToolTip("Flip board (Ctrl+F)")
+        self.header_flip_btn.setAccessibleName("Flip board")
+        self.header_flip_btn.clicked.connect(lambda *_: self.invoke(self.game.flip_board))
+        row.addWidget(self.header_flip_btn)
+
+        self.header_fix_orientation_btn = QPushButton()
+        self.header_fix_orientation_btn.setObjectName("headerIconBtn")
+        self.header_fix_orientation_btn.setCheckable(True)
+        self.header_fix_orientation_btn.setFixedSize(26, 26)
+        self.header_fix_orientation_btn.setIconSize(QSize(15, 15))
+        self.header_fix_orientation_btn.setToolTip("Fix orientation — lock camera & enable right-drag yellow arrows")
+        self.header_fix_orientation_btn.setAccessibleName("Fix orientation")
+        self.header_fix_orientation_btn.clicked.connect(lambda *_: self.fix_orientation_action.trigger())
+        row.addWidget(self.header_fix_orientation_btn)
+
+        self.header_focus_btn = QPushButton("⊡")
+        self.header_focus_btn.setObjectName("headerIconBtn")
+        self.header_focus_btn.setCheckable(True)
+        self.header_focus_btn.setFixedSize(26, 26)
+        self.header_focus_btn.setToolTip("Focus mode — board and clocks (Ctrl+Shift+F)")
+        self.header_focus_btn.setAccessibleName("Focus mode")
+        self.header_focus_btn.clicked.connect(lambda *_: self.focus_action.trigger())
+        row.addWidget(self.header_focus_btn)
+
+        self.header_settings_btn = QPushButton("⚙")
+        self.header_settings_btn.setObjectName("headerIconBtn")
+        self.header_settings_btn.setFixedSize(26, 26)
+        self.header_settings_btn.setToolTip("Settings")
+        self.header_settings_btn.setAccessibleName("Settings")
+        self.header_settings_btn.clicked.connect(lambda *_: self._open_header_menu(self.settings_menu, self.header_settings_btn))
+        row.addWidget(self.header_settings_btn)
+
+        self.header_lichess_btn = QPushButton("● Lichess")
+        self.header_lichess_btn.setObjectName("lichessStatusPill")
+        self.header_lichess_btn.setFixedHeight(26)
+        self.header_lichess_btn.setAccessibleName("Lichess status")
+        self.header_lichess_btn.clicked.connect(lambda *_: self._open_header_menu(self.lichess_menu, self.header_lichess_btn))
+        row.addWidget(self.header_lichess_btn)
+
+        self.header_controls = controls
+        menu_bar.setCornerWidget(controls, Qt.Corner.TopRightCorner)
+        self._header_lichess_state = None
+        self.refresh_header_controls()
+
+    def _open_header_menu(self, menu, anchor):
+        if menu is None or anchor is None:
+            return
+        pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
+        menu.exec(pos)
+
+    def refresh_header_controls(self):
+        if not hasattr(self, "mode_2d_btn"):
+            return
+        is_2d = self.game.board_mode == "2D"
+        self.mode_2d_btn.setChecked(is_2d)
+        self.mode_3d_btn.setChecked(not is_2d)
+        if hasattr(self, "focus_action"):
+            self.header_focus_btn.setChecked(self.focus_action.isChecked())
+        if hasattr(self, "header_fix_orientation_btn") and hasattr(self, "fix_orientation_action"):
+            locked = self.fix_orientation_action.isChecked()
+            self.header_fix_orientation_btn.setChecked(locked)
+            palette = THEMES.get(self.interface_theme, THEMES["Blue"])
+            icon_color = QColor(palette["accent_hover"] if locked else palette["text"])
+            lock_state = (locked, icon_color.name())
+            if getattr(self, "_header_lock_icon_state", None) != lock_state:
+                self._header_lock_icon_state = lock_state
+                self.header_fix_orientation_btn.setIcon(lock_icon(locked, icon_color))
+        lichess = getattr(self, "lichess", None)
+        account = getattr(lichess, "account", None) if lichess is not None else None
+        username = (getattr(account, "username", "") or "").strip()
+        connected = bool(username and getattr(lichess, "token", ""))
+        session = getattr(self.game, "online_session", None)
+        in_live_game = bool(session is not None and getattr(session, "active", False))
+        state = (connected, in_live_game, username)
+        if state != self._header_lichess_state:
+            self._header_lichess_state = state
+            self.header_lichess_btn.setProperty("connected", "true" if connected else "false")
+            self.header_lichess_btn.setProperty("live", "true" if (connected and in_live_game) else "false")
+            if connected and in_live_game:
+                self.header_lichess_btn.setText(f"● Live · {username}")
+                self.header_lichess_btn.setToolTip(f"Live Lichess game — signed in as {username}")
+            elif connected:
+                self.header_lichess_btn.setText(f"● {username}")
+                self.header_lichess_btn.setToolTip(f"Connected to Lichess as {username}")
+            else:
+                self.header_lichess_btn.setText("○ Lichess")
+                self.header_lichess_btn.setToolTip("Lichess (not signed in)")
+            self.header_lichess_btn.style().unpolish(self.header_lichess_btn)
+            self.header_lichess_btn.style().polish(self.header_lichess_btn)
+            self.header_lichess_btn.update()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape and self.isFullScreen():
@@ -559,6 +736,34 @@ class MainWindow(
             self.showNormal()
         else:
             super().keyPressEvent(event)
+
+    def _on_sidebar_tab_changed(self):
+        if not hasattr(self, "sidebar_tabs"):
+            return
+        current = self.sidebar_tabs.currentWidget()
+        online_active = self.game.online_session is not None and self.game.online_session.active
+        chat_dlg = getattr(self, "lichess_chat_dialog", None)
+        chat_content = getattr(chat_dlg, "content_widget", None) if chat_dlg is not None else None
+        if online_active and current not in (self.moves_panel, chat_content):
+            self.sidebar_tabs.setCurrentWidget(self.moves_panel)
+            return
+        if chat_dlg is not None and current is chat_content:
+            chat_dlg.clear_unread()
+        is_engine = current is self.engine_panel
+        is_graph = current is self.evaluation_graph
+        self.engine_toggle.blockSignals(True)
+        self.engine_toggle.setChecked(is_engine)
+        self.engine_toggle.blockSignals(False)
+        if is_graph:
+            self.evaluation_graph.refresh()
+            if not self.evaluation_graph.timer.isActive():
+                self.evaluation_graph.timer.start()
+        else:
+            self.evaluation_graph.timer.stop()
+        if is_engine:
+            self.engine_panel.refresh_preview()
+        if hasattr(self, "review_panel") and current is self.review_panel:
+            self.refresh_game_review()
 
     def refresh_engine_toggle(self):
         enabled = self.game.engine_enabled
@@ -570,6 +775,46 @@ class MainWindow(
         description = "Engine on: click to turn off" if enabled else "Engine off: click to turn on"
         self.engine_enabled_button.setToolTip(description)
         self.engine_enabled_button.setAccessibleName(description)
+
+    def open_game_history(self, initial_tab="all"):
+        from otb_chess.ui.game_history_dialog import GameHistoryDialog
+        dialog = GameHistoryDialog(self, initial_tab=initial_tab)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def save_current_game_to_history(self):
+        record = self.game_history.save_current_game(
+            self.game, summary=getattr(self, "_game_summary", None)
+        )
+        if record is None:
+            self.statusBar().showMessage("Play at least one move before saving to history.")
+            return None
+        self._last_saved_external_id = record.external_id
+        msg = f"Saved to Game History: {record.side_label(True)} vs {record.side_label(False)}"
+        self.game.result_text = msg
+        self.statusBar().showMessage(msg)
+        return record
+
+    def maybe_auto_save_completed_game(self):
+        g = self.game
+        online_active = g.online_session is not None and g.online_session.active
+        if not g.game_over or online_active:
+            return
+        history_board = g.history_board()
+        if not history_board.move_stack:
+            return
+        root_fen = history_board.root().fen()
+        move_ucis = tuple(m.uci() for m in history_board.move_stack)
+        loaded_sig = getattr(self, "_loaded_history_sig", None)
+        if loaded_sig == (root_fen, move_ucis):
+            return
+        sig = (root_fen, move_ucis, getattr(g, "_declared_result", None) or "")
+        if sig == getattr(self, "_last_auto_saved_sig", None):
+            return
+        record = self.game_history.save_current_game(g, summary=getattr(self, "_game_summary", None))
+        if record is not None:
+            self._last_auto_saved_sig = sig
+            self._last_saved_external_id = record.external_id
 
     def tick(self):
         if self.closing:
@@ -641,11 +886,12 @@ class MainWindow(
         if online_active:
             play_text, play_enabled = "Online game active", False
         else:
+            has_moves = bool(g.history_board().move_stack)
             play_text = ("Starting game…" if self.new_game_pending
                          else "Start game" if not g.game_started or g.game_over
-                         else "Resume clock" if g.clock_paused else "Pause clock")
+                         else ("Resume clock" if has_moves else "Start clock") if g.clock_paused else "Pause clock")
             if g.clocks_disabled and g.game_started and not g.game_over and not self.new_game_pending:
-                play_text = 'Resume game' if g.clock_paused else 'Pause game'
+                play_text = ("Resume game" if has_moves else "Start game") if g.clock_paused else "Pause game"
             play_enabled = (not self.new_game_pending and
                             (not g.game_started or g.game_over or
                              not (g.engine_loading or g.engine_manager.thinking)))
@@ -709,8 +955,10 @@ class MainWindow(
                 else:
                     self.show_engine_info(source, info)
         self.poll_position_evaluation()
+        self.maybe_auto_save_completed_game()
         if hasattr(self, "eval_bar"):
             self.eval_bar.set_facing(g.board_facing)
+        self.refresh_header_controls()
         display_board = g.display_board
         display_stack = getattr(display_board, "move_stack", ())
         render_state = (
@@ -722,6 +970,8 @@ class MainWindow(
             g.premove,
             g.hint_squares,
             g.best_move_arrow,
+            tuple(getattr(g, "user_arrows", ())),
+            getattr(g, "arrow_drag", None),
             g.board_facing,
             g.board_mode,
             g.piece_set,
@@ -807,6 +1057,7 @@ class MainWindow(
 
 def run(argv=None):
     from otb_chess.services.lichess import parse_cli_login_args
+    from otb_chess.ui.splash_screen import SplashScreen
     lichess_params, remaining = parse_cli_login_args(sys.argv[1:] if argv is None else argv)
     configure_graphics()
     app = QApplication.instance() or QApplication([sys.argv[0], *remaining])
@@ -815,6 +1066,12 @@ def run(argv=None):
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OTBMaster3D.Desktop")
+    splash = SplashScreen(version=__version__)
+    splash.show()
+    splash.advance_to(22, "Loading themes & settings…", duration_ms=650)
+    splash.advance_to(48, "Loading 3D boards & piece sets…", duration_ms=700)
     window = MainWindow(lichess_params=lichess_params)
-    window.show()
+    splash.advance_to(74, "Preparing opening books…", duration_ms=700)
+    splash.advance_to(94, "Initializing Stockfish engine…", duration_ms=700)
+    splash.finish(window, min_duration_ms=3200)
     sys.exit(app.exec())

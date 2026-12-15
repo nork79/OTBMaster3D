@@ -17,6 +17,8 @@ class GameDocuments:
     _review_live = None
     _pgn_document = None
     _declared_result = None
+    _pgn_imported = False
+    _pgn_user_edited = False
 
     def game_details(self):
         from otb_chess.services.pgn_details import defaults, FIELDS
@@ -38,6 +40,8 @@ class GameDocuments:
         self.set_game_details(fields)
         ratings = {key: value for key, value in fields.items() if key in ('WhiteElo', 'BlackElo')}
         self._pgn_document = replace(self._pgn_document, headers={**self._pgn_document.headers, **ratings})
+        self._pgn_imported = False
+        self._pgn_user_edited = False
 
     @property
     def position(self):
@@ -87,6 +91,8 @@ class GameDocuments:
                  else ChessPosition.from_board(board, copy=True).legacy_board)
         self._review_live = None
         self._pgn_document = document
+        self._pgn_imported = document is not None
+        self._pgn_user_edited = False
         self._declared_result = (document.headers.get('Result') if document is not None else None)
         if self._declared_result not in ('1-0', '0-1', '1/2-1/2'):
             self._declared_result = None

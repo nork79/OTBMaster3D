@@ -58,7 +58,7 @@ DEFAULT_DARK = (0.31, 0.20, 0.12)
 DEFAULT_FRAME = (0.22, 0.11, 0.05)
 
 
-DEFAULT_BACKGROUND = (0.055, 0.055, 0.065)
+DEFAULT_BACKGROUND = (0.063, 0.078, 0.110)
 
 
 SELECT = (0.25, 0.63, 0.92)
@@ -129,7 +129,7 @@ def default_config():
         "frame_color": list(DEFAULT_FRAME),
         "background_color": list(DEFAULT_BACKGROUND),
         "background_image": "",
-        "background_style": "solid",
+        "background_style": "otb_studio",
         "flat_piece_set": "textbook",
         "blindfold_mode": "off",
         "blindfold_remove_squares": False,
@@ -197,6 +197,11 @@ def load_config():
             )
         except Exception:
             pass
+    if config.get("engine_path"):
+        from otb_chess.services.engine import _is_unc_or_device_path, is_trusted_engine_path
+        raw_ep = str(config["engine_path"]).strip()
+        if _is_unc_or_device_path(raw_ep) or (ENGINE_DIR.exists() and not is_trusted_engine_path(raw_ep, ENGINE_DIR)[0]):
+            config["engine_path"] = default_config()["engine_path"]
     if not config["engine_defaults_applied"]:
         defaults = default_config()
         if not config["engine_path"] and defaults["engine_path"]:

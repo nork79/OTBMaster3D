@@ -90,7 +90,7 @@ def run(report_path):
                 app.processEvents()
 
                 menus = [action.text() for action in window.menuBar().actions()]
-                assert menus[:2] == ["Game", "File"], menus
+                assert menus[:2] == ["File", "Game"], menus
                 assert not app.windowIcon().isNull(), "Application icon missing"
 
                 # Commercial EULA & standalone GPLv3 engine notices.

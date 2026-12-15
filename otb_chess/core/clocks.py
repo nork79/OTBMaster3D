@@ -123,7 +123,9 @@ class ClockControls:
         if not self.clock_paused:
             self.maybe_request_engine_move()
         if hasattr(self, "stop_btn"):
-            self.stop_btn.config(text="Resume Clock" if self.clock_paused else "Stop Clock")
+            self.stop_btn.config(
+                text=("Resume Clock" if self.history_board().move_stack else "Start Clock") if self.clock_paused else "Stop Clock"
+            )
 
     def selected_time_control(self):
         """Return the selected preset or a validated custom time control."""

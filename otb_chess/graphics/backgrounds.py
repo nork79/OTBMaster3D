@@ -12,6 +12,7 @@ from OpenGL.GL import (
 
 
 BACKGROUNDS = {
+    "otb_studio": "OTBMaster Studio",
     "solid": "Solid colour",
     "slate": "Slate gradient",
     "warm": "Warm grey gradient",
@@ -24,6 +25,35 @@ BACKGROUNDS = {
 
 
 def background_image(style, board_color):
+    if style == "otb_studio":
+        size = 512
+        tile = 64
+        pixels = bytearray()
+        for y in range(size):
+            ny = y / 511.0
+            base_r = 23.0 + (16.0 - 23.0) * ny
+            base_g = 28.0 + (20.0 - 28.0) * ny
+            base_b = 38.0 + (28.0 - 38.0) * ny
+            row = y // tile
+            for x in range(size):
+                nx = x / 511.0
+                dx = nx - 0.5
+                dy = ny - 0.50
+                dist2 = dx * dx + dy * dy
+                glow = math.exp(-5.2 * dist2) * 0.24
+                grid = 0.0
+                if (row + (x // tile)) % 2 == 0:
+                    grid = max(0.0, 1.0 - math.sqrt(dist2) / 0.58) * 11.0
+                r = base_r + (213.0 - base_r) * glow + grid
+                g = base_g + (148.0 - base_g) * glow + grid
+                b = base_b + (74.0 - base_b) * glow + grid
+                pixels.extend((
+                    max(0, min(255, round(r))),
+                    max(0, min(255, round(g))),
+                    max(0, min(255, round(b))),
+                ))
+        return Image.frombytes("RGB", (size, size), bytes(pixels))
+
     palettes = {
         "slate": ((24, 29, 37), (57, 67, 79)),
         "warm": ((36, 32, 30), (76, 69, 62)),

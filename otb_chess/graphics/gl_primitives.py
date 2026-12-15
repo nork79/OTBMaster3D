@@ -202,6 +202,7 @@ def draw_check_halo(x, z):
     gl.glDisable(gl.GL_CULL_FACE)
     gl.glEnable(gl.GL_BLEND)
     gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+    gl.glColorMask(gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE, gl.GL_FALSE)
     gl.glDepthMask(gl.GL_FALSE)
     for inner, outer, alpha in ((.32, .40, .32), (.40, .45, .88), (.45, .49, .28)):
         gl.glColor4f(1.0, .06, .05, alpha)
@@ -214,7 +215,11 @@ def draw_check_halo(x, z):
     gl.glPopAttrib()
 
 
-def draw_move_arrow(x1, z1, x2, z2, color=(1.0, 0.84, 0.08), alpha=0.82, y=0.065):
+def draw_move_arrow(
+    x1, z1, x2, z2,
+    color=(1.0, 0.84, 0.08), alpha=0.82, y=0.065,
+    shaft_half_w=0.105, head_half_w=0.24, head_len=0.38,
+):
     """Draw a translucent horizontal arrow between two board-plane positions."""
     dx = x2 - x1
     dz = z2 - z1
@@ -224,11 +229,9 @@ def draw_move_arrow(x1, z1, x2, z2, color=(1.0, 0.84, 0.08), alpha=0.82, y=0.065
     ux, uz = dx / dist, dz / dist
     px, pz = -uz, ux
     start_inset = min(0.16, dist * 0.16)
-    head_len = min(0.38, dist * 0.42)
-    shaft_half_w = 0.105
-    head_half_w = 0.24
+    actual_head_len = min(head_len, dist * 0.42)
     sx, sz = x1 + ux * start_inset, z1 + uz * start_inset
-    neck_x, neck_z = x2 - ux * head_len, z2 - uz * head_len
+    neck_x, neck_z = x2 - ux * actual_head_len, z2 - uz * actual_head_len
     base_l = (sx + px * shaft_half_w, y, sz + pz * shaft_half_w)
     base_r = (sx - px * shaft_half_w, y, sz - pz * shaft_half_w)
     neck_l = (neck_x + px * shaft_half_w, y, neck_z + pz * shaft_half_w)
@@ -248,6 +251,7 @@ def draw_move_arrow(x1, z1, x2, z2, color=(1.0, 0.84, 0.08), alpha=0.82, y=0.065
     gl.glDisable(gl.GL_DEPTH_TEST)
     gl.glEnable(gl.GL_BLEND)
     gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
+    gl.glColorMask(gl.GL_TRUE, gl.GL_TRUE, gl.GL_TRUE, gl.GL_FALSE)
     gl.glDepthMask(gl.GL_FALSE)
 
     gl.glColor4f(color[0], color[1], color[2], alpha)

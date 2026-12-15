@@ -22,6 +22,8 @@ bookmarks.json
 bookmarks.json.*.tmp
 puzzles_progress.json
 puzzles_progress.json.*.tmp
+games_history.db
+games_history.db-*
 
 # User-provided engines and opening books
 engines/*.exe

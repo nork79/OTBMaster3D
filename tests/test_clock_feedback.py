@@ -25,17 +25,109 @@ class ClockFeedbackTests(unittest.TestCase):
         g = self.game
         g.engine_manager.engine = Mock()
         g.engine_manager.loaded_configuration = {"engine_id": "stockfish", "name": "Stockfish"}
+        g.cfg["engine_difficulty"] = "custom"
         g.cfg["engine_elo"] = 1900
         g.engine_side_var.set("White")
         self.window.white_clock.refresh(g)
         self.window.black_clock.refresh(g)
-        self.assertEqual(self.window.white_clock.engine_label.toolTip(), "Stockfish * 1900")
+        self.assertEqual(self.window.white_clock.engine_label.toolTip(), "Stockfish · 1900")
+        self.assertEqual(self.window.white_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(self.window.white_clock.detail_label.text(), "CUSTOM · 1900")
         self.assertEqual(self.window.black_clock.engine_label.toolTip(), "")
-        g.engine_manager.loaded_configuration = {"engine_id": "fairy-stockfish", "profile": "beginner_500", "settings": {"model": 1100}}
-        g.cfg["engine_elo"] = 1100
+        self.assertEqual(self.window.black_clock.detail_label.text(), "")
+
+        for profile, engine_id, elo, expected_engine, expected_detail, expected_tip in (
+            ("beginner_500", "fairy-stockfish", 500, "FAIRY-STOCKFISH", "BEGINNER · 500", "Fairy-Stockfish · Beginner · 500"),
+            ("level_1300", "fairy-stockfish", 1300, "FAIRY-STOCKFISH", "INTERMEDIATE · 1300", "Fairy-Stockfish · Intermediate · 1300"),
+            ("cm_practice", "stockfish", 2200, "STOCKFISH", "CM LEVEL · 2200", "Stockfish · CM Level · 2200"),
+            ("full", "stockfish", None, "STOCKFISH", "SUPER GM LEVEL", "Stockfish · Super GM Level"),
+        ):
+            g.engine_manager.loaded_configuration = {"engine_id": engine_id, "profile": profile, "settings": {}}
+            g.cfg["engine_difficulty"] = profile
+            g.cfg["engine_elo"] = elo
+            g.engine_side_var.set("Black")
+            self.window.black_clock.refresh(g)
+            self.assertEqual(self.window.black_clock.engine_label.toolTip(), expected_tip)
+            self.assertEqual(self.window.black_clock.engine_label.text(), expected_engine)
+            self.assertEqual(self.window.black_clock.detail_label.text(), expected_detail)
+
+    def test_started_engine_game_reflects_difficulty_and_updates_on_change(self):
+        g, w = self.game, self.window
+        g.cfg["player_name"] = "Alice"
+        g.cfg["engine_difficulty"] = "level_1300"
+        g.cfg["engine_elo"] = 1300
+        g.engine_enabled = True
         g.engine_side_var.set("Black")
-        self.window.black_clock.refresh(g)
-        self.assertEqual(self.window.black_clock.engine_label.toolTip(), "Fairy-Stockfish * 1100")
+        g.engine_manager.engine = Mock(id={"name": "Fairy-Stockfish 14 2022-05-08"})
+        g.engine_manager.loaded_configuration = {
+            "engine_id": "fairy-stockfish",
+            "name": "Fairy-Stockfish 14 2022-05-08",
+            "profile": "level_1300",
+            "settings": {},
+        }
+        g.start_game()
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
+        self.assertEqual(w.white_clock.engine_label.text(), "ALICE")
+        self.assertEqual(w.white_clock.detail_label.text(), "")
+        self.assertEqual(w.black_clock.engine_label.text(), "FAIRY-STOCKFISH")
+        self.assertEqual(w.black_clock.detail_label.text(), "INTERMEDIATE · 1300")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Fairy-Stockfish · Intermediate · 1300")
+
+        # Switching difficulty/engine mid-game updates immediately without requiring restart
+        g.cfg["engine_difficulty"] = "cm_practice"
+        g.cfg["engine_elo"] = 2200
+        g.engine_manager.loaded_configuration = {"engine_id": "stockfish", "name": "Stockfish 17.1", "profile": "cm_practice", "settings": {}}
+        w.black_clock.refresh(g)
+        self.assertEqual(w.black_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(w.black_clock.detail_label.text(), "CM LEVEL · 2200")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Stockfish · CM Level · 2200")
+
+        # Rodent personality shows Rodent IV + personality and Elo
+        g.cfg["engine_difficulty"] = "personality"
+        g.cfg["engine_elo"] = 1400
+        g.engine_manager.loaded_configuration = {
+            "engine_id": "rodent",
+            "profile": "personality",
+            "settings": {"rodent": {"personality": "petrosian"}},
+        }
+        w.black_clock.refresh(g)
+        self.assertEqual(w.black_clock.engine_label.text(), "RODENT IV")
+        self.assertEqual(w.black_clock.detail_label.text(), "PETROSIAN · ~1400")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Petrosian · ~1400")
+
+        # Custom engine strength shows Custom + Elo
+        g.cfg["engine_difficulty"] = "custom"
+        g.cfg["engine_elo"] = 1850
+        g.engine_manager.loaded_configuration = {"engine_id": "stockfish", "name": "Stockfish", "profile": "custom", "settings": {}}
+        w.black_clock.refresh(g)
+        self.assertEqual(w.black_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(w.black_clock.detail_label.text(), "CUSTOM · 1850")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "Stockfish · 1850")
+
+        # Switching sides moves the engine label to White and clears Black
+        g.board.push_uci("e2e4")
+        g.switch_sides()
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
+        self.assertEqual(w.white_clock.engine_label.text(), "STOCKFISH")
+        self.assertEqual(w.white_clock.detail_label.text(), "CUSTOM · 1850")
+        self.assertEqual(w.black_clock.engine_label.text(), "ALICE")
+        self.assertEqual(w.black_clock.detail_label.text(), "")
+
+        # Disabling engine clears the engine label
+        g.set_engine_enabled(False)
+        w.white_clock.refresh(g)
+        self.assertEqual(w.white_clock.engine_label.text(), "ALICE")
+        self.assertEqual(w.white_clock.detail_label.text(), "")
+
+        # Dynamic labels stay PlainText (no HTML / external image parsing)
+        from PySide6.QtCore import Qt as _Qt
+        for lbl in (
+            w.board_status, w.preview_status, w.game_status, w.clock_summary,
+            w.opening_name, w.engine_name, w.engine_metrics,
+        ):
+            self.assertEqual(lbl.textFormat(), _Qt.TextFormat.PlainText)
 
     def test_shared_actions_are_borderless_and_resign_the_human_side(self):
         g = self.game
@@ -135,6 +227,7 @@ class ClockFeedbackTests(unittest.TestCase):
         self.window.clock_actions["switch_sides"].click()
         self.assertEqual(g.engine_side, chess.WHITE)
         self.assertEqual(g.engine_side_var.get(), "White")
+        self.assertEqual(g.board_facing, "black")
         self.assertTrue(g.clock_paused)
         g.engine_manager.engine.stop_search.assert_called_once()
         self.assertGreater(g.engine_manager.search_generation, generation)
@@ -146,8 +239,46 @@ class ClockFeedbackTests(unittest.TestCase):
         self.assertEqual(g.board.fen(), fen)
         self.window.switch_sides_action.trigger()
         self.assertEqual(g.engine_side, chess.BLACK)
+        self.assertEqual(g.board_facing, "white")
         self.assertTrue(g.clock_paused)
         g.engine_manager.thinking = False
+
+    def test_switch_sides_flips_board_in_2d_and_when_no_engine_player(self):
+        g, w = self.game, self.window
+        # 2D engine game: switching sides places the human player on the bottom even if pre-flipped
+        g.board_mode = "2D"
+        g.two_d_flipped = True
+        g.start_game()
+        g.engine_enabled = True
+        g.engine_manager.engine = Mock()
+        g.engine_side = chess.BLACK
+        w.refresh_game_actions()
+        self.assertEqual(w.clock_actions["switch_sides"].toolTip(), "Switch sides and pause")
+        w.clock_actions["switch_sides"].click()
+        self.assertEqual(g.engine_side, chess.WHITE)
+        self.assertEqual(g.board_facing, "black")
+        self.assertTrue(g.two_d_flipped)
+        w.clock_actions["switch_sides"].click()
+        self.assertEqual(g.engine_side, chess.BLACK)
+        self.assertEqual(g.board_facing, "white")
+        self.assertFalse(g.two_d_flipped)
+
+        # No engine players (engine disabled / None side / no engine): button flips board without pausing
+        for setup_fn in (
+            lambda: setattr(g, "engine_side", None),
+            lambda: (setattr(g, "engine_side", chess.BLACK), setattr(g, "engine_enabled", False)),
+            lambda: (setattr(g, "engine_enabled", True), setattr(g.engine_manager, "engine", None)),
+        ):
+            setup_fn()
+            g.clock_paused = False
+            before_facing = g.board_facing
+            w.refresh_game_actions()
+            self.assertTrue(w.clock_actions["switch_sides"].isEnabled())
+            self.assertTrue(w.switch_sides_action.isEnabled())
+            self.assertEqual(w.clock_actions["switch_sides"].toolTip(), "Flip board")
+            w.clock_actions["switch_sides"].click()
+            self.assertEqual(g.board_facing, "black" if before_facing == "white" else "white")
+            self.assertFalse(g.clock_paused)
 
     def test_black_human_resigns_black_even_on_whites_turn(self):
         g = self.game
@@ -292,6 +423,40 @@ class ClockFeedbackTests(unittest.TestCase):
         w.navigate_history(">")
         self.assertEqual((w.white_clock.digits.text(), w.black_clock.digits.text()),
                          (g.fmt_clock(595), g.fmt_clock(582)))
+
+    def test_clock_button_says_start_clock_before_first_move_and_resume_after(self):
+        g, w = self.game, self.window
+        # Not yet started -> "Start game"
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start game")
+
+        # Started and paused with 0 moves -> "Start clock"
+        g.start_game()
+        g.stop_clock()
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start clock")
+
+        # Switching sides before move 1 keeps clock paused with 0 moves -> "Start clock"
+        g.engine_enabled = True
+        g.engine_manager.engine = Mock()
+        g.engine_side = chess.BLACK
+        g.clock_paused = False
+        g.switch_sides()
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start clock")
+
+        # Untimed game paused with 0 moves -> "Start game"
+        g.clocks_disabled = True
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Start game")
+        g.clocks_disabled = False
+
+        # Once a move has been played and paused -> "Resume clock"
+        g.clock_paused = False
+        g.board.push_uci("e2e4")
+        g.stop_clock()
+        w.tick()
+        self.assertEqual(w.play_button.text(), "Resume clock")
 
 
 if __name__ == "__main__":

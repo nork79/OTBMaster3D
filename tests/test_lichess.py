@@ -2124,6 +2124,292 @@ class LichessUITests(unittest.TestCase):
             QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
             self.qt.processEvents()
 
+    def test_loaded_lichess_game_displays_player_names_and_historical_ratings_on_clocks(self):
+        from otb_chess.services.lichess import LichessGameSummary
+        w = self.window
+        g = w.game
+        summary = LichessGameSummary(
+            game_id="hist1234",
+            rated=True,
+            speed="blitz",
+            perf="blitz",
+            status="mate",
+            created_at_ms=1700000000000,
+            white_name="AliceChess",
+            black_name="BobMaster",
+            white_rating=1842,
+            black_rating=1915,
+            winner="white",
+            moves="e4 e5 Qh5 Nc6",
+            opening_name="King's Pawn",
+            pgn="",
+        )
+        pgn_text = (
+            '[Event "Rated Blitz game"]\n'
+            '[Site "https://lichess.org/hist1234"]\n'
+            '[White "AliceChess"]\n'
+            '[Black "BobMaster"]\n'
+            '[WhiteElo "1842"]\n'
+            '[BlackElo "1915"]\n'
+            '[Result "1-0"]\n\n'
+            '1. e4 e5 2. Qh5 Nc6 1-0\n'
+        )
+        self.assertTrue(w.load_lichess_history_game(summary, pgn_text))
+        self.assertEqual(w.white_clock.engine_label.toolTip(), "AliceChess (1842)")
+        self.assertEqual(w.black_clock.engine_label.toolTip(), "BobMaster (1915)")
+        w.white_clock.engine_label.resize(400, 24)
+        w.black_clock.engine_label.resize(400, 24)
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
+        self.assertEqual(w.white_clock.engine_label.text(), "ALICECHESS (1842)")
+        self.assertEqual(w.black_clock.engine_label.text(), "BOBMASTER (1915)")
+
+        # Starting a new local game clears the Lichess clock labels
+        g.reset_board()
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
+        self.assertNotIn("AliceChess", w.white_clock.engine_label.toolTip())
+        self.assertNotIn("BobMaster", w.black_clock.engine_label.toolTip())
+
+    def test_fetch_opponent_dossier_parses_ratings_streaks_and_recent_form(self):
+        import io
+        import json as _json
+        from otb_chess.services.lichess import LichessClient
+
+        user_payload = {
+            "id": "m_kovacs",
+            "username": "M_Kovacs",
+            "title": "FM",
+            "profile": {
+                "realName": "Mark Kovacs",
+                "location": "Budapest",
+                "country": "HU",
+                "bio": "Tactical club player.",
+            },
+            "perfs": {
+                "bullet": {"rating": 2090, "games": 400},
+                "blitz": {"rating": 2145, "games": 1200},
+                "rapid": {"rating": 2185, "games": 900},
+                "classical": {"rating": 2210, "games": 150},
+            },
+            "count": {"all": 2650, "win": 1400, "loss": 950, "draw": 300},
+        }
+        perf_payload = {
+            "stat": {
+                "highest": {"int": 2260},
+                "resultStreak": {
+                    "win": {"cur": {"v": 4}, "max": {"v": 11}},
+                    "loss": {"cur": {"v": 0}, "max": {"v": 5}},
+                },
+            }
+        }
+        ndjson_lines = "\n".join([
+            _json.dumps({
+                "id": "g1", "speed": "rapid", "perf": "rapid", "status": "mate", "winner": "white",
+                "players": {"white": {"user": {"name": "M_Kovacs", "title": "FM"}, "rating": 2185},
+                            "black": {"user": {"name": "Opp1"}, "rating": 2150}},
+            }),
+            _json.dumps({
+                "id": "g2", "speed": "rapid", "perf": "rapid", "status": "resign", "winner": "white",
+                "players": {"white": {"user": {"name": "Opp2"}, "rating": 2200},
+                            "black": {"user": {"name": "M_Kovacs", "title": "FM"}, "rating": 2178}},
+            }),
+            _json.dumps({
+                "id": "g3", "speed": "rapid", "perf": "rapid", "status": "draw",
+                "players": {"white": {"user": {"name": "M_Kovacs"}, "rating": 2175},
+                            "black": {"user": {"name": "Opp3"}, "rating": 2180}},
+            }),
+        ])
+
+        class _FakeResp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+
+        def fake_opener(req, timeout=10.0):
+            url = req.full_url
+            if url.endswith("/api/user/M_Kovacs"):
+                return _FakeResp(_json.dumps(user_payload).encode())
+            if "/api/user/M_Kovacs/perf/rapid" in url:
+                return _FakeResp(_json.dumps(perf_payload).encode())
+            if "/api/games/user/M_Kovacs" in url:
+                return _FakeResp(ndjson_lines.encode())
+            return _FakeResp(b"")
+
+        client = LichessClient(opener=fake_opener)
+        dossier = client.fetch_opponent_dossier("M_Kovacs", perf_key="rapid")
+        self.assertIsNotNone(dossier)
+        self.assertEqual(dossier.account.username, "M_Kovacs")
+        self.assertEqual(dossier.account.title, "FM")
+        self.assertEqual(dossier.account.perfs["rapid"], 2185)
+        self.assertEqual(dossier.current_streak, 4)
+        self.assertEqual(dossier.best_win_streak, 11)
+        self.assertEqual(dossier.peak_rating, 2260)
+        # Reversed oldest -> newest
+        self.assertEqual(dossier.recent_results, ("D", "L", "W"))
+
+    def test_lichess_chat_dialog_displays_opponent_dossier_drawer_and_quick_chat(self):
+        from otb_chess.services.lichess import LichessAccount, LichessOpponentDossier
+        from otb_chess.ui.lichess_dialog import LichessChatDialog
+
+        sent = []
+        self.window.send_lichess_chat_message = lambda gid, msg: sent.append((gid, msg))
+        dlg = LichessChatDialog(self.window)
+        dlg.show_for_game(
+            "game42", "FM M_Kovacs", my_username="MeUser",
+            opponent_title="FM", opponent_rating=2185, speed="rapid", rated=True,
+        )
+        dossier = LichessOpponentDossier(
+            account=LichessAccount(
+                user_id="m_kovacs",
+                username="M_Kovacs",
+                title="FM",
+                perfs={"bullet": 2090, "blitz": 2145, "rapid": 2185, "classical": 2210},
+                bio="Tactical club player.",
+                real_name="Mark Kovacs",
+                location="Budapest",
+                country="HU",
+                total_games=3420,
+                wins=1847,
+                losses=1197,
+                draws=376,
+            ),
+            perf_key="rapid",
+            current_streak=4,
+            best_win_streak=11,
+            peak_rating=2260,
+            recent_results=("W", "W", "L", "W", "W"),
+        )
+        dlg.set_opponent_dossier(dossier, game_id="game42")
+
+        self.assertEqual(dlg.header_label.text(), "M_Kovacs")
+        self.assertEqual(dlg.title_badge.text(), "FM")
+        self.assertEqual(dlg.active_rating_label.text(), "2185 Rapid")
+        self.assertIn("4W streak", dlg.streak_badge.text())
+        self.assertEqual(dlg._perf_cards_widgets["blitz"][2].text(), "2145")
+        self.assertIn("Tactical club player.", dlg.bio_label.text())
+        self.assertIn("Peak 2260", dlg.record_label.text())
+        self.assertIn("Best 11W", dlg.record_label.text())
+
+        # Collapsible drawer toggles body visibility and preserves literal '&' shortcut escaping
+        self.assertIn("Player Info && Record", dlg.drawer_toggle.text())
+        self.assertTrue(dlg.drawer_body.isVisibleTo(dlg))
+        dlg.drawer_toggle.click()
+        self.assertFalse(dlg.drawer_body.isVisibleTo(dlg))
+
+        # Quick-chat chip sends immediately
+        dlg._quick_buttons[0].click()
+        self.assertEqual(sent, [("game42", "gl hf")])
+        self.assertIn("gl hf", dlg.messages_view.toPlainText())
+        dlg.close()
+
+    def test_lichess_green_pill_dossier_event_docking_and_collapse(self):
+        from otb_chess.services.lichess import LichessAccount, LichessGameSession, LichessOpponentDossier
+        w = self.window
+
+        # 1. Green header pill starts disconnected and lights up green on sign-in + live game
+        self.assertEqual(w.header_lichess_btn.property("connected"), "false")
+        self.assertIn("Lichess", w.header_lichess_btn.text())
+
+        w.lichess.token = "lip_pill_tok"
+        w.lichess.account = LichessAccount(user_id="nork79", username="nork79")
+        w.lichess_menu.refresh()
+        self.assertEqual(w.header_lichess_btn.property("connected"), "true")
+        self.assertEqual(w.header_lichess_btn.property("live"), "false")
+        self.assertEqual(w.header_lichess_btn.text(), "● nork79")
+
+        # 2. Start active human game and prevent real network call inside background worker
+        w.lichess_active_game_id = "pillDock1"
+        dossier = LichessOpponentDossier(
+            account=LichessAccount(
+                user_id="monponseniore",
+                username="monponseniore",
+                perfs={"bullet": 1500, "blitz": 1500, "rapid": 1437, "classical": 1500},
+                perf_games={"bullet": 0, "blitz": 0, "rapid": 14, "classical": 0},
+                total_games=14, wins=8, losses=5, draws=1,
+            ),
+            perf_key="rapid",
+            current_streak=2,
+            best_win_streak=5,
+            peak_rating=1437,
+            recent_results=("W", "L", "W"),
+        )
+        w.lichess.fetch_opponent_dossier = lambda opp, perf_key="rapid": dossier
+
+        w.lichess_events.put((
+            "stream_event",
+            "pillDock1",
+            {
+                "id": "pillDock1",
+                "type": "gameFull",
+                "rated": True,
+                "speed": "rapid",
+                "initialFen": "startpos",
+                "clock": {"initial": 600000, "increment": 0},
+                "white": {"id": "nork79", "name": "nork79", "rating": 1450},
+                "black": {"id": "monponseniore", "name": "monponseniore", "rating": 1431},
+                "state": {"type": "gameState", "moves": "", "wtime": 600000, "btime": 600000, "status": "started"},
+            },
+        ))
+        w.tick()
+        self.assertEqual(w.header_lichess_btn.property("live"), "true")
+        self.assertEqual(w.header_lichess_btn.text(), "● Live · nork79")
+
+        chat = w.lichess_chat_dialog
+        self.assertIsNotNone(chat)
+        deadline = 100
+        while chat.subtitle_label.text() == "Loading opponent profile…" and deadline > 0:
+            QTest.qWait(10)
+            w.tick()
+            deadline -= 1
+
+        # Verify dossier applied (unplayed 0-game 1500 pools stay "—", rapid shows 1437 + streak)
+        self.assertNotEqual(chat.subtitle_label.text(), "Loading opponent profile…")
+        self.assertEqual(chat._perf_cards_widgets["rapid"][2].text(), "1437")
+        self.assertEqual(chat._perf_cards_widgets["bullet"][2].text(), "—")
+        self.assertEqual(chat._perf_cards_widgets["blitz"][2].text(), "—")
+        self.assertIn("2W streak", chat.streak_badge.text())
+
+        # 3. Collapse / expand floating window
+        full_h = chat.height()
+        chat.collapse_button.click()
+        self.assertTrue(chat.is_collapsed)
+        self.assertFalse(chat.body_container.isVisibleTo(chat))
+        self.assertLess(chat.height(), full_h // 2)
+        chat.collapse_button.click()
+        self.assertFalse(chat.is_collapsed)
+        self.assertTrue(chat.body_container.isVisibleTo(chat))
+
+        # 4. Dock into right sidebar tab, track unread while on Moves, clear on switch, then float & cleanup
+        base_tabs = w.sidebar_tabs.count()
+        chat.dock_button.click()
+        self.assertTrue(chat.is_docked)
+        self.assertFalse(chat.isVisible())
+        self.assertEqual(w.sidebar_tabs.count(), base_tabs + 1)
+        chat_idx = w.sidebar_tabs.indexOf(chat.content_widget)
+        self.assertTrue(w.sidebar_tabs.isTabEnabled(chat_idx))
+        self.assertEqual(w.sidebar_tabs.currentIndex(), chat_idx)
+
+        w.sidebar_tabs.setCurrentIndex(0)
+        self.assertEqual(w.sidebar_tabs.currentIndex(), 0)
+        chat.append_stream_message("monponseniore", "gl hf!")
+        self.assertEqual(w.sidebar_tabs.tabText(chat_idx), "Chat (1)")
+
+        w.sidebar_tabs.setCurrentIndex(chat_idx)
+        self.assertEqual(w.sidebar_tabs.tabText(chat_idx), "Chat")
+
+        chat.dock_button.click()
+        self.assertFalse(chat.is_docked)
+        self.assertEqual(w.sidebar_tabs.count(), base_tabs)
+        self.assertTrue(chat.isVisible())
+
+        # Re-dock and verify leaving game cleans up the temporary Chat tab and resets live badge
+        chat.dock_button.click()
+        self.assertEqual(w.sidebar_tabs.count(), base_tabs + 1)
+        w.leave_lichess_game()
+        self.assertEqual(w.sidebar_tabs.count(), base_tabs)
+        self.assertEqual(w.header_lichess_btn.property("live"), "false")
+        self.assertEqual(w.header_lichess_btn.text(), "● nork79")
+
 
 if __name__ == "__main__":
     unittest.main()

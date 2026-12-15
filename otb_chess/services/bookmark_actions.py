@@ -54,6 +54,15 @@ class BookmarkActions:
             raise ValueError("Enter a name containing at least one non-space character.")
         self._commit(lambda tree: tree.rename(node_id, name))
 
+    def set_notes(self, node_id, notes: str):
+        self._commit(lambda tree: tree.set_notes(node_id, str(notes)))
+
+    def set_starred(self, node_id, starred: bool):
+        self._commit(lambda tree: tree.set_starred(node_id, bool(starred)))
+
+    def set_tag(self, node_id, tag: str):
+        self._commit(lambda tree: tree.set_tag(node_id, str(tag)))
+
     def delete(self, node_id):
         parent = self.parent(node_id)
         self._commit(lambda tree: tree.delete(node_id))

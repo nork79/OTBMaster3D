@@ -69,20 +69,115 @@ def engine_icon(enabled, color):
     return QIcon(pixmap)
 
 
-def clock_engine_label(game, color):
+def lock_icon(locked, color):
+    """Crisp monochrome padlock icon for Fix Orientation."""
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(color, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    # Shackle: closed when locked, slightly raised/open on right when unlocked
+    if locked:
+        painter.drawArc(10, 5, 12, 12, 0, 180 * 16)
+        painter.drawLine(10, 11, 10, 15)
+        painter.drawLine(22, 11, 22, 15)
+    else:
+        painter.drawArc(10, 4, 12, 12, 20 * 16, 160 * 16)
+        painter.drawLine(10, 10, 10, 15)
+    # Lock body
+    painter.drawRoundedRect(7, 15, 18, 12, 3, 3)
+    painter.setBrush(color)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.drawEllipse(QPointF(16, 21), 1.8, 1.8)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def _pgn_clock_header(doc, color):
+    headers = getattr(doc, "headers", None) or {}
+    name = str(headers.get("White" if color else "Black") or "").strip()
+    elo = str(headers.get("WhiteElo" if color else "BlackElo") or "").strip()
+    if name and name != "?":
+        if elo and elo not in ("?", "-"):
+            return f"{name} ({elo})"
+        return name
+    return ""
+
+
+def clock_engine_display(game, color):
+    """Return (primary_name, detail_line, full_tooltip) for a clock card."""
+    color = bool(color)
     online = getattr(game, "online_session", None)
     if online is not None:
-        return online.clock_label(bool(color))
-    manager = game.engine_manager
-    if not getattr(game, "engine_enabled", True) or manager.engine is None or game.engine_side_var.get() != ("White" if color else "Black"):
-        return ""
-    config = manager.loaded_configuration or {}
-    family = config.get("engine_id", "")
-    name = {"fairy-stockfish": "Fairy-Stockfish", "stockfish": "Stockfish", "rodent": "Rodent"}.get(family, config.get("name", "Engine"))
-    strength = game.cfg.get("engine_elo")
-    if family == "rodent":
-        from otb_chess.services.personalities import PERSONALITIES
-        key = config.get("settings", {}).get("rodent", {}).get("personality", "default")
-        label = PERSONALITIES.get(key, (key, ""))[0].split(" — ")[0]
-        return f"{label} · {'~' + str(strength) if strength is not None else 'Full'}"
-    return f"{name} * {strength if strength is not None else 'Full'}"
+        label = online.clock_label(color)
+        compact = label[len("Lichess · "):] if label.startswith("Lichess · ") else label
+        return compact, "", label
+
+    doc = getattr(game, "_pgn_document", None)
+    if doc is not None and getattr(game, "_pgn_imported", False) and not getattr(game, "game_started", False):
+        label = _pgn_clock_header(doc, color)
+        if label:
+            return label, "", label
+
+    if getattr(game, "game_started", False) and not getattr(game, "game_over", False):
+        engine_color = getattr(game, "engine_side", None)
+    else:
+        side_var = getattr(game, "engine_side_var", None)
+        side_name = side_var.get() if side_var is not None else "None"
+        engine_color = True if side_name == "White" else False if side_name == "Black" else None
+
+    manager = getattr(game, "engine_manager", None)
+    if (
+        getattr(game, "engine_enabled", True)
+        and manager is not None
+        and manager.engine is not None
+        and engine_color == color
+    ):
+        config = manager.loaded_configuration or {}
+        family = config.get("engine_id", "")
+        engine_name = {
+            "fairy-stockfish": "Fairy-Stockfish",
+            "stockfish": "Stockfish",
+            "rodent": "Rodent IV",
+        }.get(family, config.get("name", "Engine"))
+        strength = game.cfg.get("engine_elo")
+
+        if family == "rodent":
+            from otb_chess.services.personalities import PERSONALITIES
+
+            key = config.get("settings", {}).get("rodent", {}).get("personality") or game.cfg.get(
+                "engine_personality", "default"
+            )
+            personality_label = PERSONALITIES.get(key, (key, ""))[0].split(" — ")[0]
+            detail = f"{personality_label} · {'~' + str(strength) if strength is not None else 'Full'}"
+            return engine_name, detail, detail
+
+        from otb_chess.services.difficulty import DIFFICULTIES
+
+        profile_key = config.get("profile")
+        if profile_key not in DIFFICULTIES:
+            if profile_key is None:
+                cfg_key = game.cfg.get("engine_difficulty")
+                if cfg_key in DIFFICULTIES and DIFFICULTIES[cfg_key].engine == family:
+                    profile_key = cfg_key
+        if profile_key in DIFFICULTIES:
+            preset = DIFFICULTIES[profile_key]
+            matches_strength = (preset.skill is not None) or (preset.rating == strength)
+            if matches_strength:
+                return engine_name, preset.label, f"{engine_name} · {preset.label}"
+
+        detail = f"Custom · {strength}" if strength is not None else "Full Strength"
+        tooltip = f"{engine_name} · {strength if strength is not None else 'Full'}"
+        return engine_name, detail, tooltip
+
+    if doc is not None and getattr(game, "_pgn_user_edited", False):
+        label = _pgn_clock_header(doc, color)
+        if label:
+            return label, "", label
+
+    return "", "", ""
+
+
+def clock_engine_label(game, color):
+    return clock_engine_display(game, color)[2]

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import math
 
-from otb_chess.chess_backend import values as chess
+from otb_chess.chess_backend import rules as board_rules, values as chess
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.engine_state import EngineScore
 
@@ -33,6 +33,9 @@ INACCURACY = MoveClassification("?!", "Inaccuracy", "#64b5f6")
 INTERESTING = INACCURACY  # Backwards-compatible alias
 BRILLIANT = MoveClassification("!!", "Brilliant", "#76ff03")
 GREAT = MoveClassification("!", "Great move", "#1e60d5")
+BEST = MoveClassification("★", "Best", "#43a047")
+BOOK = MoveClassification("Bk", "Book", "#b08968")
+MISS = MoveClassification("✖", "Miss", "#fbc02d")
 
 
 def score_to_win_chance(score: EngineScore, mover_is_white: bool) -> float:
@@ -42,8 +45,8 @@ def score_to_win_chance(score: EngineScore, mover_is_white: bool) -> float:
     cp = int(score.centipawns or 0)
     if not mover_is_white:
         cp = -cp
-    cp = max(-1000, min(1000, cp))
-    return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * cp)) - 1.0)
+    cp = max(-1200, min(1200, cp))
+    return 100.0 / (1.0 + math.exp(-0.0045 * cp))
 
 
 def score_to_mover_cp(score: EngineScore, mover_is_white: bool) -> int:
@@ -129,8 +132,90 @@ def _hanging_net_loss(board, sq, mover: bool, move_gain: int = 0) -> int:
     return _see_loss_on_square(board, sq) - move_gain
 
 
-def is_piece_sacrifice(board_before, board_after, move, mover: bool) -> bool:
-    """Return True if `move` leaves the moved piece or another ally piece en prise for >= 170cp net loss."""
+def hanging_ally_squares(board, mover: bool, *, min_loss: int = 120) -> frozenset[int]:
+    """Return squares of `mover`'s non-pawn pieces currently en prise by `min_loss`+ cp."""
+    if board.turn == mover:
+        return frozenset()
+    hanging: set[int] = set()
+    for sq, piece in board.piece_map().items():
+        if piece.color == mover and MATERIAL_VALUES.get(piece.piece_type, 0) >= 300:
+            if _see_loss_on_square(board, sq) >= min_loss:
+                hanging.add(sq)
+    return frozenset(hanging)
+
+
+def _is_trapped_piece_desperado(board_before, move, mover: bool) -> bool:
+    """Return True if a trapped piece was already lost and merely grabbed a pawn before dying."""
+    moved = board_before.piece_at(move.from_square)
+    if moved is None or MATERIAL_VALUES.get(moved.piece_type, 0) < 300:
+        return False
+    captured = board_before.piece_at(move.to_square)
+    if captured is not None:
+        cap_val = MATERIAL_VALUES.get(captured.piece_type, 0)
+    elif board_before.is_en_passant(move):
+        cap_val = MATERIAL_VALUES[chess.PAWN]
+    else:
+        return False
+    if cap_val <= 0 or cap_val >= 300:
+        return False
+
+    fen_parts = board_before.fen().split()
+    fen_parts[1] = "b" if mover else "w"
+    fen_parts[3] = "-"
+    probe = board_rules.Board(" ".join(fen_parts))
+    if not probe.is_valid() or probe.is_check():
+        return False
+    if _see_loss_on_square(probe, move.from_square) < 120:
+        return False
+
+    for alt in board_before.legal_moves:
+        if alt.from_square != move.from_square or alt == move:
+            continue
+        after_alt = board_before.copy(stack=False)
+        after_alt.push(alt)
+        if _see_loss_on_square(after_alt, alt.to_square) < 120:
+            return False
+    return True
+
+
+def _has_equal_counter_capture(board_after, sac_sq: int, mover: bool, net_sac_loss: int) -> bool:
+    """Return True if after taking on `sac_sq`, `mover` immediately regains material via mutual tension."""
+    opp_cap = _lva_capture_on_square(board_after, sac_sq)
+    if opp_cap is None:
+        return False
+    sim = board_after.copy(stack=False)
+    sim.push(opp_cap)
+    for mv in sim.legal_moves:
+        if mv.to_square == sac_sq:
+            continue
+        victim = sim.piece_at(mv.to_square)
+        if victim is not None:
+            victim_val = MATERIAL_VALUES.get(victim.piece_type, 0)
+        elif sim.is_en_passant(mv):
+            victim_val = MATERIAL_VALUES[chess.PAWN]
+        else:
+            continue
+        if victim_val <= 0:
+            continue
+        promo = getattr(mv, "promotion", None)
+        promo_gain = (MATERIAL_VALUES.get(promo, 0) - MATERIAL_VALUES[chess.PAWN]) if promo is not None else 0
+        after_recap = sim.copy(stack=False)
+        after_recap.push(mv)
+        net_gain = victim_val + promo_gain - _see_loss_on_square(after_recap, mv.to_square)
+        if net_gain >= net_sac_loss - 100:
+            return True
+    return False
+
+
+def is_piece_sacrifice(
+    board_before,
+    board_after,
+    move,
+    mover: bool,
+    *,
+    previously_hanging_squares: frozenset[int] = frozenset(),
+) -> bool:
+    """Return True if `move` freshly sacrifices an ally piece for >= 120cp net loss."""
     to_sq = move.to_square
     captured_piece = board_before.piece_at(to_sq)
     if captured_piece is not None:
@@ -144,14 +229,102 @@ def is_piece_sacrifice(board_before, board_after, move, mover: bool) -> bool:
     promo_gain = (MATERIAL_VALUES.get(promo, 0) - MATERIAL_VALUES[chess.PAWN]) if promo is not None else 0
     move_gain = captured_val + promo_gain
 
-    if _hanging_net_loss(board_after, to_sq, mover, move_gain) >= 170:
-        return True
+    if _hanging_net_loss(board_after, to_sq, mover, move_gain) >= 120:
+        if not _is_trapped_piece_desperado(board_before, move, mover):
+            return True
 
     for sq, piece in board_after.piece_map().items():
-        if sq != to_sq and piece.color == mover and MATERIAL_VALUES.get(piece.piece_type, 0) >= 300:
-            if _hanging_net_loss(board_after, sq, mover, move_gain) >= 170:
+        if sq == to_sq or sq in previously_hanging_squares:
+            continue
+        if piece.color == mover and MATERIAL_VALUES.get(piece.piece_type, 0) >= 300:
+            net_loss = _hanging_net_loss(board_after, sq, mover, move_gain)
+            if net_loss >= 120 and not _has_equal_counter_capture(board_after, sq, mover, net_loss):
                 return True
     return False
+
+
+def is_trivial_great_move(board_before, board_after, move, mover: bool, *, before_win: float = 50.0) -> bool:
+    """Return True for obvious moves (free piece captures, forced check evasions, Q promos, pawn-chased Q retreats)."""
+    promo = getattr(move, "promotion", None)
+    is_cap = bool(board_before.is_capture(move))
+    if promo == chess.QUEEN and not is_cap and before_win >= 75.0:
+        if not board_after.is_attacked_by(not mover, move.to_square):
+            return True
+
+    if is_cap and not board_after.is_check():
+        captured = board_before.piece_at(move.to_square)
+        if (
+            captured is not None
+            and MATERIAL_VALUES.get(captured.piece_type, 0) >= 300
+            and not board_after.is_attacked_by(not mover, move.to_square)
+        ):
+            return True
+
+    moved = board_before.piece_at(move.from_square)
+    if (
+        moved is not None
+        and moved.piece_type == chess.KING
+        and board_before.is_check()
+        and not is_cap
+        and not board_after.is_check()
+    ):
+        if board_before.legal_moves.count() <= 2 or before_win >= 80.0:
+            return True
+
+    if moved is not None and moved.piece_type == chess.QUEEN and not is_cap and not board_after.is_check():
+        attacked_by_pawn = any(
+            (att := board_before.piece_at(att_sq)) is not None and att.piece_type == chess.PAWN
+            for att_sq in board_before.attackers(not mover, move.from_square)
+        )
+        if attacked_by_pawn and _see_loss_on_square(board_after, move.to_square) == 0:
+            return True
+    return False
+
+
+def _format_score_short(score: EngineScore, mover_is_white: bool) -> str:
+    if score.mate is not None:
+        m = score.mate if mover_is_white else -score.mate
+        return f"M{abs(m)}" if m > 0 else f"-M{abs(m)}"
+    cp = score_to_mover_cp(score, mover_is_white)
+    return f"{cp / 100:+.2f}"
+
+
+def explain_move_classification(
+    classification: MoveClassification | None,
+    *,
+    before_score: EngineScore | None = None,
+    after_score: EngineScore | None = None,
+    second_best_score: EngineScore | None = None,
+    mover_is_white: bool = True,
+    best_san: str = "",
+    is_book: bool = False,
+    is_sacrifice: bool = False,
+) -> str:
+    """Return a concise 1-line explanation tooltip for a move annotation."""
+    if is_book and classification is None:
+        return "Book move"
+    if classification is None:
+        return ""
+    header = f"{classification.label} ({classification.symbol})"
+    if classification == BRILLIANT:
+        if after_score is not None and after_score.mate is not None and (after_score.mate > 0) == mover_is_white:
+            return f"{header} · Sacrifices material for forced mate"
+        if after_score is not None and second_best_score is not None:
+            after_txt = _format_score_short(after_score, mover_is_white)
+            sec_txt = _format_score_short(second_best_score, mover_is_white)
+            return f"{header} · Sacrifice keeps {after_txt} (2nd best: {sec_txt})"
+        if is_sacrifice:
+            return f"{header} · Strong piece sacrifice"
+        return header
+    if classification == GREAT:
+        if after_score is not None and second_best_score is not None:
+            after_txt = _format_score_short(after_score, mover_is_white)
+            sec_txt = _format_score_short(second_best_score, mover_is_white)
+            return f"{header} · Only strong move ({after_txt} vs {sec_txt})"
+        return f"{header} · Only strong move"
+    if best_san:
+        return f"{header} · Best: {best_san}"
+    return header
 
 
 def classify_move(
@@ -169,8 +342,10 @@ def classify_move(
     material_delta: int = 0,
     is_sacrifice: bool = False,
     is_tactical: bool = False,
+    is_trivial_move: bool = False,
 ) -> MoveClassification | None:
-    """Classify a completed-game move using Chess.com-style Expected Points & MultiPV=2 gap rules."""
+    """Classify a completed-game move using Stockfish 19 Expected Points & MultiPV=2 rules."""
+    del ply, is_tactical  # Kept in signature for caller/test compatibility.
     before_win = score_to_win_chance(before_score, mover_is_white)
     after_win = score_to_win_chance(after_score, mover_is_white)
     win_drop = max(0.0, before_win - after_win)
@@ -178,38 +353,58 @@ def classify_move(
     confirmed_best = best_move is not None and played_move is not None and played_move == best_move
 
     if not confirmed_best:
+        if (
+            before_win >= 72.0
+            and win_drop >= 14.0
+            and after_win >= 45.0
+            and (before_score.mate is not None or after_win <= 68.0)
+        ):
+            return MISS
         if win_drop >= 20.0:
             return BLUNDER
-        if win_drop >= 10.0:
+        if win_drop >= 11.0:
             return MISTAKE
-        if win_drop >= 5.0:
+        if is_book:
+            return None
+        if win_drop >= 6.0:
             return INACCURACY
 
-    if (
-        is_book
-        or (legal_move_count is not None and legal_move_count <= 1)
-        or not confirmed_best
-        or win_drop > 2.0
-        or second_best_score is None
-    ):
+    if is_book or (legal_move_count is not None and legal_move_count <= 1) or second_best_score is None:
         return None
 
     second_win = score_to_win_chance(second_best_score, mover_is_white)
-    best_gap = before_win - second_win
+    played_is_top = confirmed_best or (
+        best_move is not None
+        and played_move is not None
+        and after_win >= before_win - 1.0
+        and after_win > second_win + 5.0
+    )
+    if not played_is_top:
+        return None
+    if confirmed_best and win_drop > 5.0:
+        return None
 
+    best_gap = (min(before_win, after_win) if confirmed_best else after_win) - second_win
+
+    is_mating_sac = (
+        after_score.mate is not None
+        and (after_score.mate > 0) == mover_is_white
+        and second_best_score.mate is None
+        and second_win < 88.0
+    )
     if (
-        (is_sacrifice or material_delta <= -170)
-        and before_win < 85.0
-        and after_win >= 50.0
-        and second_win < 85.0
-        and best_gap >= 5.0
+        (is_sacrifice or material_delta <= -120)
+        and after_win >= 45.0
+        and (second_win < 80.0 or is_mating_sac)
+        and best_gap >= 8.0
     ):
         return BRILLIANT
 
     if (
         not is_recapture
+        and not is_trivial_move
         and best_gap >= 15.0
-        and second_win < 85.0
+        and second_win < 80.0
         and after_win >= 35.0
     ):
         return GREAT

@@ -452,16 +452,34 @@ class UciTransport:
             self._process.stdin.write(line + "\n")
             self._process.stdin.flush()
 
-    def _wait_ready(self):
+    def _wait_ready(self, timeout: float = 15.0):
         if self._process.stdout is None:
             raise RuntimeError("UCI engine stdout is unavailable.")
-        self._send_line("isready")
-        while True:
-            raw = self._process.stdout.readline()
-            if not raw:
-                raise RuntimeError("UCI engine terminated waiting for readyok.")
-            if raw.strip() == "readyok":
-                return
+        timed_out = threading.Event()
+
+        def _kill_on_timeout():
+            timed_out.set()
+            self._closed = True
+            try:
+                self._process.kill()
+            except OSError:
+                pass
+
+        watchdog = threading.Timer(timeout, _kill_on_timeout)
+        watchdog.daemon = True
+        watchdog.start()
+        try:
+            self._send_line("isready")
+            while True:
+                raw = self._process.stdout.readline()
+                if not raw:
+                    if timed_out.is_set():
+                        raise TimeoutError("UCI engine timed out waiting for readyok.")
+                    raise RuntimeError("UCI engine terminated waiting for readyok.")
+                if raw.strip() == "readyok":
+                    return
+        finally:
+            watchdog.cancel()
 
     def _send_option(self, opt: UciOption, value: Any) -> bool:
         if "\r" in opt.name or "\n" in opt.name:

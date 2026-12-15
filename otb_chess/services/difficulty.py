@@ -22,17 +22,18 @@ class Difficulty:
 DIFFICULTIES = {
     # Stable selection IDs; bookmarked engines keep their own identity.
     # Fairy-Stockfish's native limiter covers 500–2850; no model files needed.
-    'beginner_500': Difficulty('Beginner · ~500', 'fairy-stockfish', 500),
-    **{f'level_{rating}': Difficulty(f'Beginner · ~{rating}', 'fairy-stockfish', rating)
-       for rating in (600, 700, 800, 900, 1100)},
-    **{f'level_{rating}': Difficulty(f'Club · ~{rating}', 'fairy-stockfish', rating)
-       for rating in (1300,1400,1500)},
-    **{f'level_{rating}': Difficulty(f'Club Advanced · ~{rating}', 'stockfish', rating)
-           for rating in (1600, 1700, 1800, 1900)},
-    'cm_practice': Difficulty('CM Level · ~2000','stockfish',2000),
-    'master': Difficulty('IM Level · ~2200','stockfish',2200),
-    'expert': Difficulty('GM Level · ~2500','stockfish',2500),
-    'full': Difficulty('SuperGM Level','stockfish',None),
+    'beginner_500': Difficulty('Beginner · 500', 'fairy-stockfish', 500),
+    **{f'level_{rating}': Difficulty(f'Beginner · {rating}', 'fairy-stockfish', rating)
+       for rating in (600, 700, 800, 900)},
+    **{f'level_{rating}': Difficulty(f'Intermediate · {rating}', 'fairy-stockfish', rating)
+       for rating in (1100, 1300,1400,1500)},
+    **{f'level_{rating}': Difficulty(f'Advanced · {rating}', 'stockfish', rating)
+           for rating in (1600, 1700, 1800, 1900,2000,2100)},
+    'cm_practice': Difficulty('CM Level · 2200','stockfish',2200),
+    'fm_practice': Difficulty('FM Level · 2300','stockfish',2300),
+    'master': Difficulty('IM Level · 2400','stockfish',2400),
+    'expert': Difficulty('GM Level · 2500','stockfish',2500),
+    'full': Difficulty('Super GM Level','stockfish',None),
 }
 
 

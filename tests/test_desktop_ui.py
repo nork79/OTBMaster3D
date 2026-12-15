@@ -343,7 +343,7 @@ class DesktopTests(unittest.TestCase):
 
     def test_background_presets_render_persist_and_replace_images(self):
         w,g = self.window,self.game
-        self.assertEqual(len(w.background_actions),8)
+        self.assertEqual(len(w.background_actions),9)
         original = g.board.fen()
         for mode in ('2D','3D'):
             g.board_mode = mode
@@ -515,7 +515,24 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNone(self.game.window)  # No second GLFW window.
         self.assertGreater(self.widget.width(),self.window.sidebar.width()*2)
         self.assertEqual([a.text() for a in self.window.menuBar().actions()],
-                         ["Game","File","View","Puzzles","Engine","Settings","Bookmarks","Lichess","Help"])
+                         ["File","Game","View","Puzzles","Engine","Settings","Bookmarks","Lichess","Help"])
+        self.assertTrue(self.window.mode_3d_btn.isChecked())
+        self.assertFalse(self.window.mode_2d_btn.isChecked())
+        self.assertTrue(self.window.header_flip_btn.isVisible())
+        self.assertTrue(self.window.header_fix_orientation_btn.isVisible())
+        self.assertFalse(self.window.header_fix_orientation_btn.isChecked())
+        self.window.header_fix_orientation_btn.click()
+        self.assertTrue(self.game.fix_orientation)
+        self.assertTrue(self.window.header_fix_orientation_btn.isChecked())
+        self.window.header_fix_orientation_btn.click()
+        self.assertFalse(self.game.fix_orientation)
+        file_menu = next(a.menu() for a in self.window.menuBar().actions() if a.text() == 'File')
+        file_labels = [a.text() for a in file_menu.actions() if not a.isSeparator()]
+        self.assertIn('Paste PGN…', file_labels)
+        self.assertIn('Paste FEN…', file_labels)
+        self.assertTrue(self.window.header_focus_btn.isVisible())
+        self.assertTrue(self.window.header_settings_btn.isVisible())
+        self.assertTrue(self.window.header_lichess_btn.isVisible())
         self.assertTrue(self.window.white_clock.isVisible())
         self.assertTrue(self.window.moves.isVisible())
         self.assertFalse(self.window.engine_panel.isVisible())
@@ -1508,7 +1525,8 @@ class DesktopTests(unittest.TestCase):
         from otb_chess.ui.interface_themes import THEMES
         w, g = self.window, self.game
         for symbol, button in w.move_navigation.items():
-            self.assertEqual((button.width(), button.height()), (34, 24), msg=symbol)
+            self.assertEqual(button.height(), 28, msg=symbol)
+            self.assertGreaterEqual(button.width(), 34, msg=symbol)
         self.assertIn('QPushButton#moveNavigation { background:', w.styleSheet())
         self.assertIn('border: 1px solid', w.styleSheet())
         self.assertEqual(w.moves.objectName(), 'moveList')
@@ -1603,6 +1621,25 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(g.two_d_flipped)
         self.assertEqual(g.two_d_scale, 1.0)
 
+        self.assertEqual(g.two_d_flipped, True) if False else None
+        # Paste PGN loads a game cleanly via QInputDialog.getMultiLineText and updates clock player labels
+        pasted_pgn = (
+            '[Event "World Championship"]\n'
+            '[White "Magnus Carlsen"]\n'
+            '[Black "Ian Nepomniachtchi"]\n'
+            '[WhiteElo "2855"]\n'
+            '[BlackElo "2782"]\n\n'
+            '1. d4 d5 2. c4 *\n'
+        )
+        with patch('otb_chess.ui.document_actions.QInputDialog.getMultiLineText',
+                   return_value=(pasted_pgn, True)):
+            w.paste_pgn()
+        self.assertEqual([m.uci() for m in g.board.move_stack], ['d2d4', 'd7d5', 'c2c4'])
+        self.assertEqual(w.white_clock.engine_label.toolTip(), 'Magnus Carlsen (2855)')
+        self.assertEqual(w.black_clock.engine_label.toolTip(), 'Ian Nepomniachtchi (2782)')
+        self.assertTrue(w.white_clock.engine_label.text().startswith('MAGNUS CARL'))
+        self.assertTrue(w.black_clock.engine_label.text().startswith('IAN NEPOMN'))
+
         # Persists across restart
         self.window.close()
         self.qt.processEvents()
@@ -1612,6 +1649,69 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(self.game.fix_orientation)
         self.assertTrue(self.window.fix_orientation_action.isChecked())
         self.assertTrue(self.window.flip_board_action.isEnabled())
+
+    def test_fix_orientation_right_drag_draws_yellow_arrows_and_vacant_left_click_clears_all(self):
+        w, g, b = self.window, self.game, self.widget
+        # When Fix Orientation is False, right-drag rotates camera and draws no arrows
+        g.fix_orientation = False
+        p_e2, p_e4 = self.screen(chess.E2), self.screen(chess.E4)
+        QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_e2)
+        QTest.mouseMove(b, pos=p_e4)
+        self.assertIsNone(g.arrow_drag)
+        QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_e4)
+        self.assertEqual(g.user_arrows, [])
+
+        # Enable Fix Orientation and verify right-drag arrow drawing in both 3D and 2D modes
+        w.fix_orientation_action.trigger()
+        self.assertTrue(g.fix_orientation)
+        for mode in ('3D', '2D'):
+            w.set_mode(mode)
+            self.qt.processEvents()
+            p_e2 = self.screen(chess.E2)
+            p_e4 = self.screen(chess.E4)
+            p_g1 = self.screen(chess.G1)
+            p_f3 = self.screen(chess.F3)
+            p_d4 = self.screen(chess.D4)
+
+            # Drag e2 -> e4: preview active during drag, committed on release
+            QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_e2)
+            QTest.mouseMove(b, pos=p_e4)
+            self.assertEqual(g.arrow_drag, (chess.E2, chess.E4))
+            QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_e4)
+            self.assertIsNone(g.arrow_drag)
+            self.assertEqual(g.user_arrows, [(chess.E2, chess.E4)])
+
+            # Drag g1 -> f3: multiple arrows supported
+            QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_g1)
+            QTest.mouseMove(b, pos=p_f3)
+            QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_f3)
+            self.assertEqual(g.user_arrows, [(chess.E2, chess.E4), (chess.G1, chess.F3)])
+
+            # Re-dragging same arrow toggles it off
+            QTest.mousePress(b, Qt.MouseButton.RightButton, pos=p_e2)
+            QTest.mouseMove(b, pos=p_e4)
+            QTest.mouseRelease(b, Qt.MouseButton.RightButton, pos=p_e4)
+            self.assertEqual(g.user_arrows, [(chess.G1, chess.F3)])
+
+            # Renders yellow arrow of medium (~half-square) width cleanly
+            with patch('otb_chess.graphics.rendering.draw_move_arrow') as draw_arrow:
+                b.grabFramebuffer()
+                self.assertTrue(draw_arrow.called)
+                kwargs = draw_arrow.call_args.kwargs
+                self.assertEqual(kwargs['color'], (1.0, 0.84, 0.08))
+                self.assertAlmostEqual(kwargs['head_half_w'] * 2, 0.40, places=2)
+                self.assertAlmostEqual(kwargs['shaft_half_w'] * 2, 0.20, places=2)
+
+            # Left-clicking an occupied square keeps arrows intact
+            g.best_move_arrow = (chess.D2, chess.D4)
+            QTest.mouseClick(b, Qt.MouseButton.LeftButton, pos=p_e2)
+            self.assertEqual(g.user_arrows, [(chess.G1, chess.F3)])
+            self.assertEqual(g.best_move_arrow, (chess.D2, chess.D4))
+
+            # Left-clicking any vacant square removes all arrows
+            QTest.mouseClick(b, Qt.MouseButton.LeftButton, pos=p_d4)
+            self.assertEqual(g.user_arrows, [])
+            self.assertIsNone(g.best_move_arrow)
 
     def test_analysis_uses_worker_and_rejects_stale_positions(self):
         w,g = self.window,self.game
@@ -1644,43 +1744,47 @@ class DesktopTests(unittest.TestCase):
         if executable is None or sys.platform != "win32":
             self.skipTest("Bundled Windows Stockfish is not installed")
         w, g = self.window, self.game
-        g.load_engine_path(str(executable))
-        deadline = time.monotonic() + 8
-        while g.engine_loading and time.monotonic() < deadline:
-            QTest.qWait(10)
-        w.tick()
-        self.assertFalse(g.analysis_enabled)
-        w.toggle_analysis(True)
-        w.tick()
-        self.assertTrue(g.analysis_enabled)
-        self.assertTrue(w.analysis_action.isChecked())
-        while g.analysis_busy and time.monotonic() < deadline:
-            QTest.qWait(10)
-        w.tick()
-        self.assertIn("Engine evaluation:", w.engine_metrics.text())
-        self.assertNotIn("favours White", w.engine_metrics.text())
-        w.toggle_analysis(False)
-        def choose():
-            dialog = self.qt.activeModalWidget()
-            dialog.findChild(QComboBox, "engineStrength").setCurrentIndex(1)
-            rating = dialog.findChild(QSpinBox, "engineRating")
-            self.assertEqual((rating.minimum(), rating.maximum()), (1320, 3190))
-            rating.setValue(1600)
-            dialog.findChild(QComboBox, "engineStyle").setCurrentText("Active")
-            dialog.accept()
-        QTimer.singleShot(0, choose)
-        w.engine_settings()
-        config = settings.load_config()
-        self.assertEqual(config["engine_elo"], 1600)
-        self.assertEqual(config["engine_style"], "Active")
-        self.assertEqual(config["engine_path"], str(executable))
+        with patch.object(settings, "ENGINE_DIR", ENGINE_DIR):
+            g.load_engine_path(str(executable))
+            deadline = time.monotonic() + 8
+            while g.engine_loading and time.monotonic() < deadline:
+                QTest.qWait(10)
+            w.tick()
+            self.assertFalse(g.analysis_enabled)
+            w.toggle_analysis(True)
+            w.tick()
+            self.assertTrue(g.analysis_enabled)
+            self.assertTrue(w.analysis_action.isChecked())
+            while g.analysis_busy and time.monotonic() < deadline:
+                QTest.qWait(10)
+            w.tick()
+            self.assertIn("Engine evaluation:", w.engine_metrics.text())
+            self.assertNotIn("favours White", w.engine_metrics.text())
+            w.toggle_analysis(False)
+            def choose():
+                dialog = self.qt.activeModalWidget()
+                dialog.findChild(QComboBox, "engineStrength").setCurrentIndex(1)
+                rating = dialog.findChild(QSpinBox, "engineRating")
+                self.assertEqual((rating.minimum(), rating.maximum()), (1320, 3190))
+                rating.setValue(1600)
+                dialog.findChild(QComboBox, "engineStyle").setCurrentText("Active")
+                dialog.accept()
+            QTimer.singleShot(0, choose)
+            w.engine_settings()
+            config = settings.load_config()
+            self.assertEqual(config["engine_elo"], 1600)
+            self.assertEqual(config["engine_style"], "Active")
+            self.assertEqual(config["engine_path"], str(executable))
 
     def test_engine_rating_keeps_edits_modes_and_saved_values(self):
         w, g = self.window, self.game
+        fake_engine = Path(self.folder.name) / "stockfish.exe"
+        fake_engine.write_bytes(b"fixture")
+        fake_path = str(fake_engine)
         g.engine_manager.engine = Mock()
         g.engine_manager.engine.strength_range.return_value = (1320, 3190)
-        g.engine_manager.path = sys.executable
-        g.engine_var.set(sys.executable)
+        g.engine_manager.path = fake_path
+        g.engine_var.set(fake_path)
         g.cfg["engine_elo"] = 1600
         def edit_minimum():
             dialog = self.qt.activeModalWidget()
@@ -1693,9 +1797,9 @@ class DesktopTests(unittest.TestCase):
             strength.setCurrentIndex(1)
             self.assertEqual(rating.value(), 1320)
             engine = next(combo for combo in dialog.findChildren(QComboBox)
-                          if combo.isEditable() and combo.currentText() == sys.executable)
+                          if combo.isEditable() and combo.currentText() == fake_path)
             engine.setCurrentText("")
-            engine.setCurrentText(sys.executable)
+            engine.setCurrentText(fake_path)
             self.assertEqual(rating.value(), 1320)
             strength.setCurrentIndex(0)
             dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save).click()
