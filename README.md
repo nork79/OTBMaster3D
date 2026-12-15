@@ -2,9 +2,9 @@
 
 **A Windows 3D & 2D Desktop Chess Studio** — built with **Python 3.13**, **PySide6 (Qt 6)**, **OpenGL 2.1**, **Stockfish 19 / Fairy-Stockfish 14 / Rodent IV**, **SQLite**, and a **clean-room, zero-`python-chess` rules engine** compiled to **72 native x64 `.pyd` binaries via Cython & MSVC `/LTCG`**.
 
-[![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=flat-square&logo=windows)](https://github.com/nork79/OTBMaster3D-Commercial/releases/tag/v2.4.3)
-[![Release v2.4.3](https://img.shields.io/badge/Release-v2.4.3-2ea44f?style=flat-square)](https://github.com/nork79/OTBMaster3D-Commercial/releases/tag/v2.4.3)
-[![Windows CI](https://github.com/nork79/OTBMaster3D-Commercial/actions/workflows/windows-ci.yml/badge.svg?branch=commercial%2F2.0-dev)](https://github.com/nork79/OTBMaster3D-Commercial/actions/workflows/windows-ci.yml)
+[![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=flat-square&logo=windows)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.3)
+[![Release v2.4.3](https://img.shields.io/badge/Release-v2.4.3-2ea44f?style=flat-square)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.3)
+[![Windows CI](https://github.com/nork79/OTBMaster3D/actions/workflows/windows-ci.yml/badge.svg?branch=commercial%2F2.0-dev)](https://github.com/nork79/OTBMaster3D/actions/workflows/windows-ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)](#developer-quick-start)
 [![PySide6 Qt6](https://img.shields.io/badge/UI-PySide6%20%2F%20Qt%206.11-41CD52?style=flat-square&logo=qt&logoColor=white)](#architecture--engineering-highlights)
 [![Cython Native](https://img.shields.io/badge/Native-72%20Cython%20%2B%20MSVC%20LTCG%20.pyd-f59e0b?style=flat-square)](#native-compilation--commercial-packaging)
@@ -159,7 +159,7 @@ flowchart TD
 ## Download & Install
 
 ### Windows x64 Installer (Recommended for Players)
-- **Download:** [`OTBMaster3D-2.4.3-Setup.exe`](https://github.com/nork79/OTBMaster3D-Commercial/releases/tag/v2.4.3) (`~192 MB`)
+- **Download:** [`OTBMaster3D-2.4.3-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.3) (`~192 MB`)
 - **SHA-256:** `E9E5D17DD303A9CB630853958B3EEC412EF52BCA9087BB5AFA48529FB26825C7`
 - **Requirements:** Windows 10 or later (x64), GPU driver supporting OpenGL 2.1+, and Microsoft Visual C++ x64 Redistributable `14.44.35211.0+` (the installer checks automatically).
 - Includes an optional **Standalone GPLv3 Chess Engines** component (Stockfish 19, Fairy-Stockfish 14, Rodent IV 0.33).

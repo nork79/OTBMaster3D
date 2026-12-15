@@ -3,16 +3,16 @@
 > Engineering handoff specification for transitioning OTBMaster3D from `GPL-3.0-only` (`v1.9.5`) to a closed-source, paid Windows product (`v2.x`).
 > This is an engineering and packaging specification, not legal advice. Review final EULA, LGPLv3 compliance, and bundled engine distribution with software licensing counsel prior to sale.
 
-### Current Readiness Snapshot (audited 2026-12-14, `v2.3` on `feature/ui-overhaul`)
+### Current Readiness Snapshot (audited 2026-12-16, `v2.4.3` on `commercial/2.0-dev`)
 
 | Area | Status | Notes |
 |---|---|---|
-| Repo isolation & branching | ✅ Done | Private remote `commercial` (`nork79/OTBMaster3D-Commercial`); `origin/main` remains GPL `v1.9.5` |
+| Repo isolation & branching | ✅ Done | Private repo `nork79/OTBMaster3D` (`commercial/2.0-dev` default); prior GPL `v1.0.0–v1.9.5` on `main` |
 | Remove `python-chess` (Milestone 1) | ✅ Done | Stages 1A–1D complete; zero `chess` dependency |
 | Licensing, EULA & notices (Milestone 2) | ✅ Done | Legal counsel review still required before sale; update stale `Evaluation / Unactivated` string in `licenses_dialog.py` |
 | Native compilation & audits (Milestone 3.1–3.3) | ✅ Done | **72** native x64 `.pyd` modules, `audit_dist.py`, `packaging_smoke.py` |
-| Pre-release hardening & obfuscation (Milestone 3.4) | ⏳ Deferred | Scheduled as final pass right before commercial release |
-| UI overhaul (`feature/ui-overhaul`) | ✅ Implemented | DGT clocks + PGN/Lichess names, eval bar, `Moves \| Engine \| Graph \| Review` tabs, Option 1 slim header + Fix Orientation icon, right-drag arrows, Design 2 splash screen, Design 1 unified Game History |
+| Pre-release hardening & obfuscation (Milestone 3.4) | ✅ Done | AST docstring/assert/`__debug__` stripping, Cython metadata scrubbing (`mNNN.c`), MSVC `/LTCG` & security hardening |
+| UI overhaul (`feature/ui-overhaul` merged) | ✅ Implemented | DGT clocks + PGN/Lichess names, eval bar, `Moves \| Engine \| Graph \| Review` tabs, Option 1 slim header + Fix Orientation icon, right-drag arrows, Design 2 splash screen, Design 1 unified Game History, Master-Detail Bookmarks Studio |
 | Clean-VM / no-dev-tools installer QA | ⏳ Pending | Manual QA prior to public sale |
 | Authenticode signing & storefront (Milestone 4) | ⏳ Pending | No licensing/DRM modules (perpetual installer model) |
 
@@ -24,9 +24,9 @@
    - Public repo `origin` (`https://github.com/nork79/OTBMaster3D.git`) holds only `GPL-3.0-only` `v1.0.0–v1.9.5` on `main`.
    - All GPL `v1.0.0–v1.9.5` commits remain publicly redistributable under GPL-3.0 permanently.
 2. **Branch & remote hygiene — Implemented:**
-   - Closed-source `v2.x` development lives exclusively in the private repo `commercial` (`https://github.com/nork79/OTBMaster3D-Commercial.git`).
-   - `commercial/2.0-dev` was deleted from public `origin`. Active feature branch: **`feature/ui-overhaul`** (branched from `commercial/2.0-dev`, currently at version `2.2`).
-   - Do **not** push proprietary code, EULA changes, or closed-source features to public `origin`.
+   - Closed-source `v2.x` development lives exclusively in the private repo `nork79/OTBMaster3D` (`https://github.com/nork79/OTBMaster3D.git`, default branch **`commercial/2.0-dev`**).
+   - `feature/ui-overhaul` has been merged into `commercial/2.0-dev` (currently at version `2.4.3`).
+   - Keep proprietary code, EULA changes, and closed-source features isolated to the private commercial repository/branches.
 3. **Contributor IP check:** Verify that `nork79` owns copyright (or holds contributor assignments) for every file in the codebase prior to commercial sale.
 
 ---
