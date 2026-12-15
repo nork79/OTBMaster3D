@@ -49,8 +49,8 @@ def build():
     assert digest(archive) == entry['sha256'], 'GLFW source hash mismatch'
     with zipfile.ZipFile(archive) as z:
         extract_root = (OUT / 'source').resolve()
-        for entry in z.infolist():
-            if not (extract_root / entry.filename).resolve().is_relative_to(extract_root):
+        for zip_entry in z.infolist():
+            if not (extract_root / zip_entry.filename).resolve().is_relative_to(extract_root):
                 raise ValueError('Unsafe archive path')
         z.extractall(OUT / 'source')
     source = OUT / 'source/glfw-3.4'
