@@ -33,6 +33,8 @@ class EngineFeatureTests(unittest.TestCase):
             root = Path(folder)
             engine = root / "stockfish.exe"
             engine.touch()
+            custom_engine = root / "custom.exe"
+            custom_engine.touch()
             book = root / "lichess-all.bin"
             book.touch()
             config = root / "config.json"
@@ -44,7 +46,7 @@ class EngineFeatureTests(unittest.TestCase):
                 self.assertEqual(first["engine_path"], str(engine))
                 self.assertEqual(first["engine_side"], "Black")
                 self.assertEqual(first["book_path"], str(book))
-                first.update(engine_path="custom.exe", engine_elo=1500, engine_style="Quiet")
+                first.update(engine_path=str(custom_engine), engine_elo=1500, engine_style="Quiet")
                 settings.save_config(first)
                 self.assertEqual(settings.load_config(), first)
                 first["engine_path"] = ""

@@ -2157,6 +2157,10 @@ class LichessUITests(unittest.TestCase):
         self.assertTrue(w.load_lichess_history_game(summary, pgn_text))
         self.assertEqual(w.white_clock.engine_label.toolTip(), "AliceChess (1842)")
         self.assertEqual(w.black_clock.engine_label.toolTip(), "BobMaster (1915)")
+        w.white_clock.engine_label.resize(400, 24)
+        w.black_clock.engine_label.resize(400, 24)
+        w.white_clock.refresh(g)
+        w.black_clock.refresh(g)
         self.assertEqual(w.white_clock.engine_label.text(), "ALICECHESS (1842)")
         self.assertEqual(w.black_clock.engine_label.text(), "BOBMASTER (1915)")
 
