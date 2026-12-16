@@ -160,7 +160,7 @@ flowchart TD
 
 ### Windows x64 Installer (Recommended for Players)
 - **Download:** [`OTBMaster3D-2.4.3-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.3) (`~192 MB`)
-- **SHA-256:** `E9E5D17DD303A9CB630853958B3EEC412EF52BCA9087BB5AFA48529FB26825C7`
+- **SHA-256:** `E1CED3C08D37F4C1B69F712749B30A44E51000F292EB7E7382A7117066A04855`
 - **Requirements:** Windows 10 or later (x64), GPU driver supporting OpenGL 2.1+, and Microsoft Visual C++ x64 Redistributable `14.44.35211.0+` (the installer checks automatically).
 - Includes an optional **Standalone GPLv3 Chess Engines** component (Stockfish 19, Fairy-Stockfish 14, Rodent IV 0.33).
 
