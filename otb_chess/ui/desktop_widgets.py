@@ -41,6 +41,8 @@ QPushButton#headerIconBtn { background: #252e3a; border: 1px solid #364152; bord
     padding: 0px; font-size: 13px; color: #e8eaf0; }
 QPushButton#headerIconBtn:hover { background: #39475b; border: 1px solid #414b5b; }
 QPushButton#headerIconBtn:checked { background: #333127; border: 1px solid #d5944a; color: #e5a65c; }
+QPushButton#headerIconBtn[unread="true"] { background: rgb(29, 54, 44); border: 1px solid rgb(67, 160, 71); color: rgb(129, 230, 168); }
+QPushButton#headerIconBtn[unread="true"]:hover { background: rgb(37, 70, 56); border: 1px solid rgb(102, 187, 106); color: rgb(200, 247, 214); }
 QPushButton#lichessStatusPill { background: #252e3a; border: 1px solid #364152; border-radius: 12px;
     padding: 2px 10px; font-size: 11px; font-weight: 600; color: #a3afc1; }
 QPushButton#lichessStatusPill:hover { background: #39475b; border: 1px solid #414b5b; color: #e8eaf0; }

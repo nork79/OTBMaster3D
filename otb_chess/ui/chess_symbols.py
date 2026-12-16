@@ -94,6 +94,39 @@ def lock_icon(locked, color):
     return QIcon(pixmap)
 
 
+def chat_icon(color, unread_count=0):
+    """Crisp speech-bubble header icon for restoring minimized Lichess chat."""
+    pixmap = QPixmap(32, 32)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(color, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    # Speech bubble body + bottom-left tail
+    bubble = QPolygonF([
+        QPointF(8, 7),
+        QPointF(24, 7),
+        QPointF(26, 9),
+        QPointF(26, 20),
+        QPointF(24, 22),
+        QPointF(14, 22),
+        QPointF(8, 26),
+        QPointF(10, 22),
+        QPointF(8, 22),
+        QPointF(6, 20),
+        QPointF(6, 9),
+    ])
+    painter.drawPolygon(bubble)
+    painter.drawLine(QPointF(10.5, 12.5), QPointF(21.5, 12.5))
+    painter.drawLine(QPointF(10.5, 16.5), QPointF(17.5, 16.5))
+    if unread_count > 0:
+        painter.setPen(QPen(QColor(22, 26, 32), 1.6))
+        painter.setBrush(QColor(67, 160, 71))
+        painter.drawEllipse(QPointF(25.0, 7.0), 4.5, 4.5)
+    painter.end()
+    return QIcon(pixmap)
+
+
 def _pgn_clock_header(doc, color):
     headers = getattr(doc, "headers", None) or {}
     name = str(headers.get("White" if color else "Black") or "").strip()

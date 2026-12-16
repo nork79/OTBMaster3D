@@ -19,7 +19,7 @@ from otb_chess.graphics.board_types import BOARD_TYPES
 from otb_chess.services.position_evaluation import PositionEvaluator
 from otb_chess.services.settings import APP_DIR, BOOK_DIR, ENGINE_DIR
 from otb_chess.ui.analysis_controller import AnalysisController
-from otb_chess.ui.chess_symbols import engine_icon, lock_icon, reset_icon
+from otb_chess.ui.chess_symbols import chat_icon, engine_icon, lock_icon, reset_icon
 from otb_chess.ui.desktop_widgets import (
     BoardWidget, ClockCard, DesktopGame, FullWidthTabWidget, STYLE, Value, configure_graphics,
 )
@@ -678,10 +678,26 @@ class MainWindow(
         self.header_lichess_btn.clicked.connect(lambda *_: self._open_header_menu(self.lichess_menu, self.header_lichess_btn))
         row.addWidget(self.header_lichess_btn)
 
+        self.header_chat_btn = QPushButton()
+        self.header_chat_btn.setObjectName("headerIconBtn")
+        self.header_chat_btn.setFixedSize(26, 26)
+        self.header_chat_btn.setIconSize(QSize(16, 16))
+        self.header_chat_btn.setToolTip("Restore Lichess chat")
+        self.header_chat_btn.setAccessibleName("Restore Lichess chat")
+        self.header_chat_btn.clicked.connect(lambda *_: self._restore_minimized_lichess_chat())
+        self.header_chat_btn.hide()
+        row.addWidget(self.header_chat_btn)
+
         self.header_controls = controls
         menu_bar.setCornerWidget(controls, Qt.Corner.TopRightCorner)
         self._header_lichess_state = None
+        self._header_chat_state = None
         self.refresh_header_controls()
+
+    def _restore_minimized_lichess_chat(self):
+        chat = getattr(self, "lichess_chat_dialog", None)
+        if chat is not None:
+            chat.restore_from_minimized()
 
     def _open_header_menu(self, menu, anchor):
         if menu is None or anchor is None:
@@ -729,6 +745,31 @@ class MainWindow(
             self.header_lichess_btn.style().unpolish(self.header_lichess_btn)
             self.header_lichess_btn.style().polish(self.header_lichess_btn)
             self.header_lichess_btn.update()
+            self.header_controls.adjustSize()
+            self.menuBar().adjustSize()
+            self.menuBar().updateGeometry()
+        if hasattr(self, "header_chat_btn"):
+            chat = getattr(self, "lichess_chat_dialog", None)
+            show_chat = bool(chat is not None and chat.is_collapsed and getattr(chat, "_game_id", ""))
+            unread = int(getattr(chat, "_unread_count", 0)) if show_chat else 0
+            opp = str(getattr(chat, "_opponent_name", "") or "Opponent") if show_chat else ""
+            palette = THEMES.get(self.interface_theme, THEMES["Blue"])
+            chat_icon_color = QColor("#81e6a8") if unread > 0 else QColor(palette["text"])
+            chat_state = (show_chat, unread, opp, chat_icon_color.name())
+            if chat_state != getattr(self, "_header_chat_state", None):
+                self._header_chat_state = chat_state
+                self.header_chat_btn.setVisible(show_chat)
+                self.header_chat_btn.setIcon(chat_icon(chat_icon_color, unread))
+                self.header_chat_btn.setProperty("unread", "true" if unread > 0 else "false")
+                self.header_chat_btn.setToolTip(
+                    f"Restore chat — {opp} ({unread} unread)" if unread > 0 else f"Restore chat — {opp}"
+                )
+                self.header_chat_btn.style().unpolish(self.header_chat_btn)
+                self.header_chat_btn.style().polish(self.header_chat_btn)
+                self.header_chat_btn.update()
+                self.header_controls.adjustSize()
+                self.menuBar().adjustSize()
+                self.menuBar().updateGeometry()
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape and self.isFullScreen():

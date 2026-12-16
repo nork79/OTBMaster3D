@@ -2369,43 +2369,69 @@ class LichessUITests(unittest.TestCase):
         self.assertEqual(chat._perf_cards_widgets["blitz"][2].text(), "—")
         self.assertIn("2W streak", chat.streak_badge.text())
 
-        # 3. Collapse / expand floating window
-        full_h = chat.height()
+        # 3. Minimize floating window into header icon next to Lichess pill & track unread
+        header_layout = w.header_controls.layout()
+        self.assertEqual(header_layout.indexOf(w.header_chat_btn), header_layout.indexOf(w.header_lichess_btn) + 1)
+        self.assertFalse(w.header_chat_btn.isVisibleTo(w))
+
         chat.collapse_button.click()
         self.assertTrue(chat.is_collapsed)
-        self.assertFalse(chat.body_container.isVisibleTo(chat))
-        self.assertLess(chat.height(), full_h // 2)
-        chat.collapse_button.click()
-        self.assertFalse(chat.is_collapsed)
-        self.assertTrue(chat.body_container.isVisibleTo(chat))
+        self.assertFalse(chat.isVisible())
+        self.assertTrue(w.header_chat_btn.isVisibleTo(w))
+        self.assertEqual(w.header_chat_btn.property("unread"), "false")
 
-        # 4. Dock into right sidebar tab, track unread while on Moves, clear on switch, then float & cleanup
+        chat.append_stream_message("monponseniore", "gl hf!")
+        self.assertEqual(w.header_chat_btn.property("unread"), "true")
+        self.assertIn("1 unread", w.header_chat_btn.toolTip())
+
+        w.header_chat_btn.click()
+        self.assertFalse(chat.is_collapsed)
+        self.assertTrue(chat.isVisible())
+        self.assertTrue(chat.body_container.isVisibleTo(chat))
+        self.assertFalse(w.header_chat_btn.isVisibleTo(w))
+        self.assertEqual(w.header_chat_btn.property("unread"), "false")
+
+        # 4. Dock into right sidebar tab, minimize from docked mode to header icon, restore, then float & cleanup
         base_tabs = w.sidebar_tabs.count()
         chat.dock_button.click()
         self.assertTrue(chat.is_docked)
         self.assertFalse(chat.isVisible())
+        self.assertFalse(w.header_chat_btn.isVisibleTo(w))
         self.assertEqual(w.sidebar_tabs.count(), base_tabs + 1)
         chat_idx = w.sidebar_tabs.indexOf(chat.content_widget)
         self.assertTrue(w.sidebar_tabs.isTabEnabled(chat_idx))
         self.assertEqual(w.sidebar_tabs.currentIndex(), chat_idx)
 
+        # Switching away from Chat tab tracks unread on tab title
         w.sidebar_tabs.setCurrentIndex(0)
         self.assertEqual(w.sidebar_tabs.currentIndex(), 0)
-        chat.append_stream_message("monponseniore", "gl hf!")
+        chat.append_stream_message("monponseniore", "nice move!")
         self.assertEqual(w.sidebar_tabs.tabText(chat_idx), "Chat (1)")
 
         w.sidebar_tabs.setCurrentIndex(chat_idx)
         self.assertEqual(w.sidebar_tabs.tabText(chat_idx), "Chat")
+
+        # Minimizing while docked hides Chat tab and shows header chat icon
+        chat.collapse_button.click()
+        self.assertTrue(chat.is_collapsed)
+        self.assertEqual(w.sidebar_tabs.count(), base_tabs)
+        self.assertTrue(w.header_chat_btn.isVisibleTo(w))
+
+        w.header_chat_btn.click()
+        self.assertFalse(chat.is_collapsed)
+        self.assertFalse(w.header_chat_btn.isVisibleTo(w))
+        self.assertEqual(w.sidebar_tabs.count(), base_tabs + 1)
 
         chat.dock_button.click()
         self.assertFalse(chat.is_docked)
         self.assertEqual(w.sidebar_tabs.count(), base_tabs)
         self.assertTrue(chat.isVisible())
 
-        # Re-dock and verify leaving game cleans up the temporary Chat tab and resets live badge
-        chat.dock_button.click()
-        self.assertEqual(w.sidebar_tabs.count(), base_tabs + 1)
+        # Minimize again and verify leaving game hides header chat icon and cleans up
+        chat.collapse_button.click()
+        self.assertTrue(w.header_chat_btn.isVisibleTo(w))
         w.leave_lichess_game()
+        self.assertFalse(w.header_chat_btn.isVisibleTo(w))
         self.assertEqual(w.sidebar_tabs.count(), base_tabs)
         self.assertEqual(w.header_lichess_btn.property("live"), "false")
         self.assertEqual(w.header_lichess_btn.text(), "● nork79")

@@ -5,7 +5,7 @@ import html
 import threading
 import urllib.parse
 import webbrowser
-from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, Qt, Signal
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QFrame,
@@ -1558,7 +1558,7 @@ class LichessChatDialog(QDialog):
         self.collapse_button = QPushButton("—")
         self.collapse_button.setObjectName("lichessChatCollapseBtn")
         self.collapse_button.setFixedSize(26, 22)
-        self.collapse_button.setToolTip("Minimize / collapse chat bar")
+        self.collapse_button.setToolTip("Minimize chat to header icon")
         self.collapse_button.clicked.connect(self.toggle_collapsed)
         cb_lay.addWidget(self.collapse_button)
 
@@ -1841,6 +1841,17 @@ class LichessChatDialog(QDialog):
         self.compact_summary_label.setText(f"{self._opponent_name}{rat_txt}")
         self._refresh_unread_indicators()
 
+    def _notify_owner_header(self):
+        if self.owner is not None and hasattr(self.owner, "refresh_header_controls"):
+            self.owner.refresh_header_controls()
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.WindowStateChange and self.isMinimized() and not self._docked:
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+            self.set_collapsed(True)
+            return
+        super().changeEvent(event)
+
     def _refresh_unread_indicators(self):
         if self._unread_count > 0:
             self.unread_badge.setText(f"• {self._unread_count} new")
@@ -1853,37 +1864,67 @@ class LichessChatDialog(QDialog):
             idx = tabs.indexOf(self.content_widget)
             if idx != -1:
                 tabs.setTabText(idx, f"Chat ({self._unread_count})" if self._unread_count > 0 else "Chat")
+        self._notify_owner_header()
 
     def clear_unread(self):
         if self._unread_count != 0:
             self._unread_count = 0
             self._refresh_unread_indicators()
 
+    def restore_from_minimized(self):
+        if self._collapsed:
+            self.set_collapsed(False)
+        elif self._docked:
+            tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
+            if tabs is not None:
+                tabs.setCurrentWidget(self.content_widget)
+        else:
+            self.show()
+            self.raise_()
+
     def set_collapsed(self, collapsed: bool):
-        if self._docked:
-            return
         want = bool(collapsed)
         if want == self._collapsed:
+            if not want:
+                self.clear_unread()
+                self._notify_owner_header()
             return
         self._collapsed = want
+        tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
         if want:
-            if self.height() > 80:
+            if not self._docked and self.height() > 80:
                 self._expanded_size = self.size()
-            self.body_container.hide()
-            self.setMinimumSize(340, 0)
-            target_h = max(36, self.control_bar.sizeHint().height() + 18)
-            self.resize(self.width(), target_h)
+            if self._docked and tabs is not None:
+                idx = tabs.indexOf(self.content_widget)
+                if idx != -1:
+                    tabs.removeTab(idx)
+                moves_panel = getattr(self.owner, "moves_panel", None)
+                if moves_panel is not None:
+                    tabs.setCurrentWidget(moves_panel)
+            self.hide()
             self.collapse_button.setText("▢")
             self.collapse_button.setToolTip("Expand chat & profile")
         else:
-            self.setMinimumSize(340, 380)
-            self.body_container.show()
-            restored = self._expanded_size
-            self.resize(restored.width() if restored else 372, restored.height() if restored else 512)
-            self.collapse_button.setText("—")
-            self.collapse_button.setToolTip("Minimize / collapse chat bar")
             self.clear_unread()
-        self.position_top_right()
+            if self._docked and tabs is not None:
+                idx = tabs.indexOf(self.content_widget)
+                if idx == -1:
+                    idx = tabs.addTab(self.content_widget, "Chat")
+                tabs.setTabEnabled(idx, True)
+                tabs.setCurrentIndex(idx)
+                self.body_container.show()
+                self.hide()
+            else:
+                self.setMinimumSize(340, 380)
+                self.body_container.show()
+                restored = self._expanded_size
+                self.resize(restored.width() if restored else 372, restored.height() if restored else 512)
+                self.position_top_right()
+                self.show()
+                self.raise_()
+            self.collapse_button.setText("—")
+            self.collapse_button.setToolTip("Minimize chat to header icon")
+        self._notify_owner_header()
 
     def toggle_collapsed(self):
         self.set_collapsed(not self._collapsed)
@@ -1895,16 +1936,24 @@ class LichessChatDialog(QDialog):
             return
         if want == self._docked:
             if want and tabs is not None:
-                tabs.setCurrentWidget(self.content_widget)
-                self.clear_unread()
+                if self._collapsed:
+                    self.set_collapsed(False)
+                else:
+                    idx = tabs.indexOf(self.content_widget)
+                    if idx == -1:
+                        idx = tabs.addTab(self.content_widget, "Chat")
+                    tabs.setTabEnabled(idx, True)
+                    tabs.setCurrentIndex(idx)
+                    self.clear_unread()
             return
         self._docked = want
+        if self._collapsed:
+            self._collapsed = False
+        self.setMinimumSize(340, 380)
+        self.body_container.show()
+        self.collapse_button.setText("—")
+        self.collapse_button.setToolTip("Minimize chat to header icon")
         if want:
-            if self._collapsed:
-                self._collapsed = False
-                self.setMinimumSize(340, 380)
-                self.body_container.show()
-                self.collapse_button.setText("—")
             self._outer_layout.removeWidget(self.content_widget)
             idx = tabs.indexOf(self.content_widget)
             if idx == -1:
@@ -1913,7 +1962,7 @@ class LichessChatDialog(QDialog):
             tabs.setCurrentIndex(idx)
             self.dock_button.setText("Float")
             self.dock_button.setToolTip("Pop out as floating window")
-            self.collapse_button.hide()
+            self.collapse_button.show()
             if hasattr(self.owner, "focus_action") and self.owner.focus_action.isChecked():
                 self.owner.focus_action.setChecked(False)
             self.hide()
@@ -1937,6 +1986,7 @@ class LichessChatDialog(QDialog):
             self.show()
             self.raise_()
             self.clear_unread()
+        self._notify_owner_header()
 
     def toggle_docked(self):
         self.set_docked(not self._docked)
@@ -1953,12 +2003,14 @@ class LichessChatDialog(QDialog):
             self._outer_layout.addWidget(self.content_widget)
             self.dock_button.setText("Dock")
             self.collapse_button.show()
-        if self._collapsed:
-            self._collapsed = False
-            self.setMinimumSize(340, 380)
-            self.body_container.show()
-            self.collapse_button.setText("—")
+        self._collapsed = False
+        self._game_id = ""
+        self.setMinimumSize(340, 380)
+        self.body_container.show()
+        self.collapse_button.setText("—")
+        self.collapse_button.setToolTip("Minimize chat to header icon")
         self.clear_unread()
+        self._notify_owner_header()
         self.close()
 
     def _refresh_perf_card_styles(self):
@@ -2041,6 +2093,9 @@ class LichessChatDialog(QDialog):
             self.setStyleSheet(self.owner.styleSheet())
         self._apply_theme_styles()
         self.clear_unread()
+        self._collapsed = False
+        self.collapse_button.setText("—")
+        self.collapse_button.setToolTip("Minimize chat to header icon")
         if self._docked:
             tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
             if tabs is not None:
@@ -2050,11 +2105,11 @@ class LichessChatDialog(QDialog):
                 tabs.setTabEnabled(idx, True)
                 tabs.setCurrentIndex(idx)
         else:
-            if self._collapsed:
-                self.set_collapsed(False)
+            self.body_container.show()
             self.position_top_right()
             self.show()
             self.raise_()
+        self._notify_owner_header()
 
     def _render_initial_header(self, clean_name: str):
         p = self._palette()
