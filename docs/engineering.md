@@ -1,6 +1,6 @@
 # Engineering Overview
 
-This overview describes the **`2.4.3`** commercial source tree (`commercial/2.0-dev`; see [CHANGELOG.md](../CHANGELOG.md)).
+This overview describes the **`2.4.4`** commercial source tree (`commercial/2.0-dev`; see [CHANGELOG.md](../CHANGELOG.md)).
 OTBMaster3D is a Windows desktop chess studio built with **Python 3.13**, **PySide6 (Qt 6.11.2)**, **OpenGL 2.1**, **SQLite**, standalone GPLv3 UCI engines, and a clean-room chess backend backed by MIT-licensed `otb_chess_core` (`cozy-chess-py`).
 The standard launch path is the single-window Qt desktop application (`main.py` / `python -m otb_chess`), packaged into native x64 `.pyd` extensions via Cython 3.3.2 and MSVC 2022 `/LTCG`.
 
@@ -50,11 +50,11 @@ Network requests and engine searches execute on worker threads and marshal resul
 
 ## Tests and CI
 
-The automated suite (`tests/`, 44 modules) verifies chess correctness, notation roundtrips, SQLite persistence, bookmarks, Game Review math, native binary compilation & dist audits, Lichess service/UI workflows, Puzzle Trainer behavior, and security hardening.
+The automated suite (`tests/`, 45 modules) verifies chess correctness, Hustler Mode rules/UCI interception, notation roundtrips, SQLite persistence, bookmarks, Game Review math, native binary compilation & dist audits, Lichess service/UI workflows, Puzzle Trainer behavior, and security hardening.
 
 The GitHub Actions Windows CI workflow (`.github/workflows/windows-ci.yml`) runs on `windows-latest` with Python 3.13 across two jobs:
 
-- **`test`:** Installs `requirements.txt`, compiles all Python packages (`compileall`), runs headless unit/security suites (110 tests), and runs `tests.test_lichess` + `tests.test_puzzles` under `QT_QPA_PLATFORM=offscreen` and `QT_OPENGL=software` (38 tests).
+- **`test`:** Installs `requirements.txt`, compiles all Python packages (`compileall`), runs headless unit/security suites (110 tests), and runs `tests.test_lichess` + `tests.test_puzzles` + `tests.test_hustler_mode` under `QT_QPA_PLATFORM=offscreen` and `QT_OPENGL=software` (47 tests).
 - **`engine-integration`:** Installs Stockfish and Fairy-Stockfish and executes live UCI integration suites (`tests.test_difficulty.DifficultyIntegrationTests`, `tests.test_engine_features.EngineIntegrationTests`, `tests.test_bookmark_ui.BookmarkEngineIntegrationTests`, and `tests.test_rodent`).
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for local test environment setup.
@@ -63,8 +63,8 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for local test environment setup.
 
 `tools/build_installer.ps1` orchestrates pre-build checks, native compilation, PyInstaller bundling, audits, frozen smoke verification, and Inno Setup packaging:
 
-1. `tools/compile_native_modules.py --clean` stages AST-stripped sources (docstrings, `assert`, and `__debug__` branches removed in `build/native-modules-temp/`), compiles all **72** implementation modules under `otb_chess/` and `otb_chess_core/` with Cython 3.3.2 (`mNNN.c` opaque filenames, `__pyx_f[]` path scrubbing) and MSVC 2022 (`/O2 /Ob3 /Oi /Ot /GL` + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT`), and validates hardened `.pyd` outputs.
-2. `packaging/windows-folder.spec` bundles the PyInstaller `onedir` application (`optimize=1`, `OTB_REQUIRE_NATIVE=1`), keeping `PySide6` / `shiboken6` / Qt 6.11.2 DLLs dynamically linked for LGPLv3 compliance and excluding tests/tools/source code.
+1. `tools/compile_native_modules.py --clean --optimize --obfuscate` stages AST-stripped sources (docstrings, `assert`, and dead `__debug__`/`False` branches removed in `build/native-modules-temp/`), compiles all **72** implementation modules under `otb_chess/` and `otb_chess_core/` with Cython 3.3.2 (`mNNN.c` opaque filenames, `__pyx_f[]` and `.py` path scrubbing, `auto_pickle=False`) and MSVC 2022 (`/O2 /Ob3 /Oi /Ot /GL /Zc:inline /guard:cf` + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`), and validates hardened `.pyd` outputs (zero host paths, zero PDB debug directory, strict `PyInit_*`-only exports).
+2. `packaging/windows-folder.spec` bundles the PyInstaller `onedir` application (`optimize=2`, `-OO` frozen runtime, `OTB_REQUIRE_NATIVE=1`), keeping `PySide6` / `shiboken6` / Qt 6.11.2 DLLs dynamically linked for LGPLv3 compliance and excluding tests/tools/source code.
 3. `tools/audit_dist.py` audits both `dist/OTBMaster3D/` and `OTBMaster3D.exe`'s `PYZ` archive for zero `.py`/`.pyc` proprietary source leaks or debug artifacts, and `tools/run_frozen_smoke.py` verifies frozen startup via `--smoke-test`.
 4. `packaging/windows-installer.iss` (Inno Setup 6.4.3) creates `installer-output/OTBMaster3D-<version>-Setup.exe` with `main` and optional standalone GPLv3 `engines` components, requiring Microsoft Visual C++ x64 Redistributable `14.44.35211.0+`.
 

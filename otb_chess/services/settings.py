@@ -160,6 +160,7 @@ def default_config():
         "show_coordinates": True,
         "show_move_indicator": True,
         "show_energetic_overlay": False,
+        "hustler_mode": False,
         "sound_enabled": True,
         "sound_profile": "01_Soft_Lichess_Like",
         "time_control": "Bullet 2+1",

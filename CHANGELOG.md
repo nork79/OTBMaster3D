@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.4.4 - 2026-12-17
+
+- **Experimental Hustler Mode (`Game > Hustler Mode (Experimental)`)**:
+  - Added optional Hustler rules allowing kings to move onto attacked squares, pinned pieces to move, and checks to be ignored, while keeping castling rules strictly standard and preserving immediate **Checkmate** (`1-0`/`0-1`) and standard **Stalemate** (`1/2-1/2`) endings.
+  - Legalized king capture to immediately end the game (`King captured - White wins` / `King captured - Black wins`), with `[Variant "Hustler"]` PGN export/import roundtrip and `· Hustler Mode` clock-summary badge.
+  - Suppressed check sounds (`sound_check`) and non-mate visual check indicators (red check halo hidden until Checkmate; `"Check"` status text hidden).
+  - Integrated all three bundled engines (Stockfish 19, Fairy-Stockfish 14, Rodent IV) via pre-UCI king-capture interception (instant capture move + synthetic `Mate ±1` evaluation, bypassing opening books when the enemy king hangs) and `_resolve_uci_history()` `position fen` fallback after earlier Hustler-only plies; automatically disabled during live Lichess play and Puzzle Trainer.
+- **Game Menu Reorganization**:
+  - Moved **`Time control and clock…`** from **Settings** into the **Game** dropdown alongside **`Start / pause clock`** and **`Press OTB clock`**.
+- **CPU, Engine, Session & OpenGL Optimization Pass**:
+  - Cached `cozy_chess` module/square/piece singletons and per-position `_legal_map` in `otb_chess_core`, eliminating redundant Rust `generate_moves()` passes during `Board.push()` (`3.1×` faster replay), and added versioned caches for `fen()`, `root_fen()`, `legal_moves`, `moves_tuple`, and direct `_iter_attackers()` king-capture lookup (`205×` faster repeated board queries).
+  - Added a Rust fast path to `uci.synthetic_hustler_evaluation()` (`67×` faster on standard positions) and eliminated the redundant third engine search on `Active`/`Quiet` styles when `best_move` is already scored.
+  - Eliminated per-tick allocations across `analysis_position_token()`, `poll_position_evaluation()`, `refresh_navigation()`, `refresh_header_controls()`, `refresh_engine_toggle()`, `maybe_auto_save_completed_game()`, `refresh_moves()` (per-cell diff cache), `GameReviewPanel.set_summary()`, and `EvaluationGraph.refresh()` (O(N) incremental score updates + idle repaint suppression).
+  - Added dirty-state short-circuiting, PGN export caching, and verified byte-match backup rotation to `SessionStore.save()` (idle checks `33 ms` → `<0.02 ms`; ticking-clock saves `92.5 ms` → `5.6 ms`).
+  - Eliminated passive mouse-hover OpenGL raycasting/redraw storms in `BoardWidget.mouseMoveEvent()`, cached rounded board outlines and normals, batched all 64 textured board squares into a single `glPushAttrib`/`glBindTexture`/`glPopAttrib` block, and skipped empty piece accent display lists.
+- **Permanent Build-Script Optimization & Obfuscation Flags**:
+  - Enabled optimization and obfuscation by default across `tools/build_installer.ps1`, `tools/compile_native_modules.py` (`--optimize`/`--obfuscate`), `tools/build_native_runtime.py`, `packaging/windows-folder.spec` (`optimize=2` + `-OO` frozen runtime), and `tools/prepare_installer_payload.py`.
+  - Added MSVC `/Zc:inline`, Control Flow Guard (`/guard:cf` + `/GUARD:CF`), Cython fast-call/dict-version/GIL macros, expanded AST dead-branch pruning & `.py` literal path scrubbing, and `pefile` export-table / PDB debug-directory verification.
+
 ## 2.4.3 - 2026-12-16
 
 - **Native Binary Optimization & Obfuscation Pass**:

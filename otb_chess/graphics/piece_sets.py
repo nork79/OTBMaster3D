@@ -314,6 +314,7 @@ def load_obj(path):
 class PieceRenderer:
     def __init__(self):
         self.cache = {}
+        self._has_accent = {}
 
     def prepare(self, spec):
         cache_key = self.cache_key(spec)
@@ -347,8 +348,10 @@ class PieceRenderer:
         else:
             geometry = [build_piece(spec.style,pt) for pt in chess.PIECE_TYPES]
         lists = []
+        accent_flags = []
         try:
             for body,accent in geometry:
+                accent_flags.append(bool(accent))
                 for mesh in (body,accent):
                     display_list = gl.glGenLists(1)
                     if not display_list:
@@ -362,13 +365,16 @@ class PieceRenderer:
                     gl.glEnd()
                     gl.glEndList()
             self.cache[cache_key] = tuple(lists)
+            self._has_accent[cache_key] = tuple(accent_flags)
         except Exception:
             for display_list in lists:
                 gl.glDeleteLists(display_list,1)
             raise
 
     def draw(self, spec, piece, x, z, lifted=False):
-        self.prepare(spec)
+        cache_key = self.cache_key(spec)
+        if cache_key not in self.cache:
+            self.prepare(spec)
         gl.glPushMatrix()
         gl.glTranslatef(x,.045+(.20 if lifted else 0),z)
         if piece.color == chess.BLACK:
@@ -377,13 +383,16 @@ class PieceRenderer:
         gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_AMBIENT_AND_DIFFUSE,(*color,1))
         gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_SPECULAR,(.23,.23,.23,1))
         gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,72 if spec.style == "staunton" else 38)
-        lists = self.cache[self.cache_key(spec)]
-        slot = 2 * (piece.piece_type - 1)
+        lists = self.cache[cache_key]
+        piece_idx = piece.piece_type - 1
+        slot = 2 * piece_idx
         body, accent = lists[slot], lists[slot + 1]
         gl.glCallList(body)
-        gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_AMBIENT_AND_DIFFUSE,(*spec.accent,1))
-        gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,85)
-        gl.glCallList(accent)
+        has_accent = self._has_accent.get(cache_key)
+        if has_accent is None or has_accent[piece_idx]:
+            gl.glMaterialfv(gl.GL_FRONT_AND_BACK,gl.GL_AMBIENT_AND_DIFFUSE,(*spec.accent,1))
+            gl.glMaterialf(gl.GL_FRONT_AND_BACK,gl.GL_SHININESS,85)
+            gl.glCallList(accent)
         gl.glPopMatrix()
 
     @staticmethod
@@ -395,3 +404,4 @@ class PieceRenderer:
             for display_list in lists:
                 gl.glDeleteLists(display_list,1)
         self.cache.clear()
+        self._has_accent.clear()

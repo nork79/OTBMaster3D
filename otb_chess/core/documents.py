@@ -87,8 +87,19 @@ class GameDocuments:
         return True
 
     def load_document(self, board, document=None):
-        board = (ChessPosition.from_history(board).legacy_board if isinstance(board, History)
-                 else ChessPosition.from_board(board, copy=True).legacy_board)
+        doc_is_hustler = (
+            document is not None
+            and str(document.headers.get("Variant") or "").strip().lower() == "hustler"
+        )
+        active_hustler = doc_is_hustler or (
+            self.effective_hustler_mode() if hasattr(self, "effective_hustler_mode") else False
+        )
+        if isinstance(board, History):
+            board = ChessPosition.from_history(board, hustler_mode=active_hustler).legacy_board
+        else:
+            board = ChessPosition.from_board(board, copy=True).legacy_board
+            if hasattr(board, "hustler_mode"):
+                board.hustler_mode = bool(active_hustler)
         self._review_live = None
         self._pgn_document = document
         self._pgn_imported = document is not None

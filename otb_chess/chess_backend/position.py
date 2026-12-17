@@ -36,8 +36,23 @@ class ChessPosition:
     Copies, history reconstruction, and variation branches are independent.
     """
 
-    def __init__(self, fen=_DEFAULT_POSITION):
-        self._board = rules.Board() if fen is _DEFAULT_POSITION else rules.Board(fen)
+    def __init__(self, fen=_DEFAULT_POSITION, *, hustler_mode: bool = False):
+        self._board = (
+            rules.Board(hustler_mode=hustler_mode)
+            if fen is _DEFAULT_POSITION
+            else rules.Board(fen, hustler_mode=hustler_mode)
+        )
+
+    @property
+    def hustler_mode(self) -> bool:
+        return bool(getattr(self._board, "hustler_mode", False))
+
+    @hustler_mode.setter
+    def hustler_mode(self, value: bool):
+        self._board.hustler_mode = bool(value)
+
+    def king_capture_moves(self):
+        return rules.king_capture_moves(self._board)
 
     @classmethod
     def from_board(cls, board, *, copy=False):
@@ -96,12 +111,16 @@ class ChessPosition:
 
     @property
     def moves(self):
+        if hasattr(self._board, 'moves_tuple'):
+            return self._board.moves_tuple
         return tuple(rules.owned_move(move) for move in self._board.move_stack)
 
     def legal_moves(self):
         return tuple(rules.owned_move(move) for move in self._board.legal_moves)
 
     def is_legal(self, move):
+        if hasattr(self._board, 'is_legal'):
+            return self._board.is_legal(move)
         return rules.provider_move(move) in self._board.legal_moves
 
     def legal_targets(self, source):
@@ -122,7 +141,7 @@ class ChessPosition:
     def san(self, move):
         if not self.is_legal(move):
             raise ValueError('Illegal move')
-        return notation.san(self.fen(), move)
+        return notation.san(self.fen(raw_ep=True), move, hustler_mode=self.hustler_mode)
 
     def parse_san(self, text):
         return rules.owned_move(self._board.parse_san(text))
@@ -163,12 +182,13 @@ class ChessPosition:
         return position
 
     def history(self, *, raw_ep=False):
-        root = self._board.root().fen(en_passant='fen' if raw_ep else 'legal')
+        ep = 'fen' if raw_ep else 'legal'
+        root = self._board.root_fen(en_passant=ep) if hasattr(self._board, 'root_fen') else self._board.root().fen(en_passant=ep)
         return History(root, self.moves, self.fen(raw_ep=raw_ep))
 
     @classmethod
-    def from_history(cls, history, *, raw_ep=False):
-        position = cls(history.root_fen)
+    def from_history(cls, history, *, raw_ep=False, hustler_mode: bool = False):
+        position = cls(history.root_fen, hustler_mode=hustler_mode)
         for move in history.moves:
             position.apply(move)
         if position.fen(raw_ep=raw_ep) != history.final_fen:
@@ -180,7 +200,7 @@ class ChessPosition:
         return notation.read_pgn(text)
 
     def export_pgn(self, original=None, result=None):
-        return notation.export_pgn(self.history(), original, result)
+        return notation.export_pgn(self.history(), original, result, hustler_mode=self.hustler_mode)
 
     def is_check(self):
         return self._board.is_check()
@@ -205,7 +225,10 @@ class ChessPosition:
         reason = rules.termination_reason(self._board)
         if reason is None:
             return None
-        result = self._board.result() if self._board.is_checkmate() else '1/2-1/2'
+        if self._board.is_checkmate() or reason.startswith("King captured"):
+            result = self._board.result()
+        else:
+            result = '1/2-1/2'
         return Termination(reason, result)
 
 

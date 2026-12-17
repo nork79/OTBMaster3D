@@ -196,6 +196,9 @@ class LichessController:
                 "engine_panel_open": self.engine_toggle.isChecked(),
             }
         g.engine_enabled = False
+        g.sync_hustler_mode()
+        if hasattr(self, "hustler_mode_action"):
+            self.hustler_mode_action.setEnabled(False)
         g.engine_manager.search_generation += 1
         if g.engine_manager.thinking:
             g.engine_manager.stop_search()
@@ -327,6 +330,12 @@ class LichessController:
     def _release_lichess_fair_play_lock(self):
         saved = self._pre_lichess_state
         self._pre_lichess_state = None
+        self.game.sync_hustler_mode()
+        if hasattr(self, "hustler_mode_action"):
+            self.hustler_mode_action.setEnabled(True)
+            self.hustler_mode_action.blockSignals(True)
+            self.hustler_mode_action.setChecked(self.game.hustler_mode)
+            self.hustler_mode_action.blockSignals(False)
         self.analysis_action.setEnabled(True)
         self.analysis_button.setEnabled(True)
         self.analysis_button.setText("Stop analysis" if self.game.analysis_enabled else "Start analysis")

@@ -85,13 +85,23 @@ def is_book_move(
     return books.encode_move(board_before, move) in raw_moves
 
 
+_STARTING_PREFIX = rules.STARTING_FEN.split()[:4]
+
+
+@lru_cache(maxsize=1)
+def _opening_max_len(folder):
+    return max(map(len, opening_lines(folder)), default=0)
+
+
 def detect_opening(board, folder):
     """Return the deepest named line in this board's recorded move history."""
-    replay = board.root()
-    if replay.fen().split()[:4] != rules.Board().fen().split()[:4]:
+    root_fen = board.root_fen() if hasattr(board, 'root_fen') else board.root().fen()
+    if root_fen.split()[:4] != _STARTING_PREFIX:
         return None
-    lines = opening_lines(str(folder))
-    longest = max(map(len, lines), default=0)
+    folder_key = str(folder)
+    lines = opening_lines(folder_key)
+    longest = _opening_max_len(folder_key)
+    replay = board.root()
     moves = []
     found = None
     for move in board.move_stack[:longest]:

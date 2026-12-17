@@ -1,10 +1,10 @@
-# Windows Installer & Native Build Guide (`v2.4.3`)
+# Windows Installer & Native Build Guide (`v2.4.4`)
 
-The commercial Windows installer targets **Windows 10 or later (x64)** and is built with **Python 3.13**, **Cython 3.3.2**, **MSVC 2022 (`cl` / `link` with `/LTCG`)**, **PyInstaller 6.22.3**, and **Inno Setup 6.4.3**.
+The commercial Windows installer targets **Windows 10 or later (x64)** and is built with **Python 3.13**, **Cython 3.3.2**, **MSVC 2022 (`cl` / `link` with `/LTCG` + Control Flow Guard)**, **PyInstaller 6.22.3 (`-OO`)**, and **Inno Setup 6.4.3**.
 Users do not need Python or build tools installed separately.
 
-- **Latest installer release:** [`OTBMaster3D-2.4.3-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.3) (`201,609,178` bytes)
-- **SHA-256:** `E1CED3C08D37F4C1B69F712749B30A44E51000F292EB7E7382A7117066A04855`
+- **Latest installer release:** [`OTBMaster3D-2.4.4-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4) (`201,194,815` bytes)
+- **SHA-256:** `AED97C08B98449949B58C51AB1BEA8A16358B14FE063FF1C9D8772D0611790CE`
 
 Version-specific installer assets and validation belong to their matching GitHub release on [OTBMaster3D Releases](https://github.com/nork79/OTBMaster3D/releases); always verify clean-VM installation/upgrade/uninstall before shipping a release externally.
 
@@ -32,26 +32,26 @@ Native build prerequisites:
 Run the complete native commercial build from the repository root:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.3
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.4
 ```
 
 Or specify explicit Python / Inno Setup paths:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.3 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.4 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-Add `-DryRun` to validate version parsing and display output paths without modifying files or compiling binaries. When `-Version` is omitted, `tools/build_installer.ps1` reads the version from `otb_chess/version.py` and keeps `packaging/version-info.txt` and `packaging/windows-installer.iss` synchronized.
+Optimization and obfuscation are **enabled by default** on every build (pass `-NoOptimize` or `-NoObfuscate` only for local diagnostics). Add `-DryRun` to validate version parsing and display output paths without modifying files or compiling binaries. When `-Version` is omitted, `tools/build_installer.ps1` reads the version from `otb_chess/version.py` and keeps `packaging/version-info.txt` and `packaging/windows-installer.iss` synchronized.
 
 ### Pipeline Stages
 
 1. **Pre-flight & Compliance Checks:** Runs syntax checks, unit tests (without `python-chess`), `tools/audit_dependencies.py`, and `tools/verify_bundled_engines.py`.
-2. **AST Optimization & Native Cython Compilation (`tools/compile_native_modules.py --clean`):**
-   - Stages AST-stripped source copies in `build/native-modules-temp/src/` (stripping docstrings, `assert` checks, and `__debug__` blocks without touching git-tracked source files).
-   - Compiles all **72** implementation modules under `otb_chess/` and `otb_chess_core/` using Cython 3.3.2 (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) into opaque `mNNN.c` compilation units with `__pyx_f[]` path scrubbing.
-   - Compiles and links with MSVC 2022 `/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF` and `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT`, then runs `_check_pyd_hardening` to confirm zero host path/username strings leak into the `.pyd` binaries.
+2. **AST Optimization & Native Cython Compilation (`tools/compile_native_modules.py --clean --optimize --obfuscate`):**
+   - Stages AST-stripped source copies in `build/native-modules-temp/src/` (stripping docstrings, `assert` checks, and dead `__debug__`/`False` branches without touching git-tracked source files).
+   - Compiles all **72** implementation modules under `otb_chess/` and `otb_chess_core/` using Cython 3.3.2 (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `auto_pickle=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) into opaque `mNNN.c` compilation units with `__pyx_f[]` and `.py` literal path scrubbing.
+   - Compiles and links both `.pyd` extensions and GLFW 3.4 with MSVC 2022 `/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF /Zc:inline /guard:cf` (+ Cython fast-call/dict-version/GIL macros) and `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`, then runs `_check_pyd_hardening` to verify zero host path/username leaks, zero PDB debug directories, and strict `PyInit_*`-only PE export tables.
 3. **PyInstaller `onedir` Bundle (`packaging/windows-folder.spec`):**
-   - Builds with `optimize=1` and `OTB_REQUIRE_NATIVE=1` using `build/native-modules/native-manifest.json`.
+   - Builds with `optimize=2` (`-OO` bytecode and runtime flags) and `OTB_REQUIRE_NATIVE=1` using `build/native-modules/native-manifest.json`.
    - Excludes all compiled proprietary module names from `a.pure` (`PYZ`) and packages the 72 `.pyd` extensions directly.
    - Keeps `PySide6`, `shiboken6`, and Qt 6.11.2 DLLs external (`onedir`) under `LGPL-3.0-only`, and excludes tests, tools, source files, `.pyc`, and `.pdb` symbols.
 4. **Distribution Audit (`tools/audit_dist.py`):** Inspects both `dist/OTBMaster3D/` and `OTBMaster3D.exe`'s embedded `PYZ` archive to fail closed on any proprietary `.py`/`.pyc`, debug artifacts, non-runtime folders, or missing LGPLv3/GPLv3 notices.

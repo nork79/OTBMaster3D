@@ -20,7 +20,32 @@ class SessionStore:
         self.backup = self.path.with_suffix('.backup.json')
         self.last_save = 0
         self.last_payload = None
+        self._last_state_key = None
+        self._cached_pgn_key = None
+        self._cached_pgn = None
         self.error = None
+
+    @staticmethod
+    def _pgn_cache_key(game):
+        hist_board = game.history_board()
+        hist_ver = getattr(hist_board, '_version', None)
+        if hist_ver is None:
+            return None
+        doc = getattr(game, '_pgn_document', None)
+        doc_headers = (
+            tuple(doc.headers.items())
+            if doc is not None and getattr(doc, 'headers', None) is not None
+            else None
+        )
+        return (
+            id(hist_board),
+            hist_ver,
+            bool(getattr(hist_board, 'hustler_mode', False)),
+            id(doc),
+            doc_headers,
+            bool(game.game_over),
+            getattr(game, '_declared_result', None),
+        )
 
     def save(self, game, force=False):
         now = time.perf_counter()
@@ -28,12 +53,39 @@ class SessionStore:
             return
         self.last_save = now
         try:
-            data = {'version':1,'pgn':game.export_pgn(),
+            review_ply = self._review_ply(game)
+            pgn_key = self._pgn_cache_key(game)
+            state_values = {key: getattr(game, key) for key in FIELDS}
+            state_key = None
+            if pgn_key is not None:
+                clock_hist = state_values['clock_history']
+                state_key = (
+                    pgn_key,
+                    bool(game.clocks_disabled),
+                    review_ply,
+                    tuple(
+                        tuple(tuple(row) for row in clock_hist)
+                        if key == 'clock_history'
+                        else state_values[key]
+                        for key in FIELDS
+                    ),
+                )
+                if state_key == self._last_state_key and self.last_payload is not None:
+                    return
+            if pgn_key is not None and pgn_key == self._cached_pgn_key and self._cached_pgn is not None:
+                pgn_text = self._cached_pgn
+            else:
+                pgn_text = game.export_pgn()
+                if pgn_key is not None:
+                    self._cached_pgn_key = pgn_key
+                    self._cached_pgn = pgn_text
+            data = {'version':1,'pgn':pgn_text,
                     'clocks_disabled': game.clocks_disabled,
-                    'review_ply':self._review_ply(game),
-                    'state':{key:getattr(game,key) for key in FIELDS}}
+                    'review_ply':review_ply,
+                    'state':state_values}
             payload = json.dumps(data,allow_nan=False)
             if payload == self.last_payload:
+                self._last_state_key = state_key
                 return
             temporary = self.path.with_suffix('.tmp')
             with temporary.open('w',encoding='utf-8') as stream:
@@ -42,14 +94,24 @@ class SessionStore:
                 os.fsync(stream.fileno())
             if self.path.exists():
                 # Only rotate a valid previous snapshot into the backup.
-                try:
-                    self.decode(self.path)
-                except (ValueError,KeyError,TypeError,AttributeError):
-                    pass
-                else:
+                already_verified = False
+                if self.last_payload is not None:
+                    try:
+                        already_verified = (self.path.read_text(encoding='utf-8') == self.last_payload)
+                    except OSError:
+                        already_verified = False
+                if already_verified:
                     os.replace(self.path,self.backup)
+                else:
+                    try:
+                        self.decode(self.path)
+                    except (ValueError,KeyError,TypeError,AttributeError):
+                        pass
+                    else:
+                        os.replace(self.path,self.backup)
             os.replace(temporary,self.path)
             self.last_payload = payload
+            self._last_state_key = state_key
             self.error = None
         except (OSError,ValueError) as exc:
             self.error = 'Session could not be saved: '+str(exc)

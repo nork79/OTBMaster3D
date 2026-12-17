@@ -424,8 +424,16 @@ class MainWindow(
         game = self.menuBar().addMenu("Game")
         self.action(game, "New game…", self.new_game, "Ctrl+N")
         self.setup_position_action = self.action(game, "Setup Position…", self.setup_position)
+        self.hustler_mode_action = self.action(
+            game,
+            "Hustler Mode (Experimental)",
+            self.toggle_hustler_mode,
+            checkable=True,
+            checked=g.hustler_mode,
+        )
         self.action(game, "Start / pause clock", self.play_pause, "Ctrl+P")
         self.action(game, "Press OTB clock", lambda: self.hit_clock(), "Space")
+        self.action(game, "Time control and clock…", self.clock_settings)
         game.addSeparator()
         self.action(game, "Take back", g.takeback, "U")
         self.switch_sides_action = self.action(game, "Switch sides", lambda: self.human_game_action("switch_sides"))
@@ -537,7 +545,6 @@ class MainWindow(
         engine.addAction(self.eval_bar_action)
         settings = self.menuBar().addMenu("Settings")
         self.settings_menu = settings
-        self.action(settings, "Time control and clock…", self.clock_settings)
         self.action(settings, "Piece movement speed…", self.movement_settings)
         interface = settings.addMenu("Interface theme")
         theme_group = QActionGroup(self)
@@ -694,6 +701,22 @@ class MainWindow(
         self._header_chat_state = None
         self.refresh_header_controls()
 
+    def toggle_hustler_mode(self, checked):
+        g = self.game
+        if g.online_session is not None and g.online_session.active:
+            self.hustler_mode_action.blockSignals(True)
+            self.hustler_mode_action.setChecked(False)
+            self.hustler_mode_action.blockSignals(False)
+            self.statusBar().showMessage("Hustler Mode is disabled during live Lichess games.")
+            return
+        g.set_hustler_mode(bool(checked))
+        self.last_fen = None
+        self.refresh_game_actions()
+        self.refresh_moves()
+        if hasattr(self, "evaluation_graph"):
+            self.evaluation_graph.refresh()
+        self.board_widget.update()
+
     def _restore_minimized_lichess_chat(self):
         chat = getattr(self, "lichess_chat_dialog", None)
         if chat is not None:
@@ -709,19 +732,24 @@ class MainWindow(
         if not hasattr(self, "mode_2d_btn"):
             return
         is_2d = self.game.board_mode == "2D"
-        self.mode_2d_btn.setChecked(is_2d)
-        self.mode_3d_btn.setChecked(not is_2d)
+        if self.mode_2d_btn.isChecked() != is_2d:
+            self.mode_2d_btn.setChecked(is_2d)
+        if self.mode_3d_btn.isChecked() == is_2d:
+            self.mode_3d_btn.setChecked(not is_2d)
         if hasattr(self, "focus_action"):
-            self.header_focus_btn.setChecked(self.focus_action.isChecked())
+            focus_checked = self.focus_action.isChecked()
+            if self.header_focus_btn.isChecked() != focus_checked:
+                self.header_focus_btn.setChecked(focus_checked)
         if hasattr(self, "header_fix_orientation_btn") and hasattr(self, "fix_orientation_action"):
             locked = self.fix_orientation_action.isChecked()
-            self.header_fix_orientation_btn.setChecked(locked)
+            if self.header_fix_orientation_btn.isChecked() != locked:
+                self.header_fix_orientation_btn.setChecked(locked)
             palette = THEMES.get(self.interface_theme, THEMES["Blue"])
-            icon_color = QColor(palette["accent_hover"] if locked else palette["text"])
-            lock_state = (locked, icon_color.name())
+            icon_hex = palette["accent_hover"] if locked else palette["text"]
+            lock_state = (locked, icon_hex)
             if getattr(self, "_header_lock_icon_state", None) != lock_state:
                 self._header_lock_icon_state = lock_state
-                self.header_fix_orientation_btn.setIcon(lock_icon(locked, icon_color))
+                self.header_fix_orientation_btn.setIcon(lock_icon(locked, QColor(icon_hex)))
         lichess = getattr(self, "lichess", None)
         account = getattr(lichess, "account", None) if lichess is not None else None
         username = (getattr(account, "username", "") or "").strip()
@@ -754,12 +782,12 @@ class MainWindow(
             unread = int(getattr(chat, "_unread_count", 0)) if show_chat else 0
             opp = str(getattr(chat, "_opponent_name", "") or "Opponent") if show_chat else ""
             palette = THEMES.get(self.interface_theme, THEMES["Blue"])
-            chat_icon_color = QColor("#81e6a8") if unread > 0 else QColor(palette["text"])
-            chat_state = (show_chat, unread, opp, chat_icon_color.name())
+            chat_icon_hex = "#81e6a8" if unread > 0 else palette["text"]
+            chat_state = (show_chat, unread, opp, chat_icon_hex)
             if chat_state != getattr(self, "_header_chat_state", None):
                 self._header_chat_state = chat_state
                 self.header_chat_btn.setVisible(show_chat)
-                self.header_chat_btn.setIcon(chat_icon(chat_icon_color, unread))
+                self.header_chat_btn.setIcon(chat_icon(QColor(chat_icon_hex), unread))
                 self.header_chat_btn.setProperty("unread", "true" if unread > 0 else "false")
                 self.header_chat_btn.setToolTip(
                     f"Restore chat — {opp} ({unread} unread)" if unread > 0 else f"Restore chat — {opp}"
@@ -813,9 +841,9 @@ class MainWindow(
         if getattr(self, "_engine_icon_state", None) != state:
             self._engine_icon_state = state
             self.engine_enabled_button.setIcon(engine_icon(enabled, color))
-        description = "Engine on: click to turn off" if enabled else "Engine off: click to turn on"
-        self.engine_enabled_button.setToolTip(description)
-        self.engine_enabled_button.setAccessibleName(description)
+            description = "Engine on: click to turn off" if enabled else "Engine off: click to turn on"
+            self.engine_enabled_button.setToolTip(description)
+            self.engine_enabled_button.setAccessibleName(description)
 
     def open_game_history(self, initial_tab="all"):
         from otb_chess.ui.game_history_dialog import GameHistoryDialog
@@ -842,20 +870,28 @@ class MainWindow(
         if not g.game_over or online_active:
             return
         history_board = g.history_board()
-        if not history_board.move_stack:
+        moves = history_board.moves_tuple if hasattr(history_board, "moves_tuple") else history_board.move_stack
+        if not moves:
             return
-        root_fen = history_board.root().fen()
-        move_ucis = tuple(m.uci() for m in history_board.move_stack)
+        declared = getattr(g, "_declared_result", None) or ""
+        hist_ver = getattr(history_board, "_version", None)
+        fast_key = (id(history_board), hist_ver, declared) if hist_ver is not None else None
+        if fast_key is not None and fast_key == getattr(self, "_last_auto_save_checked_key", None):
+            return
+        root_fen, move_ucis = self._history_signature(history_board)
         loaded_sig = getattr(self, "_loaded_history_sig", None)
         if loaded_sig == (root_fen, move_ucis):
+            self._last_auto_save_checked_key = fast_key
             return
-        sig = (root_fen, move_ucis, getattr(g, "_declared_result", None) or "")
+        sig = (root_fen, move_ucis, declared)
         if sig == getattr(self, "_last_auto_saved_sig", None):
+            self._last_auto_save_checked_key = fast_key
             return
         record = self.game_history.save_current_game(g, summary=getattr(self, "_game_summary", None))
         if record is not None:
             self._last_auto_saved_sig = sig
             self._last_saved_external_id = record.external_id
+            self._last_auto_save_checked_key = fast_key
 
     def tick(self):
         if self.closing:
@@ -870,11 +906,12 @@ class MainWindow(
             g.validate_variation()
         vp = g.variation_preview
         variations_open = self.move_variations_dialog is not None and self.move_variations_dialog.isVisible()
+        analysis_token = g.analysis_position_token()
         preview_key = (
             id(vp) if vp is not None else None,
             vp['index'] if vp is not None else None,
             vp.get('experiment_index') if vp is not None else None,
-            g.analysis_position_token(),
+            analysis_token,
             g.preview_description,
             variations_open,
         )
@@ -948,6 +985,8 @@ class MainWindow(
             clock_summary_text = 'Infinite time · Clocks disabled'
         else:
             clock_summary_text = f"{g.time_control_var.get()}  ·  {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}"
+        if g.effective_hustler_mode():
+            clock_summary_text += "  ·  Hustler Mode"
         if clock_summary_text != self._last_clock_summary:
             self._last_clock_summary = clock_summary_text
             self.clock_summary.setText(clock_summary_text)
@@ -969,7 +1008,8 @@ class MainWindow(
             self.engine_line.clear()
             self.engine_metrics.setText("Engine analysis is disabled during live Lichess play." if online_active else "Analysing…" if g.analysis_enabled else "Enable analysis from the Engine menu.")
             self.last_fen = fen
-        analysis_key = (g.analysis_position_token(), g.analysis_revision)
+        analysis_token = g.analysis_position_token()
+        analysis_key = (analysis_token, g.analysis_revision)
         if (g.analysis_enabled and not online_active
                 and g._analysis_completed_key != analysis_key
                 and time.perf_counter() - g.analysis_stamp > .75):
@@ -990,7 +1030,7 @@ class MainWindow(
             self.last_output = output
             source, info, error = output
             if (source == fen and g.analysis_enabled and not online_active
-                    and getattr(g, 'engine_output_token', g.analysis_position_token()) == g.analysis_position_token()):
+                    and getattr(g, 'engine_output_token', analysis_token) == analysis_token):
                 if error:
                     self.engine_metrics.setText(error)
                 else:
@@ -1001,12 +1041,16 @@ class MainWindow(
             self.eval_bar.set_facing(g.board_facing)
         self.refresh_header_controls()
         display_board = g.display_board
-        display_stack = getattr(display_board, "move_stack", ())
+        display_moves = (
+            display_board.moves_tuple
+            if hasattr(display_board, "moves_tuple")
+            else getattr(display_board, "move_stack", ())
+        )
         render_state = (
             fen,
             id(display_board),
-            len(display_stack),
-            display_stack[-1] if display_stack else None,
+            len(display_moves),
+            display_moves[-1] if display_moves else None,
             g.selected,
             g.premove,
             g.hint_squares,
@@ -1023,6 +1067,7 @@ class MainWindow(
             g.show_coordinates,
             g.show_move_indicator,
             g.show_energetic_overlay,
+            g.effective_hustler_mode(),
             g.background_style,
             g.background_image_path,
             g.yaw,

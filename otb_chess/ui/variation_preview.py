@@ -21,12 +21,25 @@ class VariationPreview:
         return True
 
     def analysis_position_token(self):
-        position = (id(self.board), self.position.history(),
-                    id(self.history_board()), self.game_started, self.game_over)
+        board = self.board
+        board_ver = getattr(board, "_version", None)
+        hist_board = self.history_board()
+        if board_ver is not None:
+            fast_key = (id(board), board_ver, id(hist_board), self.game_started, self.game_over)
+            if fast_key == getattr(self, "_analysis_token_fast_key", None):
+                return self._analysis_token_cached
+        else:
+            fast_key = None
+        position = (id(board), self.position.history(),
+                    id(hist_board), self.game_started, self.game_over)
         if position != getattr(self, '_analysis_position', None):
             self._analysis_position = position
             self._analysis_revision = getattr(self, '_analysis_revision', 0) + 1
-        return position + (self._analysis_revision,)
+        token = position + (self._analysis_revision,)
+        if fast_key is not None:
+            self._analysis_token_fast_key = fast_key
+            self._analysis_token_cached = token
+        return token
 
     def begin_variation(self, source, moves, token, number=1):
         self.validate_variation()
@@ -204,8 +217,9 @@ class VariationPreview:
             if base.termination() is not None:
                 self.play_game_sound(self.sound_game_end)
             else:
+                hustler = bool(getattr(self, "effective_hustler_mode", lambda: False)())
                 sound = (self.sound_promote if promotion else self.sound_castle if castle
-                         else self.sound_check if base.is_check()
+                         else self.sound_check if (not hustler and base.is_check())
                          else self.sound_capture if capture else self.sound_move)
                 self.play_game_sound(sound)
             return True

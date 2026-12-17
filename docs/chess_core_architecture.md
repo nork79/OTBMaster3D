@@ -1,4 +1,4 @@
-# Chess Core Architecture (`v2.4.3`)
+# Chess Core Architecture (`v2.4.4`)
 
 ## Production Boundary
 
@@ -18,7 +18,7 @@ Compatibility shims on `ChessPosition` (`legacy_board` aliasing and draft setup 
 
 `ChessPosition` exposes legal moves/targets, move validation and execution, undo, promotion handling, capture/castling metadata, owned piece values, check/checkmate/stalemate/insufficient-material status, castling and en-passant state, SAN/UCI formatting, FEN validation, and variation/comment-preserving PGN import/export. It also supplies independent variation preview positions and captured-material accounting.
 
-`termination()` delegates to `otb_chess/chess_backend/rules.py` policy: automatic endings in priority order for **Checkmate**, **Stalemate**, **Draw - insufficient material**, **Draw - fifty-move rule**, and **Draw - threefold repetition**. Draws depend strictly on the position reached on the board. `loss_outcome()` centralizes timeout/resignation material adjudication (`Draw - timeout/resignation with insufficient material` vs `White`/`Black wins`), while `GameActions` and `Chess3D` own match state fields (`game_started`, `game_over`, `_declared_result`, `result_text`).
+`termination()` delegates to `otb_chess/chess_backend/rules.py` policy: automatic endings in priority order for **King captured** (when Experimental Hustler Mode is enabled), **Checkmate**, **Stalemate**, **Draw - insufficient material**, **Draw - fifty-move rule**, and **Draw - threefold repetition**. Draws depend strictly on the position reached on the board. `loss_outcome()` centralizes timeout/resignation material adjudication (`Draw - timeout/resignation with insufficient material` vs `White`/`Black wins`), while `GameActions` and `Chess3D` own match state fields (`game_started`, `game_over`, `_declared_result`, `result_text`). `otb_chess_core.Board` and `rules.Board` maintain per-version caches (`fen`, `root_fen`, `legal_moves`, `moves_tuple`, `piece_map`, `is_check`) invalidated atomically on every state mutation.
 
 `GameDocuments.position` holds the facade for the displayed controller board. Its `board` property aliases `position.legacy_board`; `from_board(copy=False)` borrows an existing board without duplicating mutable history. During move review, `_review_live` preserves the authoritative live board while the controller displays an earlier ply (`history_position()` always exports from the authoritative line).
 

@@ -156,23 +156,28 @@ class PositionEvaluator(_BaseEvaluator):
                     self._pending = None
                 info, error = None, None
                 try:
-                    engine = self._ensure_engine()
-                    if engine is None:
-                        return
-                    with self._condition:
-                        if self._closed:
+                    handled, syn_evals, _ = uci.synthetic_hustler_evaluation(history)
+                    if handled:
+                        info = syn_evals[0] if syn_evals else None
+                    else:
+                        engine = self._ensure_engine()
+                        if engine is None:
                             return
-                        if token != self._token:
-                            continue
-                    results = engine.analyse_variations(
-                        history, seconds=2.0, depth=0, multipv=1, threads=1, hash_mb=32)
-                    info = _valid_eval(results[0] if results else None, history.final_fen)
+                        with self._condition:
+                            if self._closed:
+                                return
+                            if token != self._token:
+                                continue
+                        results = engine.analyse_variations(
+                            history, seconds=2.0, depth=0, multipv=1, threads=1, hash_mb=32)
+                        info = _valid_eval(results[0] if results else None, history.final_fen)
                 except Exception as exc:
                     error = str(exc)
                     self._quit_engine()
-                with self._condition:
-                    if not self._closed and token == self._token:
-                        self._result = (token, info, error)
+                if info is not None or error is not None:
+                    with self._condition:
+                        if not self._closed and token == self._token:
+                            self._result = (token, info, error)
         finally:
             self._quit_engine()
 
@@ -289,22 +294,28 @@ class GameReviewEvaluator(_BaseEvaluator):
                             pass1_failed = True
                             break
                     try:
-                        engine = self._ensure_engine()
-                        if engine is None:
-                            return
-                        with self._condition:
-                            if self._closed or signature != self._signature:
-                                pass1_failed = True
-                                break
-                        results = engine.analyse_variations(
-                            history,
-                            seconds=REVIEW_PASS1_SECONDS,
-                            depth=REVIEW_PASS1_DEPTH,
-                            multipv=2,
-                            threads=threads,
-                            hash_mb=REVIEW_PASS1_HASH_MB,
-                        )
-                        info = self._rank_valid(results, history.final_fen)
+                        handled, syn_evals, _ = uci.synthetic_hustler_evaluation(history)
+                        if handled:
+                            if not syn_evals:
+                                continue
+                            info = self._rank_valid(syn_evals, history.final_fen)
+                        else:
+                            engine = self._ensure_engine()
+                            if engine is None:
+                                return
+                            with self._condition:
+                                if self._closed or signature != self._signature:
+                                    pass1_failed = True
+                                    break
+                            results = engine.analyse_variations(
+                                history,
+                                seconds=REVIEW_PASS1_SECONDS,
+                                depth=REVIEW_PASS1_DEPTH,
+                                multipv=2,
+                                threads=threads,
+                                hash_mb=REVIEW_PASS1_HASH_MB,
+                            )
+                            info = self._rank_valid(results, history.final_fen)
                         pass1_by_key[key] = info
                         with self._condition:
                             if not self._closed and signature == self._signature:
@@ -328,21 +339,27 @@ class GameReviewEvaluator(_BaseEvaluator):
                         if signature != self._signature:
                             break
                     try:
-                        engine = self._ensure_engine()
-                        if engine is None:
-                            return
-                        with self._condition:
-                            if self._closed or signature != self._signature:
-                                break
-                        results = engine.analyse_variations(
-                            history,
-                            seconds=REVIEW_PASS2_SECONDS,
-                            depth=REVIEW_PASS2_DEPTH,
-                            multipv=REVIEW_PASS2_MULTIPV,
-                            threads=threads,
-                            hash_mb=REVIEW_PASS1_HASH_MB,
-                        )
-                        info = self._rank_valid(results, history.final_fen)
+                        handled, syn_evals, _ = uci.synthetic_hustler_evaluation(history)
+                        if handled:
+                            if not syn_evals:
+                                continue
+                            info = self._rank_valid(syn_evals, history.final_fen)
+                        else:
+                            engine = self._ensure_engine()
+                            if engine is None:
+                                return
+                            with self._condition:
+                                if self._closed or signature != self._signature:
+                                    break
+                            results = engine.analyse_variations(
+                                history,
+                                seconds=REVIEW_PASS2_SECONDS,
+                                depth=REVIEW_PASS2_DEPTH,
+                                multipv=REVIEW_PASS2_MULTIPV,
+                                threads=threads,
+                                hash_mb=REVIEW_PASS1_HASH_MB,
+                            )
+                            info = self._rank_valid(results, history.final_fen)
                         with self._condition:
                             if not self._closed and signature == self._signature:
                                 self._results.append((signature, key, info, None))

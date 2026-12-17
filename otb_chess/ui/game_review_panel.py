@@ -434,6 +434,10 @@ class GameReviewPanel(QWidget):
         online_active: bool = False,
         progress: tuple[int, int] | None = None,
     ):
+        state_key = (id(summary), bool(evaluating), bool(has_moves), bool(online_active), progress)
+        if getattr(self, "_last_render_state", None) == state_key:
+            return
+        self._last_render_state = state_key
         self._summary = summary
         if summary is None:
             self._key_moment_cursor = 0

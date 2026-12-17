@@ -113,8 +113,9 @@ class BoardRendering:
         flat = self.board_mode == "2D"
         yaw = self.view_yaw()
         last_squares = set()
-        if board.move_stack and self.move_animation is None:
-            move = board.move_stack[-1]
+        board_moves = board.moves_tuple if hasattr(board, "moves_tuple") else board.move_stack
+        if board_moves and self.move_animation is None:
+            move = board_moves[-1]
             last_squares = {move.from_square, move.to_square}
         premove_squares = set()
         if getattr(self, "premove", None) is not None and getattr(self, "preview_board", None) is None:
@@ -129,30 +130,41 @@ class BoardRendering:
         else:
             draw_box(0, -0.14, 0, 8.72, 0.28, 8.72, self.frame_color, specular=0)
         if not getattr(self, "blindfold_remove_squares", False):
-            for r in range(8):
-                for f in range(8):
-                    sq = chess.square(f, r)
-                    col = self.dark_square if (f + r) % 2 == 0 else self.light_square
-                    if sq in last_squares:
-                        col = tuple(base * 0.45 + tint * 0.55
-                                    for base, tint in zip(col, (0.90, 0.76, 0.25)))
-                    if sq in premove_squares:
-                        col = tuple(base * 0.35 + tint * 0.65
-                                    for base, tint in zip(col, PREMOVE))
-                    if sq in hint_squares:
-                        col = tuple(base * 0.25 + tint * 0.75
-                                    for base, tint in zip(col, (0.20, 0.85, 0.85)))
-                    if self.selected is not None and sq == getattr(self, "hover_square", None):
-                        col = tuple(base * 0.4 + tint * 0.6
-                                    for base, tint in zip(col, active_select_color))
-                    if sq == self.selected:
-                        col = active_select_color
-                    if self.board_type != "classic":
-                        self.board_surface_renderer.square(self.board_type,3.5-f,r-3.5,col,flat=flat)
-                    elif flat:
-                        flat_square(3.5 - f, r - 3.5, 1, 1, col)
-                    else:
-                        draw_box(3.5 - f, 0.005, r - 3.5, 0.995, 0.025, 0.995, col, specular=0)
+            hover_sq = getattr(self, "hover_square", None) if self.selected is not None else None
+            use_surface_batch = (
+                self.board_type != "classic"
+                and hasattr(self.board_surface_renderer, "begin_squares")
+            )
+            if use_surface_batch:
+                self.board_surface_renderer.begin_squares(self.board_type, flat=flat)
+            try:
+                for r in range(8):
+                    for f in range(8):
+                        sq = chess.square(f, r)
+                        col = self.dark_square if (f + r) % 2 == 0 else self.light_square
+                        if sq in last_squares:
+                            col = tuple(base * 0.45 + tint * 0.55
+                                        for base, tint in zip(col, (0.90, 0.76, 0.25)))
+                        if sq in premove_squares:
+                            col = tuple(base * 0.35 + tint * 0.65
+                                        for base, tint in zip(col, PREMOVE))
+                        if sq in hint_squares:
+                            col = tuple(base * 0.25 + tint * 0.75
+                                        for base, tint in zip(col, (0.20, 0.85, 0.85)))
+                        if sq == hover_sq:
+                            col = tuple(base * 0.4 + tint * 0.6
+                                        for base, tint in zip(col, active_select_color))
+                        if sq == self.selected:
+                            col = active_select_color
+                        if self.board_type != "classic":
+                            self.board_surface_renderer.square(self.board_type,3.5-f,r-3.5,col,flat=flat)
+                        elif flat:
+                            flat_square(3.5 - f, r - 3.5, 1, 1, col)
+                        else:
+                            draw_box(3.5 - f, 0.005, r - 3.5, 0.995, 0.025, 0.995, col, specular=0)
+            finally:
+                if use_surface_batch:
+                    self.board_surface_renderer.end_squares()
 
         if getattr(self, "show_energetic_overlay", False):
             pieces = tuple(sorted((sq, piece.piece_type, piece.color)
@@ -250,7 +262,8 @@ class BoardRendering:
         positions = self.animated_piece_positions()
         self.draw_board()
         board = getattr(self, 'display_board', self.board)
-        checked_king = ChessPosition.from_board(board).checked_king()
+        pos = ChessPosition.from_board(board)
+        checked_king = pos.checked_king() if (not getattr(board, "hustler_mode", False) or pos.is_checkmate()) else None
         if checked_king is not None:
             x, z = positions.get(checked_king, (3.5-chess.square_file(checked_king), chess.square_rank(checked_king)-3.5))
             draw_check_halo(x, z)

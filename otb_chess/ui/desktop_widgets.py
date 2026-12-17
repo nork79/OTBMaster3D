@@ -501,25 +501,50 @@ class BoardWidget(QOpenGLWidget):
     def mouseMoveEvent(self, event):
         if not self.ready:
             return
-        self.makeCurrent()
         g = self.game
+        dragging_arrow = getattr(g, "arrow_drag", None) is not None
+        orbiting = bool(g.right_drag)
+        left_down = bool(event.buttons() & Qt.MouseButton.LeftButton)
+        has_selection = g.selected is not None
+        if not (dragging_arrow or orbiting or left_down or has_selection):
+            return
         pos = (event.position().x(), event.position().y())
-        g.hover_square = g.square_at_mouse(pos)
-        if getattr(g, "arrow_drag", None) is not None:
-            g.update_arrow_drag(pos)
-        elif g.right_drag:
+        needs_update = False
+        if orbiting:
             if g.board_mode == "3D" and not getattr(g, "fix_orientation", False):
-                g.yaw += (pos[0] - g.last_mouse[0]) * .009
-                g.pitch = max(math.radians(14), min(math.radians(72), g.pitch + (pos[1] - g.last_mouse[1]) * .007))
-                g.mark_camera_dirty()
+                dx = pos[0] - g.last_mouse[0]
+                dy = pos[1] - g.last_mouse[1]
+                if dx or dy:
+                    g.yaw += dx * .009
+                    g.pitch = max(math.radians(14), min(math.radians(72), g.pitch + dy * .007))
+                    g.mark_camera_dirty()
+                    needs_update = True
             g.last_mouse = pos
-        elif event.buttons() & Qt.MouseButton.LeftButton:
+        elif dragging_arrow:
+            self.makeCurrent()
+            prev_drag = g.arrow_drag
+            g.update_arrow_drag(pos)
+            g.hover_square = g.arrow_drag[1] if g.arrow_drag else None
+            needs_update = (g.arrow_drag != prev_drag)
+        elif left_down:
+            self.makeCurrent()
+            g.hover_square = g.square_at_mouse(pos)
             g.left_motion(pos)
-        self.update()
+            needs_update = True
+        else:
+            self.makeCurrent()
+            prev_hover = getattr(g, "hover_square", None)
+            new_hover = g.square_at_mouse(pos)
+            g.hover_square = new_hover
+            needs_update = (new_hover != prev_hover)
+        if needs_update:
+            self.update()
 
     def leaveEvent(self, event):
+        prev_hover = getattr(self.game, "hover_square", None)
         self.game.hover_square = None
-        self.update()
+        if prev_hover is not None and self.game.selected is not None:
+            self.update()
         super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event):

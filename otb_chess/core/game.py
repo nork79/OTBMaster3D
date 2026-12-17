@@ -57,7 +57,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             glfw.make_context_current(self.window)
             glfw.swap_interval(1)
             setup_gl(WIDTH, HEIGHT)
-        self.board = ChessPosition().legacy_board
+        self.hustler_mode = bool(self.cfg.get("hustler_mode", False))
+        self.board = ChessPosition(hustler_mode=self.effective_hustler_mode()).legacy_board
         self.move_animation_ms = max(0,min(1500,int(self.cfg.get("move_animation_ms",0))))
         self.move_animation = None
         self.board_type = self.cfg.get("board_type","tournament")
@@ -200,6 +201,33 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         if self.human_can_premove():
             return self.premove_targets(self.selected)
         return self.position.legal_targets(self.selected)
+
+    def effective_hustler_mode(self):
+        online_session = getattr(self, "online_session", None)
+        if online_session is not None and online_session.active:
+            return False
+        owner = getattr(self, "owner", None)
+        if owner is not None and getattr(owner, "puzzle_session", None) is not None:
+            return False
+        return bool(getattr(self, "hustler_mode", False))
+
+    def sync_hustler_mode(self):
+        active = self.effective_hustler_mode()
+        if hasattr(self.board, "hustler_mode"):
+            self.board.hustler_mode = active
+        if self._review_live is not None and hasattr(self._review_live, "hustler_mode"):
+            self._review_live.hustler_mode = active
+        return active
+
+    def set_hustler_mode(self, enabled):
+        self.hustler_mode = bool(enabled)
+        self.cfg["hustler_mode"] = self.hustler_mode
+        self.sync_hustler_mode()
+        self.analysis_revision += 1
+        self._analysis_completed_key = None
+        self.engine_output = None
+        self.analysis_stamp = 0
+        self.persist()
 
     def free_analysis_active(self):
         if self.online_session is not None and self.online_session.active:
@@ -388,7 +416,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
                 self.play_game_sound(self.sound_game_end)
             else:
                 sound = (self.sound_promote if promotion else self.sound_castle if castle
-                         else self.sound_check if self.position.is_check()
+                         else self.sound_check if (not self.effective_hustler_mode() and self.position.is_check())
                          else self.sound_capture if capture else self.sound_move)
                 self.play_game_sound(sound)
             return True
@@ -418,7 +446,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.update_game_end()
         if not self.game_over:
             sound = (self.sound_promote if promotion else self.sound_castle if castle
-                     else self.sound_check if self.position.is_check()
+                     else self.sound_check if (not self.effective_hustler_mode() and self.position.is_check())
                      else self.sound_capture if capture else self.sound_move)
             self.play_game_sound(sound)
         if self.game_started and not self.game_over and not self.awaiting_clock_press and not online_active:
@@ -519,6 +547,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self._pgn_imported = False
         self._pgn_user_edited = False
         self.position.reset()
+        self.sync_hustler_mode()
         self.clock_history.clear()
         self.ply_clocks = [(float(self.white_time), float(self.black_time))]
         self.selected = None
@@ -540,7 +569,11 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         setup_details = (self.game_details() if self._pgn_document is not None
                          and not self.game_started and not self.game_over and not self.board.move_stack else None)
         was_user_edited = bool(setup_details is not None and getattr(self, "_pgn_user_edited", False))
-        starting_position = ChessPosition(starting_fen) if starting_fen is not None else ChessPosition()
+        starting_position = (
+            ChessPosition(starting_fen, hustler_mode=self.effective_hustler_mode())
+            if starting_fen is not None
+            else ChessPosition(hustler_mode=self.effective_hustler_mode())
+        )
         if not starting_position.is_valid():
             raise ValueError("The starting position is not valid")
         self._review_live = self._pgn_document = None
@@ -671,7 +704,10 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         ):
             return
         min_think = max(0.0, float(self.cfg.get("engine_min_thinking_seconds", 0.0) or 0.0))
-        bm = self.pick_book_move()
+        if self.effective_hustler_mode() and self.position.king_capture_moves():
+            bm = None
+        else:
+            bm = self.pick_book_move()
         if bm:
             self.pending_engine_generation = self.engine_manager.search_generation
             self.pending_engine_position = self.board.fen()

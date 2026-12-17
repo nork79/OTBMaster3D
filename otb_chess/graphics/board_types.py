@@ -1,6 +1,7 @@
 """Distinct board profiles with bundled CC0 surface materials."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 from PIL import Image, ImageOps
 from OpenGL import GL as gl
@@ -28,6 +29,7 @@ BOARD_TYPES = {
 }
 
 
+@lru_cache(maxsize=32)
 def outline(half, radius):
     """Clockwise in X/Z, hence upward-facing in OpenGL coordinates."""
     points = []
@@ -36,13 +38,29 @@ def outline(half, radius):
         for step in range(9):
             angle = math.radians(start+step*90/8)
             points.append((x+radius*math.cos(angle),z+radius*math.sin(angle)))
-    return list(reversed(points))
+    return tuple(reversed(points))
+
+
+@lru_cache(maxsize=32)
+def _outline_edges(half, radius):
+    points = outline(half, radius)
+    edges = []
+    count = len(points)
+    for idx in range(count):
+        x, z = points[idx]
+        xx, zz = points[(idx + 1) % count]
+        length = math.hypot(xx - x, zz - z)
+        if length < 1e-8:
+            continue
+        edges.append((x, z, xx, zz, -(zz - z) / length, (xx - x) / length))
+    return tuple(edges)
 
 
 class BoardSurfaceRenderer:
     def __init__(self):
         self.textures = {}
         self.failed = set()
+        self._batch_state = None
 
     def texture(self, name):
         if name is None or name in self.failed:
@@ -71,6 +89,8 @@ class BoardSurfaceRenderer:
 
     def slab(self, half, radius, top, bottom, color, texture, gloss):
         points = outline(half,radius)
+        edges = _outline_edges(half,radius)
+        inv_span = 1.0 / (2.0 * half)
         material(color,gloss,specular=0)
         if texture:
             gl.glEnable(gl.GL_TEXTURE_2D)
@@ -81,20 +101,22 @@ class BoardSurfaceRenderer:
         gl.glNormal3f(0,1,0)
         gl.glTexCoord2f(.5,.5)
         gl.glVertex3f(0,top,0)
-        for x,z in points+[points[0]]:
-            gl.glTexCoord2f((x+half)/(2*half),(z+half)/(2*half))
+        for x,z in points:
+            gl.glTexCoord2f((x+half)*inv_span,(z+half)*inv_span)
             gl.glVertex3f(x,top,z)
+        x0, z0 = points[0]
+        gl.glTexCoord2f((x0+half)*inv_span,(z0+half)*inv_span)
+        gl.glVertex3f(x0,top,z0)
         gl.glEnd()
         gl.glDisable(gl.GL_TEXTURE_2D)
         material(tuple(c*.72 for c in color),gloss,specular=0)
         gl.glBegin(gl.GL_QUADS)
-        for (x,z),(xx,zz) in zip(points,points[1:]+points[:1]):
-            length = math.hypot(xx-x,zz-z)
-            if length < 1e-8:
-                continue
-            gl.glNormal3f(-(zz-z)/length,0,(xx-x)/length)
-            for vertex in ((x,top,z),(x,bottom,z),(xx,bottom,zz),(xx,top,zz)):
-                gl.glVertex3f(*vertex)
+        for x,z,xx,zz,nx,nz in edges:
+            gl.glNormal3f(nx,0,nz)
+            gl.glVertex3f(x,top,z)
+            gl.glVertex3f(x,bottom,z)
+            gl.glVertex3f(xx,bottom,zz)
+            gl.glVertex3f(xx,top,zz)
         gl.glEnd()
 
     def frame(self, key, color, flat=False):
@@ -122,7 +144,39 @@ class BoardSurfaceRenderer:
         finally:
             gl.glPopAttrib()
 
+    def begin_squares(self, key, *, flat=False):
+        spec = BOARD_TYPES[key]
+        texture = self.texture(spec.texture)
+        gl.glPushAttrib(gl.GL_ENABLE_BIT|gl.GL_LIGHTING_BIT|gl.GL_TEXTURE_BIT|gl.GL_CURRENT_BIT)
+        if flat:
+            gl.glDisable(gl.GL_LIGHTING)
+        if texture:
+            gl.glEnable(gl.GL_TEXTURE_2D)
+            gl.glBindTexture(gl.GL_TEXTURE_2D,texture)
+        else:
+            gl.glDisable(gl.GL_TEXTURE_2D)
+        self._batch_state = (key, spec.gloss, flat, 2 if key == 'canvas' else .3)
+
+    def end_squares(self):
+        if self._batch_state is not None:
+            self._batch_state = None
+            gl.glPopAttrib()
+
     def square(self, key, x, z, color, *, flat=False):
+        batch = self._batch_state
+        if batch is not None and batch[0] == key and batch[2] == flat:
+            _, gloss, _, scale = batch
+            if flat:
+                gl.glColor3f(*color)
+            else:
+                material(color,gloss,specular=0)
+            gl.glBegin(gl.GL_QUADS)
+            gl.glNormal3f(0,1,0)
+            for dx,dz in ((-.5,-.5),(-.5,.5),(.5,.5),(.5,-.5)):
+                gl.glTexCoord2f((x+dx+4)*scale,(z+dz+4)*scale)
+                gl.glVertex3f(x+dx,.019,z+dz)
+            gl.glEnd()
+            return
         spec = BOARD_TYPES[key]
         texture = self.texture(spec.texture)
         gl.glPushAttrib(gl.GL_ENABLE_BIT|gl.GL_LIGHTING_BIT|gl.GL_TEXTURE_BIT|gl.GL_CURRENT_BIT)

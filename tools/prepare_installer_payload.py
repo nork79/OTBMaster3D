@@ -108,12 +108,25 @@ def prepare() -> None:
     version_scope = {}
     exec((ROOT / "otb_chess" / "version.py").read_text(encoding="utf-8"), version_scope)
     revision, status = _git_revision()
+    native_manifest_path = ROOT / "build" / "native-modules" / "native-manifest.json"
+    native_build = None
+    if native_manifest_path.is_file():
+        native_meta = json.loads(native_manifest_path.read_text(encoding="utf-8"))
+        native_build = {
+            "optimize": native_meta.get("optimize", True),
+            "obfuscate": native_meta.get("obfuscate", True),
+            "optimization": native_meta.get("optimization"),
+            "cython": native_meta.get("cython"),
+            "vc_toolset": native_meta.get("vc_toolset"),
+            "module_count": native_meta.get("module_count"),
+        }
     manifest = {
         "version": version_scope["__version__"],
         "distribution_mode": "commercial-closed-source",
         "eula": "EULA.txt",
         "python": sys.version,
         "packages": versions,
+        "native_build": native_build,
         "commit": revision,
         "working_tree_clean": len(status) == 0,
         "bundled_engines_notice": "engines/GPL_ENGINES_NOTICE.md",

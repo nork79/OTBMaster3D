@@ -26,6 +26,12 @@ class StaticEvaluation:
 
 def evaluate_position(board):
     position = ChessPosition.from_board(board)
+    wk = board.king(chess.WHITE) if hasattr(board, "king") else position._board.king(chess.WHITE)
+    bk = board.king(chess.BLACK) if hasattr(board, "king") else position._board.king(chess.BLACK)
+    if wk is None and (bk is not None or bool(getattr(board, "move_stack", ()))):
+        return StaticEvaluation(None, "Black wins — king captured")
+    if bk is None and (wk is not None or bool(getattr(board, "move_stack", ()))):
+        return StaticEvaluation(None, "White wins — king captured")
     if position.is_checkmate():
         return StaticEvaluation(None, f"{'Black' if position.turn else 'White'} wins — checkmate")
     if position.is_stalemate():

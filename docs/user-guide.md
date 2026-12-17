@@ -35,6 +35,15 @@ Engines still make moves normally. The Start/Pause/Resume button sits directly
 below the Black clock; in untimed games it pauses or resumes play. Session recovery
 preserves untimed mode and restores the game paused.
 
+## Experimental Hustler Mode
+
+Toggle **Game → Hustler Mode (Experimental)** to play street-chess rules locally or against any bundled engine:
+
+- **No check sounds or non-mate check indicators:** Check audio cues, the red 3D/2D check halo (until Checkmate), and the `"Check"` status text are hidden.
+- **King exposure & capture:** Kings may move onto attacked squares, checks may be ignored, and pinned pieces may move. Capturing an opponent's king is legal and ends the game immediately (`King captured - White/Black wins`, exported with `[Variant "Hustler"]`).
+- **Strict Castling, Checkmate & Standard Stalemate:** Castling still requires the king not to be in check and not to cross or land on attacked squares; Checkmate and standard Stalemate still end the game immediately.
+- **Engine support & fair-play isolation:** Bundled engines automatically capture hanging kings immediately (evaluating hanging kings as `Mate ±1`) and handle prior Hustler moves seamlessly. Hustler Mode is automatically disabled during live Lichess games and Puzzle Trainer.
+
 ## Automatic draws
 
 The game ends automatically on threefold repetition, the fifty-move rule
@@ -64,10 +73,10 @@ existing `.venv` uses another version. See the dated
 specific test run.
 
 For an installed copy, use the [GitHub Releases page](https://github.com/nork79/OTBMaster3D/releases)
-and choose the installer and matching source files for the same version. Check
-the version in **Help > About** against the download. The current source tree is
-version 1.9.5; clean installation, upgrade, and uninstall results must be taken
-from the selected release's own validation record. The app opens one window.
+and choose the latest Windows x64 installer. Check the version in **Help > About**
+against the download. The current commercial release is version **2.4.4**; clean
+installation, upgrade, and uninstall results belong to each release's own validation
+record. The app opens one window.
 The optional Stockfish setup downloads the official Windows x64 release,
 verifies its SHA-256 hash, and preserves its source and licence. Unavailable
 difficulty levels are hidden. Skip engine setup to play without an engine.
@@ -393,7 +402,7 @@ own analysis without affecting the game clocks or move list. Use **Game → Go t
 starting position**, **Return to latest move**, or **Resume clock** to return to the
 game automatically.
 
-Open **Settings → Time control and clock** to choose a preset from hyperbullet
+Open **Game → Time control and clock…** to choose a preset from hyperbullet
 through classical, or a custom initial time and increment in seconds. Saved
 settings immediately reset both clocks to the selected time control and pause them.
 Resume when ready to continue.
@@ -500,28 +509,21 @@ their responsibility rather than adding application logic to `main.py`.
 
 ## Assets and licences
 
-**Help > Open Source Licences** displays the full GPL, third-party notices and
-source-access instructions offline. **Help > About** shows the version, copyright
-and repository link. See [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).
-The application is GPL-3.0-only; recipients retain redistribution rights.
-Each installer must be paired with its exact source snapshot. Use the release
-archive for the version installed; the current 1.9.5 source branch is not a
-substitute for an older binary's corresponding source. See
-[source access](../SOURCE_ACCESS.md) and
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+**Help > Open Source Licences** displays the commercial EULA, third-party notices,
+and standalone GPLv3 engine corresponding-source details offline. **Help > About**
+shows the version, copyright, and repository link. See
+[EULA.txt](../EULA.txt), [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md),
+and [engines/GPL_ENGINES_NOTICE.md](../engines/GPL_ENGINES_NOTICE.md).
+Legacy open-source releases `v1.0.0`–`v1.9.5` remain on public `main` under
+`GPL-3.0-only`; commercial `v2.x` releases are proprietary software with dynamically
+linked LGPLv3 `PySide6`/`shiboken6`/Qt 6.11.2 libraries and optional standalone
+GPLv3 chess engines (zero `python-chess` dependency).
 
 The bundled Staunton meshes are by
 [clarkerubber](https://github.com/clarkerubber/Staunton-Pieces), copyright 2014,
 and distributed under the [MIT licence](../assets/pieces/tournament/LICENSE).
 See [asset documentation](../assets/pieces/README.md) for provenance, conversion
 instructions and the format for adding complete custom sets.
-
-Dependency licences are separate from the model licence. In particular,
-[python-chess](https://python-chess.readthedocs.io/en/latest/#license) is
-GPLv3-or-later. The models' MIT licence is not a licence for the whole application;
-redistribution must account for the applicable dependency obligations.
-PySide6/Qt also have their own licences; see the installed packages and
-[Qt for Python licensing](https://doc.qt.io/qtforpython-6/licenses.html).
 
 Local configuration, saved games, build outputs, virtual environments and downloaded
 engine binaries are excluded from Git. The three small CC0 opening books are tracked.

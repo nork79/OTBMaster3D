@@ -530,6 +530,11 @@ class DesktopTests(unittest.TestCase):
         file_labels = [a.text() for a in file_menu.actions() if not a.isSeparator()]
         self.assertIn('Paste PGN…', file_labels)
         self.assertIn('Paste FEN…', file_labels)
+        game_menu = next(a.menu() for a in self.window.menuBar().actions() if a.text() == 'Game')
+        game_labels = [a.text() for a in game_menu.actions() if not a.isSeparator()]
+        self.assertIn('Time control and clock…', game_labels)
+        settings_labels = [a.text() for a in self.window.settings_menu.actions() if not a.isSeparator()]
+        self.assertNotIn('Time control and clock…', settings_labels)
         self.assertTrue(self.window.header_focus_btn.isVisible())
         self.assertTrue(self.window.header_settings_btn.isVisible())
         self.assertTrue(self.window.header_lichess_btn.isVisible())

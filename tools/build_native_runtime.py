@@ -68,12 +68,24 @@ def build():
     for key, value in {'GLFW_VERSION_MAJOR':'3','GLFW_VERSION_MINOR':'4','GLFW_VERSION_PATCH':'0','GLFW_VERSION':'3.4.0'}.items():
         rc = rc.replace('@' + key + '@', value)
     (OUT / 'glfw.rc').write_text(rc)
+    optimize = os.environ.get('OTB_BUILD_OPTIMIZE', '1').strip().lower() not in ('0', 'false', 'no')
+    obfuscate = os.environ.get('OTB_BUILD_OBFUSCATE', '1').strip().lower() not in ('0', 'false', 'no')
+    cl_flags = ['/nologo', '/MD', '/DNDEBUG', '/D_GLFW_WIN32', '/D_GLFW_BUILD_DLL']
+    link_flags = ['/OUT:glfw3.dll', '/IMPLIB:glfw3.lib', '/MACHINE:X64']
+    if optimize:
+        cl_flags.extend(['/O2', '/Ob3', '/Oi', '/Ot', '/GL', '/Gy', '/Gw', '/GF', '/Zc:inline'])
+        link_flags.extend(['/LTCG', '/OPT:REF', '/OPT:ICF=5'])
+    else:
+        cl_flags.append('/O2')
+    if obfuscate:
+        cl_flags.append('/guard:cf')
+        link_flags.extend(['/DEBUG:NONE', '/PDBALTPATH:none', '/Brepro', '/DYNAMICBASE', '/HIGHENTROPYVA', '/NXCOMPAT', '/GUARD:CF'])
     commands = [
         ['rc.exe', '/nologo', '/fo', 'glfw.res', 'glfw.rc'],
-        ['cl.exe', '/nologo', '/O2', '/MD', '/DNDEBUG', '/D_GLFW_WIN32', '/D_GLFW_BUILD_DLL',
+        ['cl.exe', *cl_flags,
          '/I' + str(source / 'include'), '/I' + str(source / 'src'), '/LD',
          *[str(source / 'src' / (n + '.c')) for n in names], 'glfw.res',
-         '/link', '/OUT:glfw3.dll', '/IMPLIB:glfw3.lib', '/MACHINE:X64',
+         '/link', *link_flags,
          'user32.lib', 'gdi32.lib', 'shell32.lib'],
     ]
     with (OUT / 'build.log').open('w') as log:

@@ -1,6 +1,6 @@
 # Replacing `python-chess` — Migration Record (Complete)
 
-**Status: Complete (`v2.0`–`v2.4.3`).** All four migration stages finished in Milestone 1 of the commercial transition. `python-chess` (`chess==1.11.2`) has been completely removed from `requirements.txt`, runtime imports, test environments, and frozen Windows distributions.
+**Status: Complete (`v2.0`–`v2.4.4`).** All four migration stages finished in Milestone 1 of the commercial transition. `python-chess` (`chess==1.11.2`) has been completely removed from `requirements.txt`, runtime imports, test environments, and frozen Windows distributions.
 
 ## Completed State
 

@@ -189,7 +189,15 @@ class _LegalMoveSet:
 class Board:
     """Chess board supporting full move legality, history, and draft setup editing."""
 
-    def __init__(self, fen: str | None = STARTING_FEN):
+    def __init__(self, fen: str | None = STARTING_FEN, *, hustler_mode: bool = False):
+        self._hustler_mode: bool = bool(hustler_mode)
+        self._version: int = 0
+        self._fen_legal_cache: str | None = None
+        self._fen_raw_cache: str | None = None
+        self._legal_moves_cache: _LegalMoveSet | None = None
+        self._moves_tuple_cache: tuple[Move, ...] | None = None
+        self._root_fen_legal_cache: str | None = None
+        self._root_fen_raw_cache: str | None = None
         self._core: _CoreBoard | None = None
         self._rep_stack: list[tuple[str, ...]] = []
         self._history_snapshots: list[tuple[str, Move]] = []
@@ -204,9 +212,30 @@ class Board:
         else:
             self.set_fen(fen)
 
+    @property
+    def hustler_mode(self) -> bool:
+        return self._hustler_mode
+
+    @hustler_mode.setter
+    def hustler_mode(self, value: bool) -> None:
+        flag = bool(value)
+        if flag != self._hustler_mode:
+            self._hustler_mode = flag
+            self._invalidate(root_changed=True)
+
+    def _invalidate(self, *, root_changed: bool = False) -> None:
+        self._version += 1
+        self._fen_legal_cache = None
+        self._fen_raw_cache = None
+        self._legal_moves_cache = None
+        self._moves_tuple_cache = None
+        if root_changed:
+            self._root_fen_legal_cache = None
+            self._root_fen_raw_cache = None
+
     @classmethod
-    def empty(cls) -> "Board":
-        return cls(None)
+    def empty(cls, *, hustler_mode: bool = False) -> "Board":
+        return cls(None, hustler_mode=hustler_mode)
 
     @classmethod
     def _from_core(
@@ -214,8 +243,18 @@ class Board:
         core: _CoreBoard,
         rep_stack: list[tuple[str, ...]],
         history_snapshots: list[tuple[str, Move]] | None = None,
+        *,
+        hustler_mode: bool = False,
     ) -> "Board":
         obj = cls.__new__(cls)
+        obj._hustler_mode = bool(hustler_mode)
+        obj._version = 0
+        obj._fen_legal_cache = None
+        obj._fen_raw_cache = None
+        obj._legal_moves_cache = None
+        obj._moves_tuple_cache = None
+        obj._root_fen_legal_cache = None
+        obj._root_fen_raw_cache = None
         obj._core = core
         obj._rep_stack = rep_stack
         obj._history_snapshots = list(history_snapshots) if history_snapshots is not None else []
@@ -227,7 +266,7 @@ class Board:
         obj._draft_full = 1
         return obj
 
-    def _enter_draft(self) -> None:
+    def _sync_draft_from_core(self) -> None:
         if self._core is None:
             return
         raw = self._core.fen(raw_ep=True)
@@ -238,8 +277,31 @@ class Board:
         self._draft_ep = ep_square
         self._draft_half = half
         self._draft_full = full
+
+    def _enter_draft(self) -> None:
+        if self._core is None:
+            return
+        self._sync_draft_from_core()
         self._core = None
         self._rep_stack = []
+
+    def _draft_ep_for_fen(self, en_passant: str) -> int | None:
+        if en_passant == "fen" or self._draft_ep is None:
+            return self._draft_ep
+        ep = self._draft_ep
+        ep_rank = ep // 8
+        expected_rank = 5 if self._draft_turn == WHITE else 2
+        if ep_rank != expected_rank:
+            return None
+        pawn_rank = 4 if self._draft_turn == WHITE else 3
+        ep_file = ep % 8
+        for df in (-1, 1):
+            nf = ep_file + df
+            if 0 <= nf < 8:
+                piece = self._draft_pieces.get(pawn_rank * 8 + nf)
+                if piece == Piece(PAWN, self._draft_turn):
+                    return ep
+        return None
 
     def _recompile_draft(self, *, keep_history: bool = False) -> None:
         fen_str = _format_draft_fen(
@@ -256,12 +318,160 @@ class Board:
             self._core = None
             if not keep_history:
                 self._rep_stack = []
+            self._invalidate(root_changed=True)
             return
         self._core = core
         if keep_history and self._rep_stack:
             self._rep_stack[-1] = _rep_key(core)
         else:
             self._rep_stack = [_rep_key(core)]
+        self._invalidate(root_changed=True)
+
+    def _hustler_legal_moves(self) -> tuple[Move, ...]:
+        """Generate pseudo-legal moves plus strict standard castling for Hustler Mode."""
+        if self.king(WHITE) is None or self.king(BLACK) is None:
+            return ()
+        turn = self.turn
+        opp = not turn
+        pmap = self.piece_map()
+        ep_sq = self.ep_square
+        step = 8 if turn == WHITE else -8
+        start_rank = 1 if turn == WHITE else 6
+        promo_rank = 7 if turn == WHITE else 0
+        ep_target_rank = 5 if turn == WHITE else 2
+        home_rank = 0 if turn == WHITE else 7
+        king_home_sq = 4 + 8 * home_rank
+        moves: list[Move] = []
+
+        for sq, piece in pmap.items():
+            if piece.color != turn:
+                continue
+            kind = piece.piece_type
+            f = sq % 8
+            r = sq // 8
+            if kind == PAWN:
+                one = sq + step
+                if 0 <= one < 64 and one not in pmap:
+                    if one // 8 == promo_rank:
+                        for promo in (QUEEN, ROOK, BISHOP, KNIGHT):
+                            moves.append(Move(sq, one, promo))
+                    else:
+                        moves.append(Move(sq, one))
+                        if r == start_rank:
+                            two = one + step
+                            if two not in pmap:
+                                moves.append(Move(sq, two))
+                for df in (-1, 1):
+                    nf = f + df
+                    if not (0 <= nf < 8):
+                        continue
+                    dst = one + df
+                    target = pmap.get(dst)
+                    if target is not None and target.color == opp:
+                        if dst // 8 == promo_rank:
+                            for promo in (QUEEN, ROOK, BISHOP, KNIGHT):
+                                moves.append(Move(sq, dst, promo))
+                        else:
+                            moves.append(Move(sq, dst))
+                    elif ep_sq is not None and dst == ep_sq and dst // 8 == ep_target_rank:
+                        adj = pmap.get(r * 8 + nf)
+                        if adj is not None and adj.color == opp and adj.piece_type == PAWN:
+                            moves.append(Move(sq, dst))
+            else:
+                for dst in self.attacks(sq):
+                    target = pmap.get(dst)
+                    if target is None or target.color == opp:
+                        moves.append(Move(sq, dst))
+                if kind == KING and sq == king_home_sq:
+                    rights = self.castling_rights
+                    if not self.is_attacked_by(opp, king_home_sq):
+                        ks_bit = (1 << 7) if turn == WHITE else (1 << 63)
+                        ks_rook_sq = 7 + 8 * home_rank
+                        f_sq, g_sq = 5 + 8 * home_rank, 6 + 8 * home_rank
+                        if (
+                            (rights & ks_bit)
+                            and pmap.get(ks_rook_sq) == Piece(ROOK, turn)
+                            and f_sq not in pmap
+                            and g_sq not in pmap
+                            and not self.is_attacked_by(opp, f_sq)
+                            and not self.is_attacked_by(opp, g_sq)
+                        ):
+                            moves.append(Move(king_home_sq, g_sq))
+                        qs_bit = (1 << 0) if turn == WHITE else (1 << 56)
+                        qs_rook_sq = 0 + 8 * home_rank
+                        b_sq, c_sq, d_sq = 1 + 8 * home_rank, 2 + 8 * home_rank, 3 + 8 * home_rank
+                        if (
+                            (rights & qs_bit)
+                            and pmap.get(qs_rook_sq) == Piece(ROOK, turn)
+                            and b_sq not in pmap
+                            and c_sq not in pmap
+                            and d_sq not in pmap
+                            and not self.is_attacked_by(opp, d_sq)
+                            and not self.is_attacked_by(opp, c_sq)
+                        ):
+                            moves.append(Move(king_home_sq, c_sq))
+        return tuple(moves)
+
+    def _apply_draft_move(self, move: Move) -> None:
+        self._sync_draft_from_core()
+        turn = self._draft_turn
+        opp = not turn
+        pmap = self._draft_pieces
+        piece = pmap.pop(move.from_square, None)
+        if piece is None or piece.color != turn:
+            raise ValueError(f"No movable piece for move: {move.uci()}")
+
+        ep_before = self._draft_ep
+        is_ep = piece.piece_type == PAWN and ep_before is not None and move.to_square == ep_before and move.to_square not in pmap
+        is_castle = piece.piece_type == KING and abs(square_file(move.to_square) - square_file(move.from_square)) == 2
+        captured = pmap.pop(move.to_square, None)
+        if is_ep:
+            cap_sq = square(square_file(move.to_square), square_rank(move.from_square))
+            pmap.pop(cap_sq, None)
+
+        pmap[move.to_square] = Piece(move.promotion, turn) if move.promotion is not None else piece
+        if is_castle:
+            rank = square_rank(move.from_square)
+            if square_file(move.to_square) > square_file(move.from_square):
+                rook = pmap.pop(7 + 8 * rank)
+                pmap[5 + 8 * rank] = rook
+            else:
+                rook = pmap.pop(0 + 8 * rank)
+                pmap[3 + 8 * rank] = rook
+
+        rights = self._draft_castling
+        if piece.piece_type == KING:
+            rights &= ~((1 << 7) | (1 << 0)) if turn == WHITE else ~((1 << 63) | (1 << 56))
+        for sq_bit, mask in ((7, 1 << 7), (0, 1 << 0), (63, 1 << 63), (56, 1 << 56)):
+            if move.from_square == sq_bit or move.to_square == sq_bit:
+                rights &= ~mask
+        self._draft_castling = rights
+
+        if piece.piece_type == PAWN and abs(square_rank(move.to_square) - square_rank(move.from_square)) == 2:
+            self._draft_ep = (move.from_square + move.to_square) // 2
+        else:
+            self._draft_ep = None
+
+        if piece.piece_type == PAWN or captured is not None or is_ep:
+            self._draft_half = 0
+        else:
+            self._draft_half += 1
+        if turn == BLACK:
+            self._draft_full += 1
+        self._draft_turn = opp
+
+        canonical = _format_draft_fen(
+            self._draft_pieces,
+            self._draft_turn,
+            self._draft_castling,
+            self._draft_ep,
+            self._draft_half,
+            self._draft_full,
+        )
+        try:
+            self._core = _CoreBoard(canonical)
+        except ValueError:
+            self._core = None
 
     def set_fen(self, fen: str) -> None:
         pieces, turn, castling_rights, ep_square, half, full, canonical = _parse_fen_fields(fen)
@@ -277,9 +487,11 @@ class Board:
         except ValueError:
             self._core = None
             self._rep_stack = []
+            self._invalidate(root_changed=True)
             return
         self._core = core
         self._rep_stack = [_rep_key(core)]
+        self._invalidate(root_changed=True)
 
     def reset(self) -> None:
         self.set_fen(STARTING_FEN)
@@ -294,6 +506,7 @@ class Board:
         self._draft_ep = None
         self._draft_half = 0
         self._draft_full = 1
+        self._invalidate(root_changed=True)
 
     def clear_board(self) -> None:
         self.clear()
@@ -358,12 +571,27 @@ class Board:
         self._recompile_draft()
 
     @property
+    def moves_tuple(self) -> tuple[Move, ...]:
+        cached = self._moves_tuple_cache
+        if cached is None:
+            cached = tuple(mv for _, mv in self._history_snapshots)
+            self._moves_tuple_cache = cached
+        return cached
+
+    @property
     def move_stack(self) -> list[Move]:
-        return [mv for _, mv in self._history_snapshots]
+        return list(self.moves_tuple)
 
     @property
     def legal_moves(self) -> _LegalMoveSet:
-        return _LegalMoveSet(self._core.legal_moves() if self._core is not None else ())
+        cached = self._legal_moves_cache
+        if cached is None:
+            if self.hustler_mode:
+                cached = _LegalMoveSet(self._hustler_legal_moves())
+            else:
+                cached = _LegalMoveSet(self._core.legal_moves() if self._core is not None else ())
+            self._legal_moves_cache = cached
+        return cached
 
     def piece_at(self, sq: int) -> Piece | None:
         if self._core is not None:
@@ -411,25 +639,79 @@ class Board:
         return self._core is not None
 
     def fen(self, *, en_passant: str = "legal") -> str:
-        if self._core is not None:
-            return self._core.fen(raw_ep=(en_passant == "fen"))
-        return _format_draft_fen(
-            self._draft_pieces,
-            self._draft_turn,
-            self._draft_castling,
-            self._draft_ep,
-            self._draft_half,
-            self._draft_full,
+        if en_passant == "fen":
+            cached = self._fen_raw_cache
+            if cached is not None:
+                return cached
+            val = (
+                self._core.fen(raw_ep=True)
+                if self._core is not None
+                else _format_draft_fen(
+                    self._draft_pieces,
+                    self._draft_turn,
+                    self._draft_castling,
+                    self._draft_ep_for_fen(en_passant),
+                    self._draft_half,
+                    self._draft_full,
+                )
+            )
+            self._fen_raw_cache = val
+            return val
+        cached = self._fen_legal_cache
+        if cached is not None:
+            return cached
+        val = (
+            self._core.fen(raw_ep=False)
+            if self._core is not None
+            else _format_draft_fen(
+                self._draft_pieces,
+                self._draft_turn,
+                self._draft_castling,
+                self._draft_ep_for_fen(en_passant),
+                self._draft_half,
+                self._draft_full,
+            )
         )
+        self._fen_legal_cache = val
+        return val
+
+    def root_fen(self, *, en_passant: str = "legal") -> str:
+        if en_passant == "fen":
+            cached = self._root_fen_raw_cache
+            if cached is not None:
+                return cached
+            val = self._history_snapshots[0][0] if self._history_snapshots else self.fen(en_passant="fen")
+            self._root_fen_raw_cache = val
+            return val
+        cached = self._root_fen_legal_cache
+        if cached is not None:
+            return cached
+        if self._history_snapshots:
+            raw = self._history_snapshots[0][0]
+            val = raw if raw.split()[3] == "-" else self.root().fen(en_passant="legal")
+        else:
+            val = self.fen(en_passant="legal")
+        self._root_fen_legal_cache = val
+        return val
 
     def push(self, move) -> None:
+        owned = _coerce_move(move)
+        if self.hustler_mode:
+            if owned not in self.legal_moves:
+                raise ValueError(f"Illegal Hustler move: {owned.uci()}")
+            prev_fen = self.fen(en_passant="fen")
+            self._apply_draft_move(owned)
+            self._history_snapshots.append((prev_fen, owned))
+            self._invalidate()
+            self._rep_stack.append(tuple(self.fen(en_passant="legal").split()[:4]))
+            return
         if self._core is None:
             raise ValueError("Cannot push move onto an invalid board")
-        owned = _coerce_move(move)
         prev_fen = self._core.fen(raw_ep=True)
         self._core.push(owned)
         self._history_snapshots.append((prev_fen, owned))
         self._rep_stack.append(_rep_key(self._core))
+        self._invalidate()
 
     def push_uci(self, uci: str) -> Move:
         move = Move.from_uci(uci)
@@ -447,7 +729,7 @@ class Board:
         prev_fen, move = self._history_snapshots.pop()
         if len(self._rep_stack) > 1:
             self._rep_stack.pop()
-        if self._core is not None and self._core.move_stack:
+        if not self.hustler_mode and self._core is not None and self._core.move_stack:
             self._core.pop()
         else:
             pieces, turn, castling_rights, ep_square, half, full, canonical = _parse_fen_fields(prev_fen)
@@ -457,7 +739,11 @@ class Board:
             self._draft_ep = ep_square
             self._draft_half = half
             self._draft_full = full
-            self._core = _CoreBoard(canonical)
+            try:
+                self._core = _CoreBoard(canonical)
+            except ValueError:
+                self._core = None
+        self._invalidate()
         return move
 
     def peek(self) -> Move:
@@ -468,13 +754,14 @@ class Board:
     def copy(self, *, stack: bool = True) -> "Board":
         if self._core is not None:
             if not stack:
-                return Board(self._core.fen(raw_ep=True))
+                return Board(self._core.fen(raw_ep=True), hustler_mode=self.hustler_mode)
             return Board._from_core(
                 self._core.copy(),
                 list(self._rep_stack),
                 self._history_snapshots,
+                hustler_mode=self.hustler_mode,
             )
-        clone = Board(None)
+        clone = Board(None, hustler_mode=self.hustler_mode)
         clone._draft_pieces = dict(self._draft_pieces)
         clone._draft_turn = self._draft_turn
         clone._draft_castling = self._draft_castling
@@ -488,10 +775,10 @@ class Board:
 
     def root(self) -> "Board":
         if self._history_snapshots:
-            return Board(self._history_snapshots[0][0])
+            return Board(self._history_snapshots[0][0], hustler_mode=self.hustler_mode)
         if self._core is not None:
             root_core = self._core.root()
-            return Board._from_core(root_core, [_rep_key(root_core)], [])
+            return Board._from_core(root_core, [_rep_key(root_core)], [], hustler_mode=self.hustler_mode)
         return self.copy(stack=False)
 
     def mirror(self) -> "Board":
@@ -516,49 +803,75 @@ class Board:
             self.halfmove_clock,
             self.fullmove_number,
         )
-        return Board(mirrored_fen)
+        return Board(mirrored_fen, hustler_mode=self.hustler_mode)
 
     def san(self, move) -> str:
-        if self._core is None:
-            raise ValueError("Cannot format SAN on an invalid board")
+        if self.hustler_mode or self._core is None:
+            return notation.format_san(self, _coerce_move(move))
         return notation.format_san(self._core, _coerce_move(move))
 
     def parse_san(self, text: str) -> Move:
-        if self._core is None:
-            raise ValueError("Cannot parse SAN on an invalid board")
+        if self.hustler_mode or self._core is None:
+            return notation.parse_san(self, text)
         return notation.parse_san(self._core, text)
 
     def is_legal(self, move) -> bool:
-        if self._core is None:
-            return False
         try:
-            return self._core.is_legal(_coerce_move(move))
+            owned = _coerce_move(move)
         except (AttributeError, ValueError, TypeError):
             return False
+        if self.hustler_mode:
+            return owned in self.legal_moves
+        if self._core is None:
+            return False
+        return self._core.is_legal(owned)
 
     def is_capture(self, move) -> bool:
-        if self._core is None:
-            return False
         try:
-            return self._core.is_capture(_coerce_move(move))
+            owned = _coerce_move(move)
         except (AttributeError, ValueError, TypeError):
             return False
+        if self._core is not None and not self.hustler_mode:
+            return self._core.is_capture(owned)
+        piece = self.piece_at(owned.from_square)
+        if piece is None:
+            return False
+        target = self.piece_at(owned.to_square)
+        if target is not None and target.color != piece.color:
+            return True
+        ep = self.ep_square
+        return bool(piece.piece_type == PAWN and ep is not None and owned.to_square == ep and target is None)
 
     def is_en_passant(self, move) -> bool:
-        if self._core is None:
-            return False
         try:
-            return self._core.is_en_passant(_coerce_move(move))
+            owned = _coerce_move(move)
         except (AttributeError, ValueError, TypeError):
             return False
+        if self._core is not None and not self.hustler_mode:
+            return self._core.is_en_passant(owned)
+        piece = self.piece_at(owned.from_square)
+        ep = self.ep_square
+        return bool(
+            piece is not None
+            and piece.piece_type == PAWN
+            and ep is not None
+            and owned.to_square == ep
+            and self.piece_at(owned.to_square) is None
+        )
 
     def is_castling(self, move) -> bool:
-        if self._core is None:
-            return False
         try:
-            return self._core.is_castling(_coerce_move(move))
+            owned = _coerce_move(move)
         except (AttributeError, ValueError, TypeError):
             return False
+        if self._core is not None and not self.hustler_mode:
+            return self._core.is_castling(owned)
+        piece = self.piece_at(owned.from_square)
+        return bool(
+            piece is not None
+            and piece.piece_type == KING
+            and abs(square_file(owned.to_square) - square_file(owned.from_square)) == 2
+        )
 
     def is_kingside_castling(self, move) -> bool:
         owned = _coerce_move(move)
@@ -569,11 +882,19 @@ class Board:
         return self.is_castling(owned) and square_file(owned.to_square) < square_file(owned.from_square)
 
     def gives_check(self, move) -> bool:
-        if self._core is None:
-            return False
         try:
             owned = _coerce_move(move)
         except (AttributeError, ValueError, TypeError):
+            return False
+        if self.hustler_mode:
+            if not self.is_legal(owned):
+                return False
+            self.push(owned)
+            try:
+                return self.is_check()
+            finally:
+                self.pop()
+        if self._core is None:
             return False
         if not self._core.is_legal(owned):
             return False
@@ -584,6 +905,8 @@ class Board:
             self._core.pop()
 
     def has_legal_en_passant(self) -> bool:
+        if self.hustler_mode:
+            return any(self.is_en_passant(m) for m in self.legal_moves)
         if self._core is None:
             return False
         return any(self._core.is_en_passant(m) for m in self._core.legal_moves())
@@ -685,12 +1008,19 @@ class Board:
         return hits
 
     def is_check(self) -> bool:
-        return self._core.is_check() if self._core is not None else False
+        if self._core is not None:
+            return self._core.is_check()
+        k = self.king(self.turn)
+        return k is not None and self.is_attacked_by(not self.turn, k)
 
     def is_checkmate(self) -> bool:
+        if self.king(WHITE) is None or self.king(BLACK) is None:
+            return False
         return self._core.is_checkmate() if self._core is not None else False
 
     def is_stalemate(self) -> bool:
+        if self.king(WHITE) is None or self.king(BLACK) is None:
+            return False
         return self._core.is_stalemate() if self._core is not None else False
 
     def is_insufficient_material(self) -> bool:
@@ -725,10 +1055,10 @@ class Board:
         return False
 
     def is_fifty_moves(self) -> bool:
-        return self._core is not None and self.halfmove_clock >= 100 and bool(self._core.legal_moves())
+        return self.halfmove_clock >= 100 and bool(self.legal_moves)
 
     def is_seventyfive_moves(self) -> bool:
-        return self._core is not None and self.halfmove_clock >= 150 and bool(self._core.legal_moves())
+        return self.halfmove_clock >= 150 and bool(self.legal_moves)
 
     def is_repetition(self, count: int = 3) -> bool:
         if not self._rep_stack:
@@ -747,7 +1077,16 @@ class Board:
     def can_claim_draw(self) -> bool:
         return self.can_claim_fifty_moves() or self.can_claim_threefold_repetition()
 
+    def is_king_captured(self) -> bool:
+        if not self.hustler_mode:
+            return False
+        wk = self.king(WHITE)
+        bk = self.king(BLACK)
+        return (wk is None or bk is None) and (wk is not None or bk is not None or bool(self._history_snapshots))
+
     def result(self, *, claim_draw: bool = False) -> str:
+        if self.is_king_captured():
+            return "0-1" if self.king(WHITE) is None else "1-0"
         if self.is_checkmate():
             return "0-1" if self.turn == WHITE else "1-0"
         if (
@@ -771,11 +1110,37 @@ def provider_move(move) -> Move:
 
 
 def snapshot_history(board: Board) -> History:
-    return History(board.root().fen(), tuple(owned_move(m) for m in board.move_stack), board.fen())
+    root = board.root_fen() if hasattr(board, "root_fen") else board.root().fen()
+    moves = board.moves_tuple if hasattr(board, "moves_tuple") else tuple(owned_move(m) for m in board.move_stack)
+    return History(root, moves, board.fen())
+
+
+def king_capture_moves(board: Board) -> tuple[Move, ...]:
+    """Return legal moves in Hustler Mode that directly capture the opposing king."""
+    if not getattr(board, "hustler_mode", False):
+        return ()
+    turn = board.turn
+    if board.king(turn) is None:
+        return ()
+    enemy_king = board.king(not turn)
+    if enemy_king is None:
+        return ()
+    promo_rank = 7 if turn == WHITE else 0
+    king_rank = enemy_king // 8
+    captures: list[Move] = []
+    for src in board._iter_attackers(turn, enemy_king):
+        piece = board.piece_at(src)
+        if piece is not None and piece.piece_type == PAWN and king_rank == promo_rank:
+            captures.extend(Move(src, enemy_king, promo) for promo in (QUEEN, ROOK, BISHOP, KNIGHT))
+        else:
+            captures.append(Move(src, enemy_king))
+    return tuple(captures)
 
 
 def termination_reason(board: Board) -> str | None:
-    """Automatic endings: checkmate, stalemate, insufficient material, 50-move, and threefold repetition."""
+    """Automatic endings: king capture (Hustler), checkmate, stalemate, insufficient material, 50-move, 3-fold."""
+    if hasattr(board, "is_king_captured") and board.is_king_captured():
+        return "King captured - Black wins" if board.king(WHITE) is None else "King captured - White wins"
     if board.is_checkmate():
         return "Checkmate"
     if board.is_stalemate():
@@ -794,9 +1159,9 @@ def claimable_draw_reason(board: Board) -> str | None:
     return None
 
 
-def restore_history(history: History) -> Board:
+def restore_history(history: History, *, hustler_mode: bool = False) -> Board:
     """Materialize transfer state using the owned Board implementation."""
-    board = Board(history.root_fen)
+    board = Board(history.root_fen, hustler_mode=hustler_mode)
     for move in history.moves:
         native = _coerce_move(move)
         if native not in board.legal_moves:
@@ -837,6 +1202,7 @@ __all__ = [
     "owned_move",
     "provider_move",
     "snapshot_history",
+    "king_capture_moves",
     "termination_reason",
     "claimable_draw_reason",
     "restore_history",

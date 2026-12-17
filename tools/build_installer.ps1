@@ -3,6 +3,8 @@ param(
     [string]$Version = '',
     [string]$Python = '.\.venv-test\Scripts\python.exe',
     [string]$Compiler = '.\.build-tools\inno\ISCC.exe',
+    [switch]$NoOptimize,
+    [switch]$NoObfuscate,
     [switch]$DryRun,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$ExtraArguments
@@ -80,8 +82,12 @@ try {
         $metadataText = Replace-VersionField $metadataText "StringStruct\('$field', '[^']+'\)" "StringStruct('$field', '$Version')"
     }
     $outputPath = Join-Path $PWD "installer-output/OTBMaster3D-$Version-Setup.exe"
+    $optimizeEnabled = -not $NoOptimize
+    $obfuscateEnabled = -not $NoObfuscate
     Write-Host "Building OTBMaster3D $Version"
     Write-Host "Windows numeric version: $windowsVersion"
+    Write-Host "Optimization: $(if ($optimizeEnabled) { 'ON (/O2 /Ob3 /GL /Zc:inline /LTCG /OPT:ICF=5 + PyInstaller -OO)' } else { 'OFF' })"
+    Write-Host "Obfuscation:  $(if ($obfuscateEnabled) { 'ON (AST strip + opaque C IDs + path scrub + CFG + /DEBUG:NONE + export audit)' } else { 'OFF' })"
     Write-Host "Installer: $outputPath"
     if ($DryRun) {
         Write-Host '[OK] Dry run: version fields validated; no files changed and no build started.' -ForegroundColor Green
@@ -97,21 +103,37 @@ try {
         [IO.File]::WriteAllText($installerPath, $installerText, $utf8)
         [IO.File]::WriteAllText($metadataPath, $metadataText, $utf8)
         Write-Host "[OK] Version files updated to $Version" -ForegroundColor Green
-        Invoke-BuildStep 'Stockfish setup' $Python @('tools/install_stockfish.py')
-        Invoke-BuildStep 'Fairy-Stockfish setup' $Python @('tools/install_fairy_stockfish.py')
-        Invoke-BuildStep 'Rodent IV setup' $Python @('tools/install_rodent.py', '--ensure')
-        Invoke-BuildStep 'Native GLFW build' $Python @('tools/build_native_runtime.py')
-        Invoke-BuildStep 'Icon build' $Python @('tools/build_icon.py')
-        Invoke-BuildStep 'Native module compilation' $Python @('tools/compile_native_modules.py', '--clean')
         $previousRequireNative = $env:OTB_REQUIRE_NATIVE
+        $previousOptimize = $env:OTB_BUILD_OPTIMIZE
+        $previousObfuscate = $env:OTB_BUILD_OBFUSCATE
         $env:OTB_REQUIRE_NATIVE = '1'
+        $env:OTB_BUILD_OPTIMIZE = if ($optimizeEnabled) { '1' } else { '0' }
+        $env:OTB_BUILD_OBFUSCATE = if ($obfuscateEnabled) { '1' } else { '0' }
         try {
-            Invoke-BuildStep 'Application build' $Python @('-m', 'PyInstaller', '--noconfirm', 'packaging/windows-folder.spec')
+            Invoke-BuildStep 'Stockfish setup' $Python @('tools/install_stockfish.py')
+            Invoke-BuildStep 'Fairy-Stockfish setup' $Python @('tools/install_fairy_stockfish.py')
+            Invoke-BuildStep 'Rodent IV setup' $Python @('tools/install_rodent.py', '--ensure')
+            Invoke-BuildStep 'Native GLFW build' $Python @('tools/build_native_runtime.py')
+            Invoke-BuildStep 'Icon build' $Python @('tools/build_icon.py')
+            $nativeArgs = @(
+                'tools/compile_native_modules.py',
+                '--clean',
+                $(if ($optimizeEnabled) { '--optimize' } else { '--no-optimize' }),
+                $(if ($obfuscateEnabled) { '--obfuscate' } else { '--no-obfuscate' })
+            )
+            Invoke-BuildStep 'Native module compilation' $Python $nativeArgs
+            Invoke-BuildStep 'Application build' $Python @('-m', 'PyInstaller', '--noconfirm', '--clean', 'packaging/windows-folder.spec')
         } finally {
-            if ($null -eq $previousRequireNative) {
-                Remove-Item Env:OTB_REQUIRE_NATIVE -ErrorAction SilentlyContinue
-            } else {
-                $env:OTB_REQUIRE_NATIVE = $previousRequireNative
+            foreach ($pair in @(
+                @('OTB_REQUIRE_NATIVE', $previousRequireNative),
+                @('OTB_BUILD_OPTIMIZE', $previousOptimize),
+                @('OTB_BUILD_OBFUSCATE', $previousObfuscate)
+            )) {
+                if ($null -eq $pair[1]) {
+                    Remove-Item "Env:$($pair[0])" -ErrorAction SilentlyContinue
+                } else {
+                    Set-Item "Env:$($pair[0])" $pair[1]
+                }
             }
         }
         Invoke-BuildStep 'Commercial EULA and licence staging' $Python @('tools/prepare_installer_payload.py')

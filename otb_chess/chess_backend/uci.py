@@ -11,6 +11,7 @@ from typing import Any
 
 from otb_chess_core import Board, Move
 from otb_chess.chess_backend import values
+from otb_chess.document_state import History
 from otb_chess.engine_state import EngineEvaluation, EngineResult, EngineScore
 
 
@@ -76,6 +77,44 @@ def _validate_history(history) -> Board:
     if board.fen() != history.final_fen:
         raise ValueError("Engine history does not match final FEN")
     return board
+
+
+def synthetic_hustler_evaluation(history) -> tuple[bool, list[EngineEvaluation], Move | None]:
+    """Intercept Hustler terminal or hanging-king positions before invoking a standard UCI engine."""
+    final_fen = getattr(history, "final_fen", "") or ""
+    if not final_fen:
+        return False, [], None
+    # Fast path: standard orthodox positions (both kings present, non-mover's king not in check)
+    # are validated in Rust by otb_chess_core.Board and can never have a hanging/missing king.
+    try:
+        Board(final_fen)
+        return False, [], None
+    except ValueError:
+        pass
+    from . import rules
+
+    hboard = rules.Board(final_fen, hustler_mode=True)
+    if hboard.king(values.WHITE) is None or hboard.king(values.BLACK) is None:
+        return True, [], None
+    captures = rules.king_capture_moves(hboard)
+    if captures:
+        mate_val = 1 if hboard.turn == values.WHITE else -1
+        score = EngineScore(mate=mate_val)
+        evals = [
+            EngineEvaluation(final_fen, score, depth=1, pv=(mv,))
+            for mv in captures
+        ]
+        return True, evals, captures[0]
+    return False, [], None
+
+
+def _resolve_uci_history(history) -> tuple[Board, Any]:
+    """Validate history for UCI; fall back to current FEN if an earlier move was Hustler-only."""
+    try:
+        return _validate_history(history), history
+    except ValueError:
+        board = Board(history.final_fen)
+        return board, History(history.final_fen, (), history.final_fen)
 
 
 def _white_to_move_from_fen(fen: str) -> bool:
@@ -778,13 +817,28 @@ class Engine:
         return activity if style == "Active" else -activity
 
     def play(self, history, seconds=0.12, style="Balanced"):
-        board = _validate_history(history)
-        result = self._transport.play(history, SearchLimit(time=seconds))
+        handled, syn_evals, best_cap = synthetic_hustler_evaluation(history)
+        if handled:
+            info = syn_evals[0] if syn_evals else EngineEvaluation(history.final_fen, None, 0, pv=())
+            return EngineResult(best_cap, None, info)
+        board, search_history = _resolve_uci_history(history)
+        result = self._transport.play(search_history, SearchLimit(time=seconds))
         best_move = _to_owned_move(result.move)
         ponder_move = _to_owned_move(result.ponder)
         if style != "Balanced" and best_move is not None and "MultiPV" in self._transport.options:
-            candidates = self._transport.analyse(history, SearchLimit(time=seconds), multipv=3)
-            baseline = self._transport.analyse(history, SearchLimit(time=seconds), root_moves=[best_move])
+            candidates = self._transport.analyse(search_history, SearchLimit(time=seconds), multipv=3)
+            baseline = None
+            for item in candidates or ():
+                pv = item.get("pv")
+                if isinstance(item, dict) and pv and _to_owned_move(pv[0]) == best_move and _extract_score(item.get("score")) is not None:
+                    baseline = item
+                    break
+            if baseline is None and isinstance(result.info, dict) and _extract_score(result.info.get("score")) is not None:
+                info_pv = result.info.get("pv")
+                if info_pv and _to_owned_move(info_pv[0]) == best_move:
+                    baseline = result.info
+            if baseline is None:
+                baseline = self._transport.analyse(search_history, SearchLimit(time=seconds), root_moves=[best_move])
             white_to_move = board.turn
             base_score = _extract_score(baseline.get("score")) if isinstance(baseline, dict) else None
             value = _pov_cp(base_score, white_to_move)
@@ -809,16 +863,22 @@ class Engine:
         return EngineResult(best_move, ponder_move, _evaluation(history.final_fen, result.info))
 
     def analyse(self, history, seconds=0.25):
-        _validate_history(history)
+        handled, syn_evals, _ = synthetic_hustler_evaluation(history)
+        if handled:
+            return syn_evals[0] if syn_evals else EngineEvaluation(history.final_fen, None, 0, pv=())
+        _, search_history = _resolve_uci_history(history)
         options = {"UCI_LimitStrength": False} if self.strength_range() else {}
-        info = self._transport.analyse(history, SearchLimit(time=seconds), options=options)
+        info = self._transport.analyse(search_history, SearchLimit(time=seconds), options=options)
         return _evaluation(history.final_fen, info)
 
     def quit(self):
         self._transport.quit()
 
     def analyse_variations(self, history, *, seconds=1.0, depth=20, multipv=3, threads=1, hash_mb=64):
-        _validate_history(history)
+        handled, syn_evals, _ = synthetic_hustler_evaluation(history)
+        if handled:
+            return tuple(syn_evals[:max(1, int(multipv))])
+        _, search_history = _resolve_uci_history(history)
         options = {
             "UCI_LimitStrength": False,
             "Skill Level": 20,
@@ -826,7 +886,7 @@ class Engine:
             "Hash": hash_mb,
         }
         info = self._transport.analyse(
-            history,
+            search_history,
             SearchLimit(time=seconds, depth=depth or None),
             multipv=multipv,
             options=options,

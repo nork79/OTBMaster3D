@@ -82,10 +82,23 @@ def _normalize_fen(fen: str) -> str:
     return fen.strip()
 
 
+def _make_board(fen: str | None = None, *, hustler_mode: bool = False):
+    if hustler_mode:
+        from . import rules
+        return rules.Board(fen if fen is not None else _STARTING_FEN, hustler_mode=True)
+    return Board(fen) if fen is not None else Board()
+
+
+def _is_hustler_headers(headers: dict[str, str] | None) -> bool:
+    if not headers:
+        return False
+    return str(headers.get("Variant") or "").strip().lower() == "hustler"
+
+
 def format_san(board: Board, move: Move) -> str:
     """Format a legal Move on ``board`` into Standard Algebraic Notation."""
     owned = _owned_move(move)
-    legal = board.legal_moves()
+    legal = board.legal_moves() if callable(board.legal_moves) else tuple(board.legal_moves)
     if owned not in legal:
         raise ValueError(f"Illegal move for SAN formatting: {owned.uci()}")
 
@@ -137,9 +150,15 @@ def format_san(board: Board, move: Move) -> str:
     return base + suffix
 
 
-def san(fen: str, move: Move) -> str:
+def san(fen: str, move: Move, *, hustler_mode: bool = False) -> str:
     """Return SAN for ``move`` in the position given by ``fen``."""
-    return format_san(Board(_normalize_fen(fen)), move)
+    norm = _normalize_fen(fen)
+    if hustler_mode:
+        return format_san(_make_board(norm, hustler_mode=True), move)
+    try:
+        return format_san(Board(norm), move)
+    except ValueError:
+        return format_san(_make_board(norm, hustler_mode=True), move)
 
 
 def parse_san(board: Board, token: str) -> Move:
@@ -150,7 +169,7 @@ def parse_san(board: Board, token: str) -> Move:
     if not clean:
         raise ValueError(f"Empty SAN move token: {token!r}")
 
-    legal = board.legal_moves()
+    legal = board.legal_moves() if callable(board.legal_moves) else tuple(board.legal_moves)
     if clean in ("O-O", "0-0"):
         matches = [m for m in legal if board.is_castling(m) and m.to_square > m.from_square]
         if len(matches) == 1:
@@ -469,8 +488,9 @@ def _parse_game(lexer: _Lexer) -> _Game | None:
 
     headers = _build_headers(parsed_tags)
     fen_tag = headers.get("FEN")
+    is_hustler = _is_hustler_headers(headers)
     try:
-        board = Board(_normalize_fen(fen_tag)) if fen_tag else Board()
+        board = _make_board(_normalize_fen(fen_tag) if fen_tag else None, hustler_mode=is_hustler)
     except ValueError as exc:
         raise ValueError("The PGN contains an invalid position or illegal moves.") from exc
     root_fen = board.fen()
@@ -653,7 +673,7 @@ def _serialize_game(game: _Game) -> str:
     tokens: list[str] = []
     if game.root.comment:
         tokens.append(_format_comment(game.root.comment))
-    board = Board(game.root_fen)
+    board = _make_board(game.root_fen, hustler_mode=_is_hustler_headers(headers))
     _emit_line_tokens(game.root, board, tokens, force_move_num=True)
 
     result = headers.get("Result", "*")
@@ -666,7 +686,7 @@ def _serialize_game(game: _Game) -> str:
 
 
 def _mainline_history(game: _Game) -> History:
-    board = Board(game.root_fen)
+    board = _make_board(game.root_fen, hustler_mode=_is_hustler_headers(game.headers))
     moves: list[Move] = []
     node = game.root
     while node.variations:
@@ -693,7 +713,7 @@ def read_pgn(text, *, max_games: int = MAX_PGN_GAMES) -> list[Document]:
     return documents
 
 
-def export_pgn(history: History, original: Document | None = None, result=None) -> str:
+def export_pgn(history: History, original: Document | None = None, result=None, *, hustler_mode: bool = False) -> str:
     """Export ``history`` to PGN, preserving ``original`` annotations when mainline matches."""
     if (
         original is not None
@@ -704,8 +724,11 @@ def export_pgn(history: History, original: Document | None = None, result=None) 
         if game is None:
             raise ValueError("Original annotated PGN is empty.")
         game.headers = _order_headers(original.headers)
+        if hustler_mode:
+            game.headers["Variant"] = "Hustler"
     else:
-        board = Board(_normalize_fen(history.root_fen))
+        use_hustler = bool(hustler_mode or (original is not None and _is_hustler_headers(original.headers)))
+        board = _make_board(_normalize_fen(history.root_fen), hustler_mode=use_hustler)
         root_fen = board.fen()
         root = _GameNode()
         cur = root
@@ -723,6 +746,8 @@ def export_pgn(history: History, original: Document | None = None, result=None) 
             for key, value in original.headers.items():
                 if key not in ("FEN", "SetUp", "Result"):
                     headers[key] = value
+        if use_hustler:
+            headers["Variant"] = "Hustler"
         if root_fen != _STARTING_FEN:
             headers["SetUp"] = "1"
             headers["FEN"] = root_fen
@@ -783,7 +808,7 @@ def extract_ply_clocks(document: Document | None) -> list[tuple[float, float]]:
     if game is None:
         return []
     initial = _parse_time_control_initial(document.headers.get("TimeControl", ""))
-    board = Board(game.root_fen)
+    board = _make_board(game.root_fen, hustler_mode=_is_hustler_headers(document.headers))
     node = game.root
     raw_entries: list[tuple[bool, float | None]] = []
     first_white: float | None = None

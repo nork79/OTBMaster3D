@@ -120,8 +120,10 @@ class GameActions:
         human_color = self.human_player_color()
         can_switch = self.can_switch_sides()
         has_engine_player = bool(g.engine_enabled and g.engine_side is not None and g.engine_manager.engine is not None)
-        board_stack = getattr(g.board, "move_stack", ())
-        in_check = g.position.is_check() if not g.game_over else False
+        board_stack = getattr(g.board, "moves_tuple", None)
+        if board_stack is None:
+            board_stack = getattr(g.board, "move_stack", ())
+        in_check = (g.position.is_check() and not g.effective_hustler_mode()) if not g.game_over else False
         action_state = (
             online_active,
             human_color,
@@ -140,6 +142,7 @@ class GameActions:
             g.engine_enabled,
             getattr(g, "_declared_result", None),
             in_check,
+            g.effective_hustler_mode(),
         )
         if getattr(self, "_last_game_actions_state", None) == action_state:
             return
@@ -286,8 +289,10 @@ class GameActions:
                 panel.load_current()
         else:
             self.puzzle_session = None
+            self.game.sync_hustler_mode()
             if self.puzzle_panel is not None:
                 self.puzzle_panel.hide()
+            self.board_widget.update()
 
     def open_puzzle_category(self, category: str):
         self.puzzles_action.setChecked(True)
@@ -313,6 +318,7 @@ class GameActions:
         self.game.load_document(board, None)
         self.game.paused = True
         self.puzzle_session = PuzzleSession(puzzle)
+        self.game.sync_hustler_mode()
         self.game.result_text = f"Puzzle: {puzzle.title}"
         self.statusBar().showMessage(puzzle.prompt_text)
         self.board_widget.update()
@@ -405,6 +411,7 @@ class GameActions:
         self._puzzle_solution_seq += 1
         self.game.hint_squares = ()
         self.puzzle_session = None
+        self.game.sync_hustler_mode()
         if hasattr(self, "puzzles_action"):
             self.puzzles_action.setChecked(False)
         self.board_widget.update()

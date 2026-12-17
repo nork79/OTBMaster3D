@@ -42,7 +42,7 @@ class AnalysisController:
         if hasattr(self, "sidebar_tabs") and hasattr(self, "review_panel"):
             self.sidebar_tabs.setCurrentWidget(self.review_panel)
         history_board = self.game.history_board()
-        sig = (history_board.root().fen(), tuple(move.uci() for move in history_board.move_stack))
+        sig = self._history_signature(history_board)
         if self.game.game_over or getattr(self, "_manual_review_signature", None) == sig:
             self.request_game_evaluation()
         self.refresh_game_review()
@@ -52,10 +52,10 @@ class AnalysisController:
             self.game.result_text = "Game review is disabled during an active Lichess game."
             return
         history_board = self.game.history_board()
-        move_ucis = tuple(move.uci() for move in history_board.move_stack)
-        if not move_ucis:
+        sig = self._history_signature(history_board)
+        if not sig[1]:
             return
-        self._manual_review_signature = (history_board.root().fen(), move_ucis)
+        self._manual_review_signature = sig
         self.request_game_evaluation(force_multipv=True)
         self.refresh_game_review()
 
@@ -147,6 +147,9 @@ class AnalysisController:
 
     @staticmethod
     def _board_position_key(board):
+        ver = getattr(board, "_version", None)
+        if ver is not None:
+            return (id(board), ver)
         stack = getattr(board, "move_stack", ())
         return (
             id(board),
@@ -154,6 +157,20 @@ class AnalysisController:
             stack[-1] if stack else None,
             board.fen() if not stack and hasattr(board, "fen") else None,
         )
+
+    def _history_signature(self, history_board):
+        ver = getattr(history_board, "_version", None)
+        cache_key = (id(history_board), ver) if ver is not None else None
+        if cache_key is not None:
+            cached = getattr(self, "_history_sig_cache", None)
+            if cached is not None and cached[0] == cache_key:
+                return cached[1]
+        root_fen = history_board.root_fen() if hasattr(history_board, "root_fen") else history_board.root().fen()
+        moves = history_board.moves_tuple if hasattr(history_board, "moves_tuple") else history_board.move_stack
+        sig = (root_fen, tuple(move.uci() for move in moves))
+        if cache_key is not None:
+            self._history_sig_cache = (cache_key, sig)
+        return sig
 
     def _evaluation_ui_visible(self) -> bool:
         return bool(
@@ -165,6 +182,20 @@ class AnalysisController:
 
     def refresh_navigation(self):
         g = self.game
+        cur_board = g.board
+        hist_board = g.history_board()
+        cur_ver = getattr(cur_board, "_version", None)
+        hist_ver = getattr(hist_board, "_version", None)
+        if cur_ver is not None and hist_ver is not None:
+            fast_key = (
+                id(cur_board), cur_ver, id(hist_board), hist_ver,
+                g.engine_loading, self.new_game_pending,
+                g.game_started, g.game_over, g.clock_paused,
+                g._review_live is not None,
+            )
+            if getattr(self, "_last_navigation_fast_key", None) == fast_key:
+                return
+            self._last_navigation_fast_key = fast_key
         cur_moves = g.position.moves
         hist_moves = g.history_position().moves
         diverged = g._review_live is not None and (
@@ -248,8 +279,7 @@ class AnalysisController:
         if self.game.online_session is not None and self.game.online_session.active:
             return
         history_board = self.game.history_board()
-        root_fen = history_board.root().fen()
-        move_ucis = tuple(move.uci() for move in history_board.move_stack)
+        root_fen, move_ucis = self._history_signature(history_board)
         signature = (root_fen, move_ucis)
         want_multipv = bool(
             self.game.game_over
@@ -263,7 +293,8 @@ class AnalysisController:
         self._game_review_signature = signature
         self._game_review_signature_multipv = want_multipv
         self._game_review_error = None
-        pos = ChessPosition(root_fen)
+        is_hustler = bool(getattr(history_board, "hustler_mode", False))
+        pos = ChessPosition(root_fen, hustler_mode=is_hustler)
         items = []
         missing_any_score = False
         for index in range(len(history_board.move_stack) + 1):
@@ -347,9 +378,14 @@ class AnalysisController:
         graph_visible = hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible()
         review_visible = hasattr(self, "review_panel") and self.review_panel.isVisible()
         history_board = self.game.history_board()
-        current_sig = (history_board.root().fen(), tuple(move.uci() for move in history_board.move_stack))
-        manual_review = getattr(self, "_manual_review_signature", None) == current_sig
-        if graph_visible or (self.game.game_over and history_board.move_stack) or (review_visible and manual_review):
+        manual_sig = getattr(self, "_manual_review_signature", None)
+        has_hist_moves = bool(
+            history_board.moves_tuple if hasattr(history_board, "moves_tuple") else history_board.move_stack
+        )
+        manual_review = False
+        if manual_sig is not None:
+            manual_review = (manual_sig == self._history_signature(history_board))
+        if graph_visible or (self.game.game_over and has_hist_moves) or (review_visible and manual_review):
             self.request_game_evaluation()
         scores_updated = False
         for sig, key, info, error in self.game.game_review_evaluator.poll_all():
@@ -417,15 +453,16 @@ class AnalysisController:
 
     def _build_static_move_rows(self, root_fen, move_stack, annotate):
         move_ucis = tuple(move.uci() for move in move_stack)
-        cache_key = (root_fen, move_ucis, bool(annotate))
+        is_hustler = bool(getattr(self.game.history_board(), "hustler_mode", False))
+        cache_key = (root_fen, move_ucis, bool(annotate), is_hustler)
         cached = getattr(self, "_move_list_static_cache", None)
         if cached is not None and cached[0] == cache_key:
             return cached[1]
-        pos = ChessPosition(root_fen)
+        pos = ChessPosition(root_fen, hustler_mode=is_hustler)
         is_standard_root = False
         book_prefixes = frozenset()
         if annotate:
-            is_standard_root = (root_fen.split()[:4] == ChessPosition().legacy_board.fen().split()[:4])
+            is_standard_root = (root_fen.split()[:4] == chess.STARTING_FEN.split()[:4])
             if is_standard_root:
                 book_prefixes = openings.opening_prefixes(str(APP_DIR / "books" / "sources"))
         books_root = APP_DIR / "books"
@@ -446,7 +483,7 @@ class AnalysisController:
             fullmove_number = board.fullmove_number
             owned_mv = chess.owned_move(move)
             board_before_fen = board.fen()
-            san_text = notation.san(board_before_fen, owned_mv)
+            san_text = notation.san(board_before_fen, owned_mv, hustler_mode=is_hustler)
             entry = {
                 "ply": ply,
                 "row": row,
@@ -597,7 +634,7 @@ class AnalysisController:
             self.white_clock.refresh(self.game)
             self.black_clock.refresh(self.game)
         history = self.game.history_board()
-        root_fen = history.root().fen()
+        root_fen, move_ucis = self._history_signature(history)
         cur_moves = self.game.position.moves
         hist_moves = self.game.history_position().moves
         diverged = self.game._review_live is not None and (
@@ -608,7 +645,7 @@ class AnalysisController:
         online_active = self.game.online_session is not None and self.game.online_session.active
         annotate = bool(self.game.game_over and not online_active)
         fallback = bool(self._game_review_error)
-        move_ucis = tuple(move.uci() for move in history.move_stack)
+        is_hustler = bool(getattr(history, "hustler_mode", False))
         rendered_key = (
             root_fen,
             move_ucis,
@@ -616,18 +653,27 @@ class AnalysisController:
             fallback,
             self._stockfish_scores_version,
             self.interface_theme,
+            is_hustler,
         )
         if getattr(self, "_move_list_rendered_key", None) == rendered_key:
             if getattr(self, "_move_list_active_ply", object()) != active_ply:
                 self._apply_active_move_highlight(active_ply, palette)
             return
 
-        starts_black, static_rows = self._build_static_move_rows(root_fen, history.move_stack, annotate)
-        needed_rows = ((len(history.move_stack) + (2 if starts_black else 1)) // 2) if history.move_stack else 0
+        starts_black, static_rows = self._build_static_move_rows(root_fen, hist_moves, annotate)
+        needed_rows = ((len(hist_moves) + (2 if starts_black else 1)) // 2) if hist_moves else 0
         self.moves.setUpdatesEnabled(False)
         try:
-            if self.moves.rowCount() != needed_rows:
+            row_count_changed = self.moves.rowCount() != needed_rows
+            if row_count_changed:
                 self.moves.setRowCount(needed_rows)
+            cell_cache = getattr(self, "_move_list_cell_cache", None)
+            prev_base_key = getattr(self, "_move_list_cell_base_key", None)
+            base_key = (root_fen, move_ucis, self.interface_theme, is_hustler)
+            if cell_cache is None or row_count_changed or prev_base_key != base_key:
+                cell_cache = {}
+                self._move_list_cell_cache = cell_cache
+                self._move_list_cell_base_key = base_key
             best_san_cache = getattr(self, "_move_list_best_san_cache", None)
             if best_san_cache is None:
                 best_san_cache = {}
@@ -638,6 +684,7 @@ class AnalysisController:
             seen_rows = set()
             last_row = -1
             last_column = None
+            prev_active_ply = getattr(self, "_move_list_active_ply", None)
             for entry in static_rows:
                 ply = entry["ply"]
                 row = entry["row"]
@@ -647,17 +694,21 @@ class AnalysisController:
                 last_column = column
                 if row not in seen_rows:
                     seen_rows.add(row)
+                    num_key = (entry["fullmove_number"], palette["muted"])
                     num_item = self.moves.item(row, 0)
-                    if num_item is None:
-                        num_item = QTableWidgetItem()
-                        self.moves.setItem(row, 0, num_item)
-                    num_item.setText(str(entry["fullmove_number"]))
-                    num_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    num_item.setData(Qt.ItemDataRole.BackgroundRole, None)
-                    num_item.setForeground(QColor(palette["muted"]))
-                    num_font = num_item.font()
-                    num_font.setBold(False)
-                    num_item.setFont(num_font)
+                    if num_item is None or cell_cache.get((row, 0)) != num_key or prev_active_ply is not None:
+                        if num_item is None:
+                            num_item = QTableWidgetItem()
+                            self.moves.setItem(row, 0, num_item)
+                        num_item.setText(str(entry["fullmove_number"]))
+                        num_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                        num_item.setData(Qt.ItemDataRole.BackgroundRole, None)
+                        num_item.setForeground(QColor(palette["muted"]))
+                        num_font = num_item.font()
+                        if num_font.bold():
+                            num_font.setBold(False)
+                            num_item.setFont(num_font)
+                        cell_cache[(row, 0)] = num_key
                 san_text = entry["san_text"]
                 owned_mv = entry["owned_mv"]
                 classification = None
@@ -680,9 +731,9 @@ class AnalysisController:
                         if san_cache_key in best_san_cache:
                             best_san, best_move_candidate = best_san_cache[san_cache_key]
                         else:
-                            pos_before = ChessPosition(entry["board_before_fen"])
+                            pos_before = ChessPosition(entry["board_before_fen"], hustler_mode=is_hustler)
                             if pos_before.is_legal(best_move):
-                                best_san = notation.san(entry["board_before_fen"], best_move)
+                                best_san = notation.san(entry["board_before_fen"], best_move, hustler_mode=is_hustler)
                                 best_move_candidate = (best_move.from_square, best_move.to_square)
                             best_san_cache[san_cache_key] = (best_san, best_move_candidate)
                     if before_score is not None and after_score is not None:
@@ -728,15 +779,8 @@ class AnalysisController:
                             )
                         )
                 label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
-                item = self.moves.item(row, column)
-                if item is None:
-                    item = QTableWidgetItem()
-                    self.moves.setItem(row, column, item)
-                item.setText(label_text)
-                item.setData(Qt.ItemDataRole.UserRole, ply)
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                color_key = classification.color if classification is not None else None
                 if classification is not None:
-                    item.setForeground(QColor(classification.color))
                     tip = explain_move_classification(
                         classification,
                         before_score=before_score,
@@ -747,11 +791,9 @@ class AnalysisController:
                         is_book=entry["is_book"],
                         is_sacrifice=entry["is_sacrifice"],
                     )
-                    item.setToolTip(tip)
                     if classification.symbol not in ("!", "!!") and best_move_candidate is not None:
                         best_arrows[ply] = best_move_candidate
                 else:
-                    item.setData(Qt.ItemDataRole.ForegroundRole, None)
                     tip = (
                         explain_move_classification(
                             None,
@@ -760,10 +802,25 @@ class AnalysisController:
                         if annotate
                         else ""
                     )
+                cell_state = (label_text, color_key, tip, ply)
+                item = self.moves.item(row, column)
+                if item is None or cell_cache.get((row, column)) != cell_state or ply == prev_active_ply:
+                    if item is None:
+                        item = QTableWidgetItem()
+                        self.moves.setItem(row, column, item)
+                    item.setText(label_text)
+                    item.setData(Qt.ItemDataRole.UserRole, ply)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                    if color_key is not None:
+                        item.setForeground(QColor(color_key))
+                    else:
+                        item.setData(Qt.ItemDataRole.ForegroundRole, None)
                     item.setToolTip(tip)
-                font = item.font()
-                font.setBold(False)
-                item.setFont(font)
+                    font = item.font()
+                    if font.bold():
+                        font.setBold(False)
+                        item.setFont(font)
+                    cell_cache[(row, column)] = cell_state
             if starts_black and self.moves.item(0, 1) is not None:
                 self.moves.takeItem(0, 1)
             if needed_rows and last_column == 1 and self.moves.item(last_row, 2) is not None:
@@ -876,12 +933,13 @@ class AnalysisController:
             return
         online_active = self.game.online_session is not None and self.game.online_session.active
         history = self.game.history_board()
-        has_moves = bool(history.move_stack)
+        moves = history.moves_tuple if hasattr(history, "moves_tuple") else history.move_stack
+        has_moves = bool(moves)
         if online_active:
             self.review_panel.set_summary(None, evaluating=False, has_moves=has_moves, online_active=True)
             return
-        root_fen = history.root().fen()
-        current_sig = (root_fen, tuple(move.uci() for move in history.move_stack))
+        current_sig = self._history_signature(history)
+        root_fen = current_sig[0]
         progress = self._review_progress_for_signature(current_sig)
         if self.game.game_over:
             summary = getattr(self, "_game_summary", None)

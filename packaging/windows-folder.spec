@@ -3,10 +3,16 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_dynamic_libs
 
 root = Path(SPECPATH).parent
+import os
 import sys
 sys.path.insert(0, str(root / 'tools'))
 from verify_bundled_engines import verify_all as verify_bundled_engines
 verify_bundled_engines(root)
+
+build_optimize = os.environ.get('OTB_BUILD_OPTIMIZE', '1').strip().lower() not in ('0', 'false', 'no')
+build_obfuscate = os.environ.get('OTB_BUILD_OBFUSCATE', '1').strip().lower() not in ('0', 'false', 'no')
+py_optimize_level = 2 if (build_optimize and build_obfuscate) else (1 if build_optimize else 0)
+py_runtime_options = [('O', None, 'OPTION')] * py_optimize_level
 
 
 qt_modules = {'QtCore','QtGui','QtWidgets','QtOpenGL','QtOpenGLWidgets'}
@@ -29,7 +35,7 @@ a = Analysis(
         'tests', 'tools', 'Cython', 'cython', 'pytest', 'chess',
     ],
     module_collection_mode={'PySide6':'py','shiboken6':'py'},
-    optimize=1,
+    optimize=py_optimize_level,
     noarchive=False,
 )
 
@@ -123,7 +129,7 @@ for mod_name, _, _ in a.pure:
         raise RuntimeError(f'Non-runtime module must not enter PYZ archive: {mod_name}')
 
 pyz = PYZ(a.pure)
-exe = EXE(pyz,a.scripts,[],exclude_binaries=True,name='OTBMaster3D',
+exe = EXE(pyz,a.scripts,py_runtime_options,exclude_binaries=True,name='OTBMaster3D',
           console=False,upx=False,contents_directory='.',
           icon=str(root/'assets'/'app-icon.ico'),
           version=str(root/'packaging'/'version-info.txt'))
