@@ -198,6 +198,7 @@ class GameHistoryDialogTests(unittest.TestCase):
             self.qt.processEvents()
 
             self.assertEqual(dlg.table.columnCount(), 8)
+            self.assertGreaterEqual(dlg.table.columnWidth(2), 96)
             self.assertEqual(dlg.table.rowCount(), 3)
 
             # Sync Lichess adds sync999 without duplicating

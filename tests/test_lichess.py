@@ -2426,6 +2426,10 @@ class LichessUITests(unittest.TestCase):
         self.assertFalse(chat.is_docked)
         self.assertEqual(w.sidebar_tabs.count(), base_tabs)
         self.assertTrue(chat.isVisible())
+        self.assertIs(chat.content_widget.parent(), chat)
+        self.assertFalse(chat.content_widget.isHidden())
+        self.assertTrue(chat.content_widget.isVisibleTo(chat))
+        self.assertTrue(chat.body_container.isVisibleTo(chat))
 
         # Minimize again and verify leaving game hides header chat icon and cleans up
         chat.collapse_button.click()
@@ -2435,6 +2439,88 @@ class LichessUITests(unittest.TestCase):
         self.assertEqual(w.sidebar_tabs.count(), base_tabs)
         self.assertEqual(w.header_lichess_btn.property("live"), "false")
         self.assertEqual(w.header_lichess_btn.text(), "● nork79")
+
+    def test_lichess_chat_content_stays_visible_after_dock_leave_and_new_opponent(self):
+        from otb_chess.services.lichess import LichessAccount, LichessGameSession
+        w = self.window
+        w.lichess.token = "lip_reopen_tok"
+        w.lichess.account = LichessAccount(user_id="nork79", username="nork79")
+
+        s1 = LichessGameSession.from_game_full(
+            {
+                "id": "g_opp_one",
+                "type": "gameFull",
+                "rated": False,
+                "speed": "rapid",
+                "white": {"id": "nork79", "name": "nork79", "rating": 1450},
+                "black": {"id": "firstopp", "name": "firstOpp", "rating": 1500},
+                "state": {"status": "started", "moves": ""},
+            },
+            my_username="nork79",
+        )
+        s2 = LichessGameSession.from_game_full(
+            {
+                "id": "g_opp_two",
+                "type": "gameFull",
+                "rated": False,
+                "speed": "rapid",
+                "white": {"id": "nork79", "name": "nork79", "rating": 1450},
+                "black": {"id": "balancex", "name": "balanceX", "rating": 1480},
+                "state": {"status": "started", "moves": ""},
+            },
+            my_username="nork79",
+        )
+        s3 = LichessGameSession.from_game_full(
+            {
+                "id": "g_opp_three",
+                "type": "gameFull",
+                "rated": True,
+                "speed": "blitz",
+                "white": {"id": "thirdopp", "name": "thirdOpp", "rating": 1620},
+                "black": {"id": "nork79", "name": "nork79", "rating": 1450},
+                "state": {"status": "started", "moves": ""},
+            },
+            my_username="nork79",
+        )
+
+        with patch.object(w, "_request_lichess_opponent_dossier"):
+            # Game 1: dock chat, then leave game (triggers undock_and_close with setParent)
+            w.game.online_session = s1
+            w.open_lichess_chat_window(s1)
+            chat = w.lichess_chat_dialog
+            self.assertIsNotNone(chat)
+            chat.dock_button.click()
+            self.assertTrue(chat.is_docked)
+            w.leave_lichess_game()
+
+            # Game 2: new opponent opens floating dialog — content_widget must NOT stay hidden (blank black box)
+            w.game.online_session = s2
+            w.open_lichess_chat_window(s2)
+            self.assertFalse(chat.is_docked)
+            self.assertTrue(chat.isVisible())
+            self.assertIs(chat.content_widget.parent(), chat)
+            self.assertFalse(chat.content_widget.isHidden())
+            self.assertTrue(chat.content_widget.isVisibleTo(chat))
+            self.assertTrue(chat.body_container.isVisibleTo(chat))
+            self.assertEqual(chat.header_label.text(), "balanceX")
+            self.assertIn("balanceX", chat.windowTitle())
+
+            # Game 2 -> Dock -> Minimize -> Leave -> Game 3: content still visible when reopened
+            chat.dock_button.click()
+            chat.collapse_button.click()
+            self.assertTrue(chat.is_collapsed)
+            w.leave_lichess_game()
+
+            w.game.online_session = s3
+            w.open_lichess_chat_window(s3)
+            self.assertFalse(chat.is_docked)
+            self.assertFalse(chat.is_collapsed)
+            self.assertTrue(chat.isVisible())
+            self.assertIs(chat.content_widget.parent(), chat)
+            self.assertFalse(chat.content_widget.isHidden())
+            self.assertTrue(chat.content_widget.isVisibleTo(chat))
+            self.assertEqual(chat.header_label.text(), "thirdOpp")
+            w.leave_lichess_game()
 
 
 if __name__ == "__main__":

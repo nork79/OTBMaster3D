@@ -94,7 +94,7 @@ Commercial model: **One-time purchase, perpetual installer (`OTBMaster3D-<ver>-S
 2. **Windows Authenticode Code Signing:**
    - Sign both `OTBMaster3D.exe` and `OTBMaster3D-<ver>-Setup.exe` (e.g., via Azure Trusted Signing or an EV/OV Authenticode certificate + timestamp server) inside `tools/build_installer.ps1` so Windows SmartScreen does not block paid downloads.
 3. **Final Release Build & QA:**
-   - Latest installer built: `installer-output/OTBMaster3D-2.4.4-Setup.exe` (`201,194,815` bytes, SHA-256 `AED97C08B98449949B58C51AB1BEA8A16358B14FE063FF1C9D8772D0611790CE`, published as GitHub Release `v2.4.4`). Fix the minor `Help > About` `status_text` string in a subsequent release if desired.
+   - Latest installer built: `installer-output/OTBMaster3D-2.4.4-Setup.exe` (`201,207,693` bytes, SHA-256 `D88FEE6BE8169B01AF35549A842877A1AF65A70BF5948ABEC8ADB9ACC8935CE0`, published as GitHub Release `v2.4.4`). Fix the minor `Help > About` `status_text` string in a subsequent release if desired.
    - Run a clean-VM Windows 10/11 test (no Python, no VS Build Tools) covering install, first launch, splash screen, 3D/2D rendering, Stockfish/Fairy-Stockfish/Rodent IV, PGN/bookmarks/puzzles, Lichess login, and uninstall.
 4. **Legal & Ops Checklist:**
    - Complete legal counsel review of `EULA.txt`, LGPLv3 compliance, and bundled GPLv3 engine aggregate distribution.

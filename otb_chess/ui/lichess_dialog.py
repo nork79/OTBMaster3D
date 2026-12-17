@@ -1871,14 +1871,45 @@ class LichessChatDialog(QDialog):
             self._unread_count = 0
             self._refresh_unread_indicators()
 
+    def _attach_content_to_dialog(self):
+        tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
+        if tabs is not None:
+            idx = tabs.indexOf(self.content_widget)
+            if idx != -1:
+                tabs.removeTab(idx)
+        if self.content_widget.parent() is not self:
+            self.content_widget.setParent(self)
+        if self._outer_layout.indexOf(self.content_widget) == -1:
+            self._outer_layout.addWidget(self.content_widget)
+        # Qt hides child widgets on setParent()/removeTab(); explicitly show them again.
+        self.content_widget.show()
+        self.body_container.show()
+        self._outer_layout.activate()
+
+    def _attach_content_to_sidebar(self, *, select: bool = True) -> bool:
+        tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
+        if tabs is None:
+            return False
+        if self._outer_layout.indexOf(self.content_widget) != -1:
+            self._outer_layout.removeWidget(self.content_widget)
+        idx = tabs.indexOf(self.content_widget)
+        if idx == -1:
+            idx = tabs.addTab(self.content_widget, "Chat")
+        tabs.setTabEnabled(idx, True)
+        self.content_widget.show()
+        self.body_container.show()
+        if select:
+            tabs.setCurrentIndex(idx)
+        return True
+
     def restore_from_minimized(self):
         if self._collapsed:
             self.set_collapsed(False)
         elif self._docked:
-            tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
-            if tabs is not None:
-                tabs.setCurrentWidget(self.content_widget)
+            self._attach_content_to_sidebar(select=True)
         else:
+            self._attach_content_to_dialog()
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
             self.show()
             self.raise_()
 
@@ -1887,6 +1918,10 @@ class LichessChatDialog(QDialog):
         if want == self._collapsed:
             if not want:
                 self.clear_unread()
+                if self._docked:
+                    self._attach_content_to_sidebar(select=True)
+                else:
+                    self._attach_content_to_dialog()
                 self._notify_owner_header()
             return
         self._collapsed = want
@@ -1906,19 +1941,14 @@ class LichessChatDialog(QDialog):
             self.collapse_button.setToolTip("Expand chat & profile")
         else:
             self.clear_unread()
-            if self._docked and tabs is not None:
-                idx = tabs.indexOf(self.content_widget)
-                if idx == -1:
-                    idx = tabs.addTab(self.content_widget, "Chat")
-                tabs.setTabEnabled(idx, True)
-                tabs.setCurrentIndex(idx)
-                self.body_container.show()
+            if self._docked and self._attach_content_to_sidebar(select=True):
                 self.hide()
             else:
+                self._attach_content_to_dialog()
                 self.setMinimumSize(340, 380)
-                self.body_container.show()
                 restored = self._expanded_size
                 self.resize(restored.width() if restored else 372, restored.height() if restored else 512)
+                self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
                 self.position_top_right()
                 self.show()
                 self.raise_()
@@ -1939,27 +1969,19 @@ class LichessChatDialog(QDialog):
                 if self._collapsed:
                     self.set_collapsed(False)
                 else:
-                    idx = tabs.indexOf(self.content_widget)
-                    if idx == -1:
-                        idx = tabs.addTab(self.content_widget, "Chat")
-                    tabs.setTabEnabled(idx, True)
-                    tabs.setCurrentIndex(idx)
+                    self._attach_content_to_sidebar(select=True)
                     self.clear_unread()
+            elif not want and not self._collapsed:
+                self._attach_content_to_dialog()
             return
         self._docked = want
         if self._collapsed:
             self._collapsed = False
         self.setMinimumSize(340, 380)
-        self.body_container.show()
         self.collapse_button.setText("—")
         self.collapse_button.setToolTip("Minimize chat to header icon")
         if want:
-            self._outer_layout.removeWidget(self.content_widget)
-            idx = tabs.indexOf(self.content_widget)
-            if idx == -1:
-                idx = tabs.addTab(self.content_widget, "Chat")
-            tabs.setTabEnabled(idx, True)
-            tabs.setCurrentIndex(idx)
+            self._attach_content_to_sidebar(select=True)
             self.dock_button.setText("Float")
             self.dock_button.setToolTip("Pop out as floating window")
             self.collapse_button.show()
@@ -1968,12 +1990,7 @@ class LichessChatDialog(QDialog):
             self.hide()
             self.clear_unread()
         else:
-            if tabs is not None:
-                idx = tabs.indexOf(self.content_widget)
-                if idx != -1:
-                    tabs.removeTab(idx)
-            self.content_widget.setParent(self)
-            self._outer_layout.addWidget(self.content_widget)
+            self._attach_content_to_dialog()
             self.dock_button.setText("Dock")
             self.dock_button.setToolTip("Dock into right sidebar")
             self.collapse_button.show()
@@ -1982,6 +1999,7 @@ class LichessChatDialog(QDialog):
             self._apply_theme_styles()
             self.setMinimumSize(340, 380)
             self.resize(372, 512)
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
             self.position_top_right()
             self.show()
             self.raise_()
@@ -1992,21 +2010,14 @@ class LichessChatDialog(QDialog):
         self.set_docked(not self._docked)
 
     def undock_and_close(self):
-        tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
-        if tabs is not None:
-            idx = tabs.indexOf(self.content_widget)
-            if idx != -1:
-                tabs.removeTab(idx)
-        if self._docked:
-            self._docked = False
-            self.content_widget.setParent(self)
-            self._outer_layout.addWidget(self.content_widget)
-            self.dock_button.setText("Dock")
-            self.collapse_button.show()
+        self._docked = False
+        self._attach_content_to_dialog()
+        self.dock_button.setText("Dock")
+        self.dock_button.setToolTip("Dock into right sidebar")
+        self.collapse_button.show()
         self._collapsed = False
         self._game_id = ""
         self.setMinimumSize(340, 380)
-        self.body_container.show()
         self.collapse_button.setText("—")
         self.collapse_button.setToolTip("Minimize chat to header icon")
         self.clear_unread()
@@ -2096,16 +2107,18 @@ class LichessChatDialog(QDialog):
         self._collapsed = False
         self.collapse_button.setText("—")
         self.collapse_button.setToolTip("Minimize chat to header icon")
-        if self._docked:
-            tabs = getattr(self.owner, "sidebar_tabs", None) if self.owner is not None else None
-            if tabs is not None:
-                idx = tabs.indexOf(self.content_widget)
-                if idx == -1:
-                    idx = tabs.addTab(self.content_widget, "Chat")
-                tabs.setTabEnabled(idx, True)
-                tabs.setCurrentIndex(idx)
+        if self._docked and self._attach_content_to_sidebar(select=True):
+            self.hide()
         else:
-            self.body_container.show()
+            if self._docked:
+                self._docked = False
+                self.dock_button.setText("Dock")
+                self.dock_button.setToolTip("Dock into right sidebar")
+            self._attach_content_to_dialog()
+            self.setMinimumSize(340, 380)
+            if self.width() < 340 or self.height() < 380:
+                self.resize(372, 512)
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
             self.position_top_right()
             self.show()
             self.raise_()

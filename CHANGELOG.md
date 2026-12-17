@@ -7,6 +7,9 @@
   - Legalized king capture to immediately end the game (`King captured - White wins` / `King captured - Black wins`), with `[Variant "Hustler"]` PGN export/import roundtrip and `· Hustler Mode` clock-summary badge.
   - Suppressed check sounds (`sound_check`) and non-mate visual check indicators (red check halo hidden until Checkmate; `"Check"` status text hidden).
   - Integrated all three bundled engines (Stockfish 19, Fairy-Stockfish 14, Rodent IV) via pre-UCI king-capture interception (instant capture move + synthetic `Mate ±1` evaluation, bypassing opening books when the enemy king hangs) and `_resolve_uci_history()` `position fen` fallback after earlier Hustler-only plies; automatically disabled during live Lichess play and Puzzle Trainer.
+- **UI Fixes**:
+  - Fixed a Qt reparenting visibility bug in `LichessChatDialog` where docking/leaving a game could leave `content_widget` hidden and render a blank black box when opening chat for a new opponent.
+  - Widened the **Source** column in `GameHistoryDialog` (`96px` interactive, `68px` pill minimum width) so `Lichess`, `Engine`, `PGN`, and `Local` badges never clip.
 - **Game Menu Reorganization**:
   - Moved **`Time control and clock…`** from **Settings** into the **Game** dropdown alongside **`Start / pause clock`** and **`Press OTB clock`**.
 - **CPU, Engine, Session & OpenGL Optimization Pass**:

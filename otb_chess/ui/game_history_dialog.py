@@ -169,7 +169,8 @@ class GameHistoryDialog(QDialog):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 34)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(2, 96)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
@@ -294,7 +295,7 @@ class GameHistoryDialog(QDialog):
         pill.setObjectName(_SOURCE_PILL_OBJECT_NAME.get(record.source, "historyPillPgn"))
         pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
         pill.setFixedHeight(20)
-        pill.setMinimumWidth(58)
+        pill.setMinimumWidth(68)
         layout.addWidget(pill, 0, Qt.AlignmentFlag.AlignCenter)
         return holder
 
