@@ -1,7 +1,12 @@
 # Changelog
 
-## 2.4.4 - 2026-12-17
+## 2.4.4 - 2026-12-18
 
+- **Tier-2 Data-Driven Elo-Free & Time-Control-Free Game Rating (`core/game_summary.py`, `core/_rating_model.py`)**:
+  - Replaced the hand-tuned heuristic formula inside `compute_game_summary()` with a two-stage pure-Python gradient-boosted tree ensemble calibrated to the FIDE/OTB Elo scale strictly from own-side board play (zero player/opponent Elo and zero Time Control features, zero new runtime dependencies, compiled natively to `.pyd` via Cython + MSVC `/LTCG`).
+  - **Stage 1 (`120` depth-5 trees, 40 pure-play features):** Trained on `25,686` Rapid, Classical, and official FIDE OTB player-games (`508`–`2841` Elo, including Super-GM tournaments) using criticality-weighted accuracy, top-85%/top-75% sustained accuracy, centipawn/win-drop quantiles (`p50`/`p75`/`p90`/`p95`), error-tier densities, opening/middlegame/endgame phase breakdowns, non-trivial move accuracy, balanced/pressure/conversion accuracy, and position tension.
+  - **Stage 2 (`35` depth-3 residual trees, 12 `MultiPV=2` features):** Calibrated on `2,030` local Stockfish 19 `MultiPV=2` parity games to incorporate non-recapture sharpness gaps, confirmed-best rate, complexity per decision, and `!!`/`!` tactical signals (plus `is_trivial_move` forwarding from `analysis_controller.py` and `confirmed_best` win-drop guarding on repetition moves).
+  - Cut grouped 5-fold CV error on local Stockfish 19 `MultiPV=2` parity games from `330.9` → `241.7` MAE (`R² 0.623` → `0.799`, `Spearman ρ 0.831` → `0.895`) and official FIDE OTB error from `268.2` → `206.3` MAE (bias `+37.6` → `-8.5`), improving all 13 rating bands (`400`–`3000`).
 - **Experimental Hustler Mode (`Game > Hustler Mode (Experimental)`)**:
   - Added optional Hustler rules allowing kings to move onto attacked squares, pinned pieces to move, and checks to be ignored, while keeping castling rules strictly standard and preserving immediate **Checkmate** (`1-0`/`0-1`) and standard **Stalemate** (`1/2-1/2`) endings.
   - Legalized king capture to immediately end the game (`King captured - White wins` / `King captured - Black wins`), with `[Variant "Hustler"]` PGN export/import roundtrip and `· Hustler Mode` clock-summary badge.

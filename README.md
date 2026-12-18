@@ -1,13 +1,13 @@
 # OTBMaster3D
 
-**A Windows 3D & 2D Desktop Chess Studio** — built with **Python 3.13**, **PySide6 (Qt 6)**, **OpenGL 2.1**, **Stockfish 19 / Fairy-Stockfish 14 / Rodent IV**, **SQLite**, and a **clean-room, zero-`python-chess` rules engine** compiled to **72 native x64 `.pyd` binaries via Cython & MSVC `/LTCG`**.
+**A Windows 3D & 2D Desktop Chess Studio** — built with **Python 3.13**, **PySide6 (Qt 6)**, **OpenGL 2.1**, **Stockfish 19 / Fairy-Stockfish 14 / Rodent IV**, **SQLite**, and a **clean-room, zero-`python-chess` rules engine** compiled to **73 native x64 `.pyd` binaries via Cython & MSVC `/LTCG`**.
 
 [![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=flat-square&logo=windows)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4)
 [![Release v2.4.4](https://img.shields.io/badge/Release-v2.4.4-2ea44f?style=flat-square)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4)
 [![Windows CI](https://img.shields.io/badge/Windows%20CI-passing-2ea44f?style=flat-square)](https://github.com/nork79/OTBMaster3D/actions/workflows/windows-ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)](#developer-quick-start)
 [![PySide6 Qt6](https://img.shields.io/badge/UI-PySide6%20%2F%20Qt%206.11-41CD52?style=flat-square&logo=qt&logoColor=white)](#architecture--engineering-highlights)
-[![Cython Native](https://img.shields.io/badge/Native-72%20Cython%20%2B%20MSVC%20LTCG%20.pyd-f59e0b?style=flat-square)](#architecture--engineering-highlights)
+[![Cython Native](https://img.shields.io/badge/Native-73%20Cython%20%2B%20MSVC%20LTCG%20.pyd-f59e0b?style=flat-square)](#architecture--engineering-highlights)
 
 [Feature Tour](#feature-tour) ·
 [Download & Install (v2.4.4)](#download--install) ·
@@ -35,7 +35,7 @@ Whether you want an over-the-board 3D feel, focused 2D analysis, post-game coach
 ![Post-Game Review Tab with Circular Accuracy Rings, Elo-Free Performance Ratings, and Phase Breakdown](docs/images/02-game-review.png)
 
 - **Two-pass Stockfish 19 analysis** evaluates every move in reverse ply order (`Pass 1` fast transposition-table warm-up + `Pass 2` `depth=20, MultiPV=3` refinement on top turning points) with live progressive UI updates.
-- **Strictly Elo-free Game Rating & Accuracy %:** Computes pure-performance ratings directly from criticality-weighted centipawn loss, Expected Points (`Win%`), trimmed sustained accuracy, Weibull ACPL mapping, and Bayesian sharp-move shrinkage — **never** anchored to player or opponent Elo.
+- **Strictly Elo-free & Time-Control-free Game Rating & Accuracy %:** Predicts FIDE/OTB-scale performance ratings strictly from own-side board play using a zero-dependency two-stage pure-Python gradient-boosted tree ensemble (`120` Stage-1 pure-play trees trained on `25,686` Rapid/Classical/official FIDE OTB player-games + `35` Stage-2 `MultiPV=2` sharpness residual trees calibrated on `2,030` local Stockfish 19 parity games) — **never** anchored to player Elo, opponent Elo, or time control.
 - **Rich move classification badges:** Identifies **Brilliant (`!!`)**, **Great (`!`)**, **Best (`★`)**, **Book (`Bk`)**, **Inaccuracy (`?!`)**, **Mistake (`?`)**, **Miss (`✖`)**, and **Blunder (`??`)** with transposition-safe Polyglot opening-book detection, Phase Accuracy bars (**Opening / Middlegame / Endgame**), ACPL comparison, and one-click **`Next key moment →`** jumping.
 
 ---
@@ -100,10 +100,10 @@ Whether you want an over-the-board 3D feel, focused 2D analysis, post-game coach
 
 | Metric | Measured Value |
 | --- | --- |
-| Production codebase (`main.py`, `otb_chess/`, `otb_chess_core/`) | **82 modules · 27,558 LOC** |
-| Automated test suite (`tests/`) | **45 test modules · 13,958 LOC** |
+| Production codebase (`main.py`, `otb_chess/`, `otb_chess_core/`) | **83 modules · 28,119 LOC** |
+| Automated test suite (`tests/`) | **45 test modules · 14,085 LOC** |
 | Build, compilation, audit & verification tooling (`tools/`) | **33 scripts · 3,618 LOC** |
-| Compiled native x64 `.pyd` extensions (`v2.4.4`) | **72 native binaries** (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) |
+| Compiled native x64 `.pyd` extensions (`v2.4.4`) | **73 native binaries** (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) |
 | `python-chess` runtime dependency | **0** (100% replaced by clean-room owned backend) |
 | Bundled engines (standalone GPLv3 aggregate binaries) | **Stockfish 19**, **Fairy-Stockfish 14**, **Rodent IV 0.33** |
 | CI Pipeline (`GitHub Actions windows-latest`) | Headless Core/Security (110 tests) + Offscreen Qt/Hustler UI (47 tests) + Live UCI Engines |
@@ -118,7 +118,7 @@ flowchart TD
     Svc["otb_chess/services — Persistence, UCI & Network Workers<br/>(EngineManager, GameReviewEvaluator, SQLite GameHistory & Puzzles, Bookmarks, Lichess PKCE + DPAPI)"]
     Backend["otb_chess/chess_backend — Owned Clean-Room Chess Layer<br/>(rules, SAN/PGN notation + [%clk], Polyglot .bin books, standalone UCI transport)"]
     MitCore["otb_chess_core — MIT Bitboard Rules Adapter<br/>(cozy-chess-py)"]
-    Native["Cython 3.3.2 + MSVC 2022 (/O2 /GL /LTCG)<br/>72 Compiled x64 .pyd Modules -> PyInstaller onedir + Inno Setup"]
+    Native["Cython 3.3.2 + MSVC 2022 (/O2 /GL /LTCG)<br/>73 Compiled x64 .pyd Modules -> PyInstaller onedir + Inno Setup"]
 
     UI --> Core
     UI --> Gfx
@@ -139,10 +139,10 @@ flowchart TD
    - Eliminated `python-chess` across the entire runtime and packaging tree (enforced by automated AST/import boundary tests in `tests/test_chess_backend.py`).
    - Built an application-owned SAN/PGN lexer, recursive variation parser/serializer, `[%clk]` extractor, Polyglot Zobrist book reader/hasher (`books/lichess-{all,e4,d4}.bin`), and thread-safe UCI subprocess transport (`uci.py`) over bitboard legal-move generation (`cozy-chess-py`), enforcing automatic checkmate, stalemate, insufficient material, 50-move rule, and threefold-repetition endings (with checkmate taking precedence).
 
-2. **Two-Pass Stockfish 19 Game Review & Elo-Free Game Rating (`core/game_summary.py`, `core/move_classification.py`)**
+2. **Two-Pass Stockfish 19 Game Review & Tier-2 Elo-Free Game Rating (`core/game_summary.py`, `core/_rating_model.py`, `core/move_classification.py`)**
    - Uses reverse-order TT-warmed two-pass analysis (`Pass 1: depth=16`, `Pass 2: depth=20, MultiPV=3` on key inflection plies) with atomic MultiPV cache isolation (`_stockfish_best_moves` / `_stockfish_second_scores`).
    - Classifies sacrifices (`!!`) and forced/critical moves (`!`) using Static Exchange Evaluation (`SEE`), mutual-tension & cascading hanging-piece anti-false-positive filters, and trapped-piece desperado guards.
-   - Computes **Game Rating** from move quality alone — combining criticality-weighted Expected Points, trimmed sustained accuracy, Weibull centipawn-loss mapping, non-recapture complexity scoring, Bayesian sharp-move shrinkage, and quiet-draw ceiling damping.
+   - Computes **Game Rating** strictly from own-side board play (zero Elo, zero Time Control) via a compiled pure-Python two-stage tree ensemble (`40` pure-play accuracy/quantile/phase/tension features + `12` `MultiPV=2` sharpness/difficulty features), reducing 5-fold CV error on local Stockfish 19 parity games from `330.9` → `241.7` MAE (`R² 0.623` → `0.799`, `Spearman ρ 0.895`) and official FIDE OTB error from `268.2` → `206.3` MAE across all 13 rating bands (`400`–`3000`).
 
 3. **Adversarial Security Hardening (`v2.4.2`, verified by `tests/test_security_hardening.py`)**
    - **Credential binding:** Lichess tokens are encrypted via Windows DPAPI (`CurrentUser` scope) in a JSON envelope binding `server_url` inside the ciphertext so outer tampering fails closed.
@@ -152,7 +152,7 @@ flowchart TD
 
 4. **Native Compilation, Performance & Commercial Packaging (`v2.4.4`, `tools/compile_native_modules.py`)**
    - Pre-compilation AST pipeline strips docstrings, `assert` statements, and dead `__debug__`/`False` branches in an isolated staging area (`build/native-modules-temp/`) without altering source files.
-   - Compiles all 72 modules via Cython 3.3.2 into opaque `mNNN.c` units with `__pyx_f[]` and `.py` literal path scrubbing, plus fast-call/dict-version/GIL macros and strict compiler optimizations (`nonecheck=False`, `initializedcheck=False`, `embedsignature=False`, `auto_pickle=False`, method-call unpacking, switch-table generation).
+   - Compiles all 73 modules via Cython 3.3.2 into opaque `mNNN.c` units with `__pyx_f[]` and `.py` literal path scrubbing, plus fast-call/dict-version/GIL macros and strict compiler optimizations (`nonecheck=False`, `initializedcheck=False`, `embedsignature=False`, `auto_pickle=False`, method-call unpacking, switch-table generation).
    - Links native `.pyd` extensions and GLFW 3.4 with MSVC 2022 `/O2 /Ob3 /Oi /Ot /GL /Zc:inline /guard:cf` + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`, bundles PyInstaller with `optimize=2` (`-OO` runtime), and verifies every binary via `_check_pyd_hardening` (host paths, debug directories, export tables), `tools/audit_dist.py`, and `tools/run_frozen_smoke.py`.
 
 ---
@@ -160,8 +160,8 @@ flowchart TD
 ## Download & Install
 
 ### Windows x64 Installer (Recommended for Players)
-- **Download:** [`OTBMaster3D-2.4.4-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4) (`191.89 MB`)
-- **SHA-256:** `D88FEE6BE8169B01AF35549A842877A1AF65A70BF5948ABEC8ADB9ACC8935CE0`
+- **Download:** [`OTBMaster3D-2.4.4-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4) (`192.10 MB`)
+- **SHA-256:** `9D850DD2EE344AD4870D7F9AEE833053C01AD81B4953A6DDB6896B9EFAC7B38E`
 - **Requirements:** Windows 10 or later (x64), GPU driver supporting OpenGL 2.1+, and Microsoft Visual C++ x64 Redistributable `14.44.35211.0+` (the installer checks automatically).
 - Includes an optional **Standalone GPLv3 Chess Engines** component (Stockfish 19, Fairy-Stockfish 14, Rodent IV 0.33).
 

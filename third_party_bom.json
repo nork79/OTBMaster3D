@@ -529,6 +529,13 @@
       "redistribution": "no; build/dev tool only"
     },
     {
+      "name": "Cython",
+      "version": "3.3.2",
+      "apparent_license": "Apache-2.0",
+      "category": "development environment",
+      "redistribution": "no; build/dev tool only"
+    },
+    {
       "name": "packaging",
       "version": "26.3",
       "apparent_license": "Apache-2.0 OR BSD-2-Clause",
@@ -863,7 +870,19 @@
     {
       "file": "otb_chess/chess_backend/uci.py",
       "line": 14,
+      "module": "otb_chess.document_state",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/chess_backend/uci.py",
+      "line": 15,
       "module": "otb_chess.engine_state",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/_rating_model.py",
+      "line": 10,
+      "module": "__future__",
       "scope": "runtime"
     },
     {
@@ -988,31 +1007,31 @@
     },
     {
       "file": "otb_chess/core/documents.py",
-      "line": 22,
+      "line": 24,
       "module": "otb_chess.services.pgn_details",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/core/documents.py",
-      "line": 28,
+      "line": 30,
       "module": "dataclasses",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/core/documents.py",
-      "line": 29,
+      "line": 31,
       "module": "otb_chess.services.pgn_details",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/core/documents.py",
-      "line": 35,
+      "line": 37,
       "module": "dataclasses",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/core/documents.py",
-      "line": 36,
+      "line": 38,
       "module": "otb_chess.services.pgn_details",
       "scope": "runtime"
     },
@@ -1186,14 +1205,56 @@
     },
     {
       "file": "otb_chess/core/game.py",
-      "line": 113,
+      "line": 114,
       "module": "otb_chess.graphics.backgrounds",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/core/game.py",
-      "line": 459,
+      "line": 498,
       "module": "dataclasses",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/game_summary.py",
+      "line": 10,
+      "module": "dataclasses",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/game_summary.py",
+      "line": 11,
+      "module": "math",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/game_summary.py",
+      "line": 13,
+      "module": "otb_chess.chess_backend",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/game_summary.py",
+      "line": 14,
+      "module": "otb_chess.chess_backend.position",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/game_summary.py",
+      "line": 15,
+      "module": "otb_chess.core._rating_model",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/game_summary.py",
+      "line": 16,
+      "module": "otb_chess.core.move_classification",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/core/game_summary.py",
+      "line": 30,
+      "module": "otb_chess.engine_state",
       "scope": "runtime"
     },
     {
@@ -1355,30 +1416,36 @@
     {
       "file": "otb_chess/graphics/board_types.py",
       "line": 4,
-      "module": "math",
+      "module": "functools",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/graphics/board_types.py",
       "line": 5,
-      "module": "PIL",
+      "module": "math",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/graphics/board_types.py",
       "line": 6,
-      "module": "OpenGL",
+      "module": "PIL",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/graphics/board_types.py",
       "line": 7,
-      "module": "otb_chess.services.settings",
+      "module": "OpenGL",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/graphics/board_types.py",
       "line": 8,
+      "module": "otb_chess.services.settings",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/graphics/board_types.py",
+      "line": 9,
       "module": "otb_chess.graphics.gl_primitives",
       "scope": "runtime"
     },
@@ -1414,7 +1481,7 @@
     },
     {
       "file": "otb_chess/graphics/gl_primitives.py",
-      "line": 240,
+      "line": 243,
       "module": "OpenGL",
       "scope": "runtime"
     },
@@ -1559,108 +1626,144 @@
     {
       "file": "otb_chess/packaging_smoke.py",
       "line": 3,
-      "module": "pathlib",
+      "module": "os",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
       "line": 4,
-      "module": "sys",
+      "module": "pathlib",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
       "line": 5,
-      "module": "tempfile",
+      "module": "sys",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
       "line": 6,
-      "module": "time",
+      "module": "tempfile",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
       "line": 7,
+      "module": "time",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/packaging_smoke.py",
+      "line": 8,
       "module": "traceback",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 11,
+      "line": 12,
       "module": "otb_chess.services",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 16,
+      "line": 34,
       "module": "PySide6.QtCore",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 17,
+      "line": 35,
       "module": "PySide6.QtGui",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 18,
+      "line": 36,
       "module": "PySide6.QtWidgets",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 19,
+      "line": 37,
       "module": "OpenGL.GL",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 20,
+      "line": 38,
       "module": "otb_chess.ui.desktop_ui",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 21,
+      "line": 39,
+      "module": "otb_chess.ui.licenses_dialog",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/packaging_smoke.py",
+      "line": 40,
       "module": "otb_chess.chess_backend",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 22,
+      "line": 41,
+      "module": "otb_chess.services.bookmarks",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/packaging_smoke.py",
+      "line": 42,
+      "module": "otb_chess.services.bookmark_actions",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/packaging_smoke.py",
+      "line": 43,
+      "module": "otb_chess.services.lichess",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/packaging_smoke.py",
+      "line": 49,
+      "module": "otb_chess.services.puzzles",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/packaging_smoke.py",
+      "line": 50,
       "module": "otb_chess.version",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 60,
+      "line": 133,
       "module": "otb_chess.core.documents",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 65,
+      "line": 171,
       "module": "otb_chess.services",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 66,
+      "line": 172,
       "module": "otb_chess.services.wave_audio",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 75,
+      "line": 200,
       "module": "ctypes",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/packaging_smoke.py",
-      "line": 76,
+      "line": 201,
       "module": "ctypes",
       "scope": "runtime"
     },
@@ -1786,67 +1889,151 @@
     },
     {
       "file": "otb_chess/services/engine.py",
-      "line": 7,
-      "module": "pathlib",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 8,
-      "module": "copy",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 9,
-      "module": "logging",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 10,
-      "module": "sys",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 11,
-      "module": "threading",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 12,
-      "module": "time",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 28,
-      "module": "otb_chess.services.difficulty",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 102,
-      "module": "otb_chess.engine_identity",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 103,
-      "module": "otb_chess.services.settings",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/services/engine.py",
-      "line": 57,
+      "line": 6,
       "module": "otb_chess.services",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/engine.py",
-      "line": 139,
+      "line": 8,
+      "module": "pathlib",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 9,
+      "module": "copy",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 10,
+      "module": "logging",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 11,
+      "module": "sys",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 12,
+      "module": "threading",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 13,
+      "module": "time",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 57,
+      "module": "otb_chess.services.difficulty",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 130,
+      "module": "otb_chess.engine_identity",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 131,
+      "module": "otb_chess.services.settings",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 85,
+      "module": "otb_chess.services",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/engine.py",
+      "line": 159,
+      "module": "otb_chess.services",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 5,
+      "module": "__future__",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 7,
+      "module": "contextlib",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 8,
+      "module": "dataclasses",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 9,
+      "module": "datetime",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 10,
+      "module": "hashlib",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 11,
+      "module": "pathlib",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 12,
+      "module": "sqlite3",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 13,
+      "module": "time",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 15,
+      "module": "otb_chess.chess_backend",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 16,
+      "module": "otb_chess.chess_backend.openings",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 17,
+      "module": "otb_chess.chess_backend.position",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 18,
+      "module": "otb_chess.core.documents",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/game_history.py",
+      "line": 19,
       "module": "otb_chess.services",
       "scope": "runtime"
     },
@@ -1990,13 +2177,13 @@
     },
     {
       "file": "otb_chess/services/lichess.py",
-      "line": 650,
+      "line": 741,
       "module": "ctypes",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/lichess.py",
-      "line": 651,
+      "line": 742,
       "module": "ctypes",
       "scope": "runtime"
     },
@@ -2051,18 +2238,30 @@
     {
       "file": "otb_chess/services/position_evaluation.py",
       "line": 4,
+      "module": "os",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/position_evaluation.py",
+      "line": 5,
       "module": "threading",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/position_evaluation.py",
-      "line": 6,
+      "line": 7,
       "module": "otb_chess.chess_backend",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/position_evaluation.py",
-      "line": 7,
+      "line": 8,
+      "module": "otb_chess.core.move_classification",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/position_evaluation.py",
+      "line": 9,
       "module": "otb_chess.services",
       "scope": "runtime"
     },
@@ -2147,24 +2346,36 @@
     {
       "file": "otb_chess/services/puzzles.py",
       "line": 16,
+      "module": "urllib.parse",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/puzzles.py",
+      "line": 17,
       "module": "urllib.request",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/puzzles.py",
-      "line": 18,
+      "line": 19,
       "module": "otb_chess.chess_backend.position",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/puzzles.py",
-      "line": 19,
+      "line": 20,
       "module": "otb_chess.services",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/puzzles.py",
-      "line": 546,
+      "line": 549,
+      "module": "otb_chess.services.lichess",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/puzzles.py",
+      "line": 558,
       "module": "compression",
       "scope": "runtime"
     },
@@ -2260,19 +2471,25 @@
     },
     {
       "file": "otb_chess/services/settings.py",
-      "line": 200,
+      "line": 215,
       "module": "otb_chess.services.difficulty",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/settings.py",
-      "line": 209,
+      "line": 202,
+      "module": "otb_chess.services.engine",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/services/settings.py",
+      "line": 224,
       "module": "otb_chess.services.personalities",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/services/settings.py",
-      "line": 212,
+      "line": 227,
       "module": "otb_chess.services.difficulty",
       "scope": "runtime"
     },
@@ -2351,97 +2568,127 @@
     {
       "file": "otb_chess/ui/analysis_controller.py",
       "line": 10,
+      "module": "otb_chess.core.game_summary",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/analysis_controller.py",
+      "line": 15,
       "module": "otb_chess.core.move_classification",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 11,
+      "line": 23,
       "module": "otb_chess.engine_state",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 12,
+      "line": 24,
       "module": "otb_chess.services.settings",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 13,
+      "line": 25,
       "module": "otb_chess.ui.engine_analysis",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 14,
+      "line": 26,
       "module": "otb_chess.ui.interface_themes",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 24,
+      "line": 79,
       "module": "otb_chess.ui.evaluation_graph",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 534,
+      "line": 1075,
       "module": "otb_chess.ui.material",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 546,
+      "line": 1087,
       "module": "otb_chess.chess_backend.openings",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/analysis_controller.py",
-      "line": 329,
-      "module": "otb_chess.chess_backend.openings",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/ui/analysis_controller.py",
-      "line": 466,
+      "line": 997,
       "module": "time",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/bookmark_panel.py",
       "line": 2,
+      "module": "functools",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/bookmark_panel.py",
+      "line": 3,
       "module": "logging",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/bookmark_panel.py",
       "line": 4,
-      "module": "PySide6.QtCore",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/ui/bookmark_panel.py",
-      "line": 5,
-      "module": "PySide6.QtGui",
+      "module": "re",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/bookmark_panel.py",
       "line": 6,
+      "module": "PySide6.QtCore",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/bookmark_panel.py",
+      "line": 7,
+      "module": "PySide6.QtGui",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/bookmark_panel.py",
+      "line": 8,
       "module": "PySide6.QtWidgets",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/bookmark_panel.py",
-      "line": 10,
+      "line": 33,
+      "module": "otb_chess.bookmarks",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/bookmark_panel.py",
+      "line": 34,
+      "module": "otb_chess.chess_backend",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/bookmark_panel.py",
+      "line": 35,
+      "module": "otb_chess.services.bookmark_actions",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/bookmark_panel.py",
+      "line": 36,
       "module": "otb_chess.services.bookmarks",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/bookmark_panel.py",
-      "line": 11,
-      "module": "otb_chess.services.bookmark_actions",
+      "line": 37,
+      "module": "otb_chess.services.settings",
       "scope": "runtime"
     },
     {
@@ -2464,7 +2711,13 @@
     },
     {
       "file": "otb_chess/ui/chess_symbols.py",
-      "line": 84,
+      "line": 189,
+      "module": "otb_chess.services.difficulty",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/chess_symbols.py",
+      "line": 180,
       "module": "otb_chess.services.personalities",
       "scope": "runtime"
     },
@@ -2608,8 +2861,14 @@
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 809,
+      "line": 1145,
       "module": "otb_chess.services.lichess",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/desktop_ui.py",
+      "line": 1146,
+      "module": "otb_chess.ui.splash_screen",
       "scope": "runtime"
     },
     {
@@ -2620,73 +2879,97 @@
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 82,
+      "line": 81,
+      "module": "otb_chess.services.game_history",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/desktop_ui.py",
+      "line": 87,
       "module": "otb_chess.services.lichess",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 110,
+      "line": 119,
       "module": "otb_chess.ui.evaluation_graph",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 203,
+      "line": 221,
       "module": "otb_chess.ui.material",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 414,
+      "line": 385,
+      "module": "otb_chess.ui.evaluation_graph",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/desktop_ui.py",
+      "line": 387,
+      "module": "otb_chess.ui.game_review_panel",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/desktop_ui.py",
+      "line": 463,
       "module": "otb_chess.graphics.board_2d",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 423,
+      "line": 472,
       "module": "otb_chess.graphics.blindfold",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 464,
+      "line": 513,
       "module": "otb_chess.ui.bookmark_panel",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 466,
+      "line": 515,
       "module": "otb_chess.ui.puzzle_panel",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 469,
+      "line": 518,
       "module": "otb_chess.services.difficulty",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 523,
+      "line": 573,
       "module": "otb_chess.graphics.backgrounds",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 537,
+      "line": 587,
       "module": "otb_chess.services.audio",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 548,
+      "line": 598,
       "module": "otb_chess.ui.lichess_dialog",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_ui.py",
-      "line": 816,
+      "line": 849,
+      "module": "otb_chess.ui.game_history_dialog",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/desktop_ui.py",
+      "line": 1153,
       "module": "ctypes",
       "scope": "runtime"
     },
@@ -2776,13 +3059,13 @@
     },
     {
       "file": "otb_chess/ui/desktop_widgets.py",
-      "line": 226,
+      "line": 307,
       "module": "otb_chess.chess_backend",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/desktop_widgets.py",
-      "line": 272,
+      "line": 353,
       "module": "otb_chess.chess_backend",
       "scope": "runtime"
     },
@@ -2836,13 +3119,13 @@
     },
     {
       "file": "otb_chess/ui/engine_analysis.py",
-      "line": 5,
+      "line": 8,
       "module": "otb_chess.chess_backend.position",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/engine_analysis.py",
-      "line": 272,
+      "line": 351,
       "module": "time",
       "scope": "runtime"
     },
@@ -2932,43 +3215,43 @@
     },
     {
       "file": "otb_chess/ui/game_controller.py",
-      "line": 302,
+      "line": 313,
       "module": "otb_chess.core.documents",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/game_controller.py",
-      "line": 303,
+      "line": 314,
       "module": "otb_chess.services.puzzles",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/game_controller.py",
-      "line": 423,
+      "line": 436,
       "module": "otb_chess.services.bookmark_actions",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/game_controller.py",
-      "line": 259,
+      "line": 268,
       "module": "otb_chess.ui.bookmark_panel",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/game_controller.py",
-      "line": 271,
+      "line": 280,
       "module": "otb_chess.ui.puzzle_panel",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/game_controller.py",
-      "line": 416,
+      "line": 429,
       "module": "otb_chess.bookmarks",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/game_controller.py",
-      "line": 460,
+      "line": 473,
       "module": "otb_chess.services.bookmark_actions",
       "scope": "runtime"
     },
@@ -2976,6 +3259,114 @@
       "file": "otb_chess/ui/game_controller.py",
       "line": 45,
       "module": "otb_chess.bookmarks",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 5,
+      "module": "__future__",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 7,
+      "module": "pathlib",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 8,
+      "module": "re",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 9,
+      "module": "threading",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 10,
+      "module": "urllib.parse",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 11,
+      "module": "webbrowser",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 13,
+      "module": "PySide6.QtCore",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 14,
+      "module": "PySide6.QtGui",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 15,
+      "module": "PySide6.QtWidgets",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 34,
+      "module": "otb_chess.services.game_history",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 35,
+      "module": "otb_chess.services.lichess",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_history_dialog.py",
+      "line": 461,
+      "module": "otb_chess.ui.document_actions",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_review_panel.py",
+      "line": 5,
+      "module": "PySide6.QtCore",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_review_panel.py",
+      "line": 6,
+      "module": "PySide6.QtGui",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_review_panel.py",
+      "line": 7,
+      "module": "PySide6.QtWidgets",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_review_panel.py",
+      "line": 12,
+      "module": "otb_chess.core.game_summary",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_review_panel.py",
+      "line": 13,
+      "module": "otb_chess.core.move_classification",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/game_review_panel.py",
+      "line": 23,
+      "module": "otb_chess.ui.interface_themes",
       "scope": "runtime"
     },
     {
@@ -3142,55 +3533,55 @@
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 42,
-      "module": "otb_chess.ui.lichess_dialog",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/ui/lichess_controller.py",
-      "line": 358,
+      "line": 478,
       "module": "datetime",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 359,
+      "line": 479,
       "module": "otb_chess.services.lichess",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 457,
+      "line": 579,
       "module": "otb_chess.services.lichess",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 610,
+      "line": 732,
       "module": "otb_chess.services.lichess",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 216,
+      "line": 246,
       "module": "otb_chess.ui.lichess_dialog",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 597,
+      "line": 719,
       "module": "otb_chess.services.lichess",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 415,
+      "line": 73,
       "module": "dataclasses",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_controller.py",
-      "line": 321,
+      "line": 535,
+      "module": "dataclasses",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/lichess_controller.py",
+      "line": 404,
       "module": "dataclasses",
       "scope": "runtime"
     },
@@ -3256,13 +3647,19 @@
     },
     {
       "file": "otb_chess/ui/lichess_dialog.py",
-      "line": 364,
+      "line": 31,
+      "module": "otb_chess.ui.interface_themes",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/lichess_dialog.py",
+      "line": 368,
       "module": "otb_chess.services.lichess",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/lichess_dialog.py",
-      "line": 367,
+      "line": 371,
       "module": "otb_chess.services.lichess",
       "scope": "runtime"
     },
@@ -3436,44 +3833,86 @@
     },
     {
       "file": "otb_chess/ui/settings_dialogs.py",
-      "line": 238,
-      "module": "otb_chess.services.difficulty",
-      "scope": "runtime"
-    },
-    {
-      "file": "otb_chess/ui/settings_dialogs.py",
       "line": 251,
       "module": "otb_chess.services.difficulty",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/settings_dialogs.py",
-      "line": 292,
+      "line": 264,
       "module": "otb_chess.services.difficulty",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/settings_dialogs.py",
-      "line": 342,
+      "line": 305,
+      "module": "otb_chess.services.difficulty",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/settings_dialogs.py",
+      "line": 355,
       "module": "otb_chess.services",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/settings_dialogs.py",
-      "line": 596,
+      "line": 616,
       "module": "otb_chess.services.audio",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/settings_dialogs.py",
-      "line": 462,
+      "line": 475,
       "module": "otb_chess.services.difficulty",
       "scope": "runtime"
     },
     {
       "file": "otb_chess/ui/settings_dialogs.py",
-      "line": 417,
+      "line": 430,
       "module": "otb_chess.services.difficulty",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/settings_dialogs.py",
+      "line": 494,
+      "module": "otb_chess.services.engine",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/splash_screen.py",
+      "line": 5,
+      "module": "math",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/splash_screen.py",
+      "line": 6,
+      "module": "time",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/splash_screen.py",
+      "line": 8,
+      "module": "PySide6.QtCore",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/splash_screen.py",
+      "line": 9,
+      "module": "PySide6.QtGui",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/splash_screen.py",
+      "line": 18,
+      "module": "PySide6.QtWidgets",
+      "scope": "runtime"
+    },
+    {
+      "file": "otb_chess/ui/splash_screen.py",
+      "line": 20,
+      "module": "otb_chess.version",
       "scope": "runtime"
     },
     {
@@ -3846,6 +4285,18 @@
       "file": "tests/test_bookmark_ui.py",
       "line": 629,
       "module": "otb_chess.ui.desktop_ui",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_bookmark_ui.py",
+      "line": 672,
+      "module": "PySide6.QtWidgets",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_bookmark_ui.py",
+      "line": 673,
+      "module": "otb_chess.ui.interface_themes",
       "scope": "test"
     },
     {
@@ -4222,13 +4673,19 @@
     },
     {
       "file": "tests/test_clock_feedback.py",
-      "line": 69,
+      "line": 125,
+      "module": "PySide6.QtCore",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_clock_feedback.py",
+      "line": 161,
       "module": "PySide6.QtGui",
       "scope": "test"
     },
     {
       "file": "tests/test_clock_feedback.py",
-      "line": 112,
+      "line": 204,
       "module": "PySide6.QtGui",
       "scope": "test"
     },
@@ -4450,175 +4907,175 @@
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 549,
+      "line": 571,
       "module": "otb_chess.services.difficulty",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 577,
+      "line": 599,
       "module": "otb_chess.services.audio",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 578,
+      "line": 600,
       "module": "wave",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 614,
+      "line": 636,
       "module": "otb_chess.services.audio",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 655,
+      "line": 677,
       "module": "otb_chess.ui.position_setup",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 695,
+      "line": 717,
       "module": "otb_chess.ui.position_setup",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 729,
+      "line": 751,
       "module": "otb_chess.ui.position_setup",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 765,
+      "line": 787,
       "module": "otb_chess.ui.position_setup",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 803,
+      "line": 825,
       "module": "otb_chess.ui.position_setup",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 829,
+      "line": 851,
       "module": "otb_chess.core.evaluation",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 863,
+      "line": 885,
       "module": "math",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1325,
+      "line": 1347,
       "module": "otb_chess.graphics.board_2d",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1335,
+      "line": 1357,
       "module": "otb_chess.graphics.blindfold",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1336,
+      "line": 1358,
       "module": "otb_chess.ui.chess_symbols",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1508,
+      "line": 1530,
       "module": "otb_chess.ui.interface_themes",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1555,
+      "line": 1578,
       "module": "PySide6.QtGui",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1642,
+      "line": 1747,
       "module": "otb_chess.ui.desktop_ui",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1725,
+      "line": 1834,
       "module": "otb_chess.ui.desktop_ui",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1726,
+      "line": 1835,
       "module": "otb_chess.services",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1727,
+      "line": 1836,
       "module": "otb_chess.bookmarks",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1728,
+      "line": 1837,
       "module": "otb_chess.services.bookmark_actions",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1729,
+      "line": 1838,
       "module": "otb_chess.ui.chess_symbols",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1796,
+      "line": 1905,
       "module": "threading",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1797,
+      "line": 1906,
       "module": "otb_chess.ui.desktop_ui",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1798,
+      "line": 1907,
       "module": "PySide6.QtWidgets",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1929,
+      "line": 2038,
       "module": "otb_chess.services.difficulty",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 888,
+      "line": 910,
       "module": "OpenGL.GL",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1779,
+      "line": 1888,
       "module": "otb_chess.ui.desktop_ui",
       "scope": "test"
     },
     {
       "file": "tests/test_desktop_ui.py",
-      "line": 1745,
+      "line": 1854,
       "module": "PySide6.QtWidgets",
       "scope": "test"
     },
@@ -4690,38 +5147,92 @@
     },
     {
       "file": "tests/test_difficulty.py",
-      "line": 78,
+      "line": 79,
       "module": "otb_chess.services",
       "scope": "test"
     },
     {
       "file": "tests/test_difficulty.py",
-      "line": 98,
+      "line": 99,
       "module": "otb_chess.services",
       "scope": "test"
     },
     {
       "file": "tests/test_difficulty.py",
-      "line": 110,
+      "line": 111,
       "module": "otb_chess.services",
-      "scope": "test"
-    },
-    {
-      "file": "tests/test_difficulty.py",
-      "line": 122,
-      "module": "otb_chess.services.engine",
       "scope": "test"
     },
     {
       "file": "tests/test_difficulty.py",
       "line": 123,
+      "module": "otb_chess.services.engine",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_difficulty.py",
+      "line": 124,
       "module": "otb_chess.services.bookmarks",
       "scope": "test"
     },
     {
       "file": "tests/test_difficulty.py",
-      "line": 138,
+      "line": 139,
       "module": "otb_chess.services.engine",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 2,
+      "module": "__future__",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 4,
+      "module": "json",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 5,
+      "module": "pathlib",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 6,
+      "module": "shutil",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 7,
+      "module": "sys",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 8,
+      "module": "tempfile",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 9,
+      "module": "unittest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 13,
+      "module": "audit_dist",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_dist_audit.py",
+      "line": 14,
+      "module": "compile_native_modules",
       "scope": "test"
     },
     {
@@ -4870,20 +5381,44 @@
     },
     {
       "file": "tests/test_engine_analysis_ui.py",
-      "line": 749,
+      "line": 498,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_engine_analysis_ui.py",
+      "line": 541,
+      "module": "otb_chess.ui.interface_themes",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_engine_analysis_ui.py",
+      "line": 926,
       "module": "PySide6.QtCore",
       "scope": "test"
     },
     {
       "file": "tests/test_engine_analysis_ui.py",
-      "line": 750,
+      "line": 927,
       "module": "PySide6.QtGui",
       "scope": "test"
     },
     {
       "file": "tests/test_engine_analysis_ui.py",
-      "line": 751,
+      "line": 928,
       "module": "PySide6.QtWidgets",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_engine_analysis_ui.py",
+      "line": 1225,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_engine_analysis_ui.py",
+      "line": 1248,
+      "module": "otb_chess.core.documents",
       "scope": "test"
     },
     {
@@ -4936,7 +5471,7 @@
     },
     {
       "file": "tests/test_engine_features.py",
-      "line": 89,
+      "line": 91,
       "module": "sys",
       "scope": "test"
     },
@@ -4974,6 +5509,270 @@
       "file": "tests/test_external_runtime.py",
       "line": 8,
       "module": "tools",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_frozen_smoke.py",
+      "line": 2,
+      "module": "__future__",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_frozen_smoke.py",
+      "line": 4,
+      "module": "pathlib",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_frozen_smoke.py",
+      "line": 5,
+      "module": "sys",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_frozen_smoke.py",
+      "line": 6,
+      "module": "unittest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_frozen_smoke.py",
+      "line": 10,
+      "module": "run_frozen_smoke",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 1,
+      "module": "tempfile",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 2,
+      "module": "unittest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 3,
+      "module": "pathlib",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 4,
+      "module": "unittest.mock",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 6,
+      "module": "PySide6.QtCore",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 7,
+      "module": "PySide6.QtTest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 8,
+      "module": "PySide6.QtWidgets",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 10,
+      "module": "otb_chess.chess_backend",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 11,
+      "module": "otb_chess.engine_state",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 12,
+      "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 13,
+      "module": "otb_chess.services.game_history",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 14,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 15,
+      "module": "otb_chess.ui.desktop_ui",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 16,
+      "module": "otb_chess.ui.game_history_dialog",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_history.py",
+      "line": 17,
+      "module": "otb_chess.ui.interface_themes",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 1,
+      "module": "inspect",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 2,
+      "module": "unittest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 4,
+      "module": "otb_chess.chess_backend",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 5,
+      "module": "otb_chess.core.game_summary",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 18,
+      "module": "otb_chess.core.move_classification",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 26,
+      "module": "otb_chess.engine_state",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 336,
+      "module": "time",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_game_summary.py",
+      "line": 337,
+      "module": "otb_chess.core",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 3,
+      "module": "tempfile",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 4,
+      "module": "unittest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 5,
+      "module": "pathlib",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 6,
+      "module": "types",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 7,
+      "module": "unittest.mock",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 9,
+      "module": "PySide6.QtWidgets",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 11,
+      "module": "otb_chess.chess_backend",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 12,
+      "module": "otb_chess.chess_backend.position",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 13,
+      "module": "otb_chess.core.evaluation",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 14,
+      "module": "otb_chess.core.game",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 15,
+      "module": "otb_chess.engine_state",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 16,
+      "module": "otb_chess.graphics.rendering",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 17,
+      "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 18,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 19,
+      "module": "otb_chess.ui.desktop_ui",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_hustler_mode.py",
+      "line": 20,
+      "module": "otb_chess.ui.desktop_widgets",
       "scope": "test"
     },
     {
@@ -5253,6 +6052,54 @@
       "scope": "test"
     },
     {
+      "file": "tests/test_lichess.py",
+      "line": 2128,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_lichess.py",
+      "line": 2175,
+      "module": "io",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_lichess.py",
+      "line": 2176,
+      "module": "json",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_lichess.py",
+      "line": 2177,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_lichess.py",
+      "line": 2251,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_lichess.py",
+      "line": 2252,
+      "module": "otb_chess.ui.lichess_dialog",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_lichess.py",
+      "line": 2306,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_lichess.py",
+      "line": 2444,
+      "module": "otb_chess.services.lichess",
+      "scope": "test"
+    },
+    {
       "file": "tests/test_material.py",
       "line": 1,
       "module": "unittest",
@@ -5290,14 +6137,86 @@
     },
     {
       "file": "tests/test_move_classification.py",
-      "line": 18,
+      "line": 24,
       "module": "otb_chess.engine_state",
       "scope": "test"
     },
     {
       "file": "tests/test_move_classification.py",
-      "line": 19,
+      "line": 25,
       "module": "otb_chess_core",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 2,
+      "module": "__future__",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 4,
+      "module": "hashlib",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 5,
+      "module": "json",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 6,
+      "module": "os",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 7,
+      "module": "pathlib",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 8,
+      "module": "shutil",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 9,
+      "module": "subprocess",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 10,
+      "module": "sys",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 11,
+      "module": "tempfile",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 12,
+      "module": "unittest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 13,
+      "module": "unittest",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_native_compilation.py",
+      "line": 17,
+      "module": "compile_native_modules",
       "scope": "test"
     },
     {
@@ -6023,67 +6942,133 @@
     {
       "file": "tests/test_security_hardening.py",
       "line": 5,
-      "module": "pathlib",
+      "module": "os",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 6,
-      "module": "tempfile",
+      "module": "pathlib",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 7,
-      "module": "threading",
+      "module": "tempfile",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 8,
-      "module": "unittest",
+      "module": "threading",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 9,
-      "module": "urllib.request",
+      "module": "unittest",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 10,
-      "module": "unittest.mock",
+      "module": "types",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 11,
+      "module": "urllib.error",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 12,
-      "module": "otb_chess.chess_backend",
+      "module": "urllib.request",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 13,
-      "module": "otb_chess.chess_backend",
-      "scope": "test"
-    },
-    {
-      "file": "tests/test_security_hardening.py",
-      "line": 14,
-      "module": "otb_chess.services",
+      "module": "unittest.mock",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 15,
-      "module": "otb_chess.services",
+      "module": "PySide6.QtCore",
       "scope": "test"
     },
     {
       "file": "tests/test_security_hardening.py",
       "line": 16,
+      "module": "PySide6.QtWidgets",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 18,
+      "module": "otb_chess.chess_backend",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 19,
+      "module": "otb_chess.chess_backend",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 20,
+      "module": "otb_chess.chess_backend",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 21,
+      "module": "otb_chess.core.appearance",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 22,
       "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 23,
+      "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 24,
+      "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 25,
+      "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 26,
+      "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 27,
+      "module": "otb_chess.services",
+      "scope": "test"
+    },
+    {
+      "file": "tests/test_security_hardening.py",
+      "line": 28,
+      "module": "otb_chess.ui.desktop_widgets",
       "scope": "test"
     },
     {
@@ -6237,6 +7222,66 @@
       "scope": "tool"
     },
     {
+      "file": "tools/audit_dist.py",
+      "line": 9,
+      "module": "__future__",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 11,
+      "module": "argparse",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 12,
+      "module": "json",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 13,
+      "module": "pathlib",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 14,
+      "module": "sys",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 16,
+      "module": "pefile",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 23,
+      "module": "check_external_runtime",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 24,
+      "module": "compile_native_modules",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 25,
+      "module": "verify_bundled_engines",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/audit_dist.py",
+      "line": 117,
+      "module": "PyInstaller.archive.readers",
+      "scope": "tool"
+    },
+    {
       "file": "tools/audit_native_runtime.py",
       "line": 2,
       "module": "argparse",
@@ -6364,7 +7409,7 @@
     },
     {
       "file": "tools/build_native_runtime.py",
-      "line": 84,
+      "line": 100,
       "module": "pefile",
       "scope": "tool"
     },
@@ -6510,6 +7555,126 @@
       "file": "tools/check_lgpl_replacement.py",
       "line": 12,
       "module": "tempfile",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 7,
+      "module": "__future__",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 9,
+      "module": "argparse",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 10,
+      "module": "ast",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 11,
+      "module": "concurrent.futures",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 12,
+      "module": "getpass",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 13,
+      "module": "hashlib",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 14,
+      "module": "importlib.machinery",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 15,
+      "module": "json",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 16,
+      "module": "os",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 17,
+      "module": "pathlib",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 18,
+      "module": "re",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 19,
+      "module": "shutil",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 20,
+      "module": "subprocess",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 21,
+      "module": "sys",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 22,
+      "module": "sysconfig",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 212,
+      "module": "Cython.Compiler",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 213,
+      "module": "Cython.Compiler.Main",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 373,
+      "module": "pefile",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 415,
+      "module": "pefile",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/compile_native_modules.py",
+      "line": 459,
+      "module": "Cython",
       "scope": "tool"
     },
     {
@@ -7020,6 +8185,42 @@
       "file": "tools/probe_glfw.py",
       "line": 5,
       "module": "sys",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/run_frozen_smoke.py",
+      "line": 2,
+      "module": "__future__",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/run_frozen_smoke.py",
+      "line": 4,
+      "module": "argparse",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/run_frozen_smoke.py",
+      "line": 5,
+      "module": "json",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/run_frozen_smoke.py",
+      "line": 6,
+      "module": "pathlib",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/run_frozen_smoke.py",
+      "line": 7,
+      "module": "subprocess",
+      "scope": "tool"
+    },
+    {
+      "file": "tools/run_frozen_smoke.py",
+      "line": 8,
+      "module": "tempfile",
       "scope": "tool"
     },
     {

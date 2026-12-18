@@ -776,6 +776,7 @@ class AnalysisController:
                                 phase=entry.get("phase", "middlegame"),
                                 second_best_score=second_best_score,
                                 is_recapture=entry["is_recapture"],
+                                is_trivial_move=is_trivial,
                             )
                         )
                 label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
@@ -908,6 +909,7 @@ class AnalysisController:
                     phase=entry.get("phase", "middlegame"),
                     second_best_score=second_best_score,
                     is_recapture=entry["is_recapture"],
+                    is_trivial_move=is_trivial,
                 )
             )
         return compute_game_summary(reviewed_moves)
