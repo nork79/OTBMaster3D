@@ -260,3 +260,74 @@ class GameReviewEvaluatorTests(unittest.TestCase):
             while eng.quit.call_count == 0 and time.monotonic() < deadline:
                 time.sleep(.01)
             eng.quit.assert_called_once()
+
+    def test_rank_valid_deduplicates_identical_first_pv_moves(self):
+        from otb_chess_core import Move
+        pos = ChessPosition()
+        h = pos.history()
+        mv_e4 = Move(12, 28)
+        mv_d4 = Move(11, 27)
+        results = (
+            EngineEvaluation(h.final_fen, EngineScore(centipawns=120), 16, pv=(mv_e4,)),
+            EngineEvaluation(h.final_fen, EngineScore(centipawns=100), 15, pv=(mv_e4,)),
+            EngineEvaluation(h.final_fen, EngineScore(centipawns=20), 15, pv=(mv_d4,)),
+        )
+        ranked = GameReviewEvaluator._rank_valid(results, h.final_fen)
+        self.assertEqual(ranked.score, EngineScore(centipawns=120))
+        self.assertEqual(ranked.second_best_score, EngineScore(centipawns=20))
+
+    def test_refinement_skips_repeated_positions_non_adjacent_swings_and_uses_cached_pass1(self):
+        root_fen = "r4r1k/5p1p/8/6Q1/8/8/q5PP/6K1 w - - 0 35"
+        pos = ChessPosition(root_fen)
+        seq = ["g5f6", "h8g8", "f6g5", "g8h8", "g5f6", "h8g8", "f6g5"]
+        items = []
+        for idx in range(len(seq) + 1):
+            h = pos.history()
+            items.append(((h.root_fen, h.moves), h))
+            if idx < len(seq):
+                pos.apply(ChessPosition.parse_uci(seq[idx]))
+
+        # Every White position has a huge 49% gap; only the FIRST occurrence should enter Pass 2
+        pass1 = {
+            k: EngineEvaluation(
+                h.final_fen,
+                EngineScore(centipawns=0),
+                REVIEW_PASS1_DEPTH,
+                second_best_score=EngineScore(centipawns=-950 if h.final_fen.split()[1] == 'w' else None),
+            )
+            for k, h in items
+        }
+        candidates = GameReviewEvaluator._select_refinement_candidates(items, pass1)
+        cand_fen4 = [" ".join(h.final_fen.split()[:4]) for _, h in candidates]
+        self.assertEqual(len(cand_fen4), len(set(cand_fen4)))
+        # Repeated keys (indices >= 4) must not appear
+        self.assertNotIn(items[4][0], [k for k, _ in candidates])
+        self.assertNotIn(items[6][0], [k for k, _ in candidates])
+
+        # Non-adjacent items (0 and 3) must NOT produce a swing refinement candidate
+        non_adj_items = [items[0], items[3]]
+        non_adj_pass1 = {
+            items[0][0]: EngineEvaluation(items[0][1].final_fen, EngineScore(centipawns=500), 16),
+            items[3][0]: EngineEvaluation(items[3][1].final_fen, EngineScore(centipawns=-500), 16),
+        }
+        self.assertEqual(GameReviewEvaluator._select_refinement_candidates(non_adj_items, non_adj_pass1), [])
+
+        # Cached Pass 1 with empty `items` still runs Pass 2 when deep_refine=True (even for same signature)
+        pass2_calls = []
+
+        def analyse(history, **kwargs):
+            pass2_calls.append((history.final_fen, kwargs.get('depth')))
+            return (
+                EngineEvaluation(history.final_fen, EngineScore(centipawns=0), REVIEW_PASS2_DEPTH),
+                EngineEvaluation(history.final_fen, EngineScore(centipawns=-960), REVIEW_PASS2_DEPTH),
+            )
+
+        self.engine.analyse_variations.side_effect = analyse
+        self.evaluator.request_game(('sig_cached',), [], reverse=True, deep_refine=True, all_items=items[:2], cached_pass1=pass1)
+        collected = []
+        deadline = time.monotonic() + 3
+        while not collected and time.monotonic() < deadline:
+            collected.extend(self.evaluator.poll_all())
+            time.sleep(.01)
+        self.assertTrue(any(d == REVIEW_PASS2_DEPTH for _, d in pass2_calls))
+        self.assertTrue(collected)

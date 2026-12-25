@@ -38,6 +38,10 @@ def evaluate_position(board):
         return StaticEvaluation(0, "Draw — stalemate")
     if position.is_insufficient_material():
         return StaticEvaluation(0, "Draw — insufficient material")
+    if hasattr(board, "is_fifty_moves") and board.is_fifty_moves():
+        return StaticEvaluation(0, "Draw — fifty-move rule")
+    if position.is_repetition(3):
+        return StaticEvaluation(0, "Draw — threefold repetition")
 
     pieces = position.pieces()
     phase = min(24, sum(PHASE.get(piece.piece_type, 0) for piece in pieces.values())) / 24

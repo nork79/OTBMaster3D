@@ -1,6 +1,12 @@
 # Changelog
 
-## 2.4.4 - 2026-12-18
+## 2.4.4 - 2026-12-26
+
+- **Post-Game Move Annotation & Evaluation Audit Fixes (`core/move_classification.py`, `core/evaluation.py`, `core/game_summary.py`, `chess_backend/uci.py`, `services/position_evaluation.py`, `ui/analysis_controller.py`)**:
+  - Suppressed repeated `!` (Great) and `!!` (Brilliant) annotations on perpetual-check continuations and repeated board positions (`seen_positions` + consecutive draw-check guard), excluded them from sharpness weighting, and prevented forced single-legal moves from counting as `★ Best`.
+  - Added terminal 3-fold repetition and 50-move draw detection to `evaluate_position()` and fixed Hustler king-capture terminal scores (`Mate ±1`) so final drawn/won positions are scored accurately.
+  - Protected exact UCI `MultiPV` lines from higher-depth fail-high/fail-low bound overwrites and mixed-depth/duplicate `pv[0]` pairs, deduplicated `pv[0]` in `GameReviewEvaluator._rank_valid()`, skipped repeated/non-adjacent plies in Pass-2 refinement selection, and enabled Pass-2 refinement and `MultiPV` progress tracking even after earlier `EvaluationGraph` Pass-1 runs.
+  - Fixed `MISS` vs `BLUNDER` inversion (`+7.00 → +2.00` vs `+7.00 → 0.00`), classified winning stalemates as `??` Blunder, fixed non-`best_move` top-move gap comparisons (`before_win` instead of `second_win`), made `mate == 0` symmetric, expanded trivial-move/desperado/counter-capture guards, stopped post-book Polyglot transposition `Bk` tags, and added `"Best move (★)"` tooltips.
 
 - **Tier-2 Data-Driven Elo-Free & Time-Control-Free Game Rating (`core/game_summary.py`, `core/_rating_model.py`)**:
   - Replaced the hand-tuned heuristic formula inside `compute_game_summary()` with a two-stage pure-Python gradient-boosted tree ensemble calibrated to the FIDE/OTB Elo scale strictly from own-side board play (zero player/opponent Elo and zero Time Control features, zero new runtime dependencies, compiled natively to `.pyd` via Cython + MSVC `/LTCG`).

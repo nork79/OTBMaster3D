@@ -31,8 +31,17 @@ class StaticEvaluationTests(unittest.TestCase):
             ("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", "White wins — checkmate"),
             ("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", "Draw — stalemate"),
             ("7k/8/8/8/8/8/8/K7 w - - 0 1", "Draw — insufficient material"),
+            ("7k/8/8/8/8/8/P7/K5R1 w - - 100 60", "Draw — fifty-move rule"),
         ):
             self.assertEqual(evaluate_position(Board(fen)).text, result)
+
+    def test_threefold_repetition_is_draw(self):
+        board = Board("6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 40")
+        for uci in ("g1f1", "g8f8", "f1g1", "f8g8", "g1f1", "g8f8", "f1g1", "f8g8"):
+            board.push_uci(uci)
+        ev = evaluate_position(board)
+        self.assertEqual(ev.centipawns, 0)
+        self.assertEqual(ev.result, "Draw — threefold repetition")
 
 
 if __name__ == "__main__":

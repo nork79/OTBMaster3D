@@ -626,6 +626,7 @@ class UciTransport:
 
         white_to_move = _white_to_move_from_fen(history.final_fen)
         by_pv: dict[int, dict] = {}
+        exact_by_depth: dict[int, dict[int, dict]] = {}
         assert self._process.stdout is not None
         while True:
             raw = self._process.stdout.readline()
@@ -640,9 +641,27 @@ class UciTransport:
                 ponder = None
                 if len(parts) >= 4 and parts[2] == "ponder":
                     ponder = _parse_uci_move(parts[3])
-                ordered = [dict(by_pv[idx]) for idx in sorted(by_pv)]
-                for item in ordered:
-                    item.pop("_bound", None)
+                ordered = None
+                if multipv > 1 and exact_by_depth:
+                    need = min(multipv, len(by_pv)) if by_pv else multipv
+                    for d in sorted(exact_by_depth, reverse=True):
+                        snap = exact_by_depth[d]
+                        if len(snap) < need:
+                            continue
+                        if len(by_pv) >= 2:
+                            first_moves = [
+                                snap[idx]["pv"][0]
+                                for idx in sorted(snap)
+                                if snap[idx].get("pv")
+                            ]
+                            if first_moves and len(set(first_moves)) < min(2, len(snap)):
+                                continue
+                        ordered = [dict(snap[idx]) for idx in sorted(snap)]
+                        break
+                if ordered is None:
+                    ordered = [dict(by_pv[idx]) for idx in sorted(by_pv)]
+                    for item in ordered:
+                        item.pop("_bound", None)
                 return best, ponder, ordered
             if line.startswith("info "):
                 info_res = _parse_info_line(line, white_to_move)
@@ -650,20 +669,23 @@ class UciTransport:
                     continue
                 pv_idx, fields = info_res
                 prev = by_pv.get(pv_idx)
+                is_bound = fields.get("_bound", False)
                 if prev is None:
-                    by_pv[pv_idx] = dict(fields)
+                    merged = dict(fields)
                 else:
                     merged = dict(prev)
-                    # Preserve an exact non-bound score at the same depth over fail-high/low bounds.
-                    is_bound = fields.get("_bound", False)
-                    same_depth = fields.get("depth") == prev.get("depth")
+                    # Preserve an exact non-bound score over fail-high/low bounds at any depth.
                     for key, value in fields.items():
-                        if key in ("score", "pv") and is_bound and same_depth and "score" in prev and not prev.get("_bound"):
+                        if key in ("score", "pv") and is_bound and "score" in prev and not prev.get("_bound"):
                             continue
                         merged[key] = value
                     if not is_bound:
                         merged.pop("_bound", None)
-                    by_pv[pv_idx] = merged
+                by_pv[pv_idx] = merged
+                if not is_bound and "score" in fields and "depth" in fields:
+                    snap_item = dict(merged)
+                    snap_item.pop("_bound", None)
+                    exact_by_depth.setdefault(fields["depth"], {})[pv_idx] = snap_item
 
     def play(self, history, limit: SearchLimit) -> PlayResult:
         best, ponder, infos = self._run_search(history, limit, multipv=1)

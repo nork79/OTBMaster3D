@@ -20,6 +20,8 @@ from otb_chess.core.move_classification import (
     is_piece_sacrifice,
     is_trivial_great_move,
     material_balance,
+    score_to_mover_cp,
+    score_to_win_chance,
 )
 from otb_chess.engine_state import EngineScore
 from otb_chess_core import Move
@@ -348,7 +350,7 @@ class MoveClassificationTests(unittest.TestCase):
         self.assertFalse(is_piece_sacrifice(mutual_clean, after_mc, mv_mc, chess.WHITE))
 
         # Trapped piece desperado guard: cornered Ra8 captures a7 pawn with c8/b8 covered -> NOT a sacrifice
-        trapped_clean = chess.Board("R2rk3/p1n5/2n5/8/8/8/8/4K3 w - - 0 1")
+        trapped_clean = chess.Board("R1brk3/p7/1nn5/8/8/8/8/4K3 w - - 0 1")
         after_desp = trapped_clean.copy()
         mv_desp = chess.Move.from_uci("a8a7")
         after_desp.push(mv_desp)
@@ -406,6 +408,147 @@ class MoveClassificationTests(unittest.TestCase):
         self.assertIn("Brilliant (!!)", tip)
         self.assertIn("forced mate", tip)
         self.assertEqual(explain_move_classification(None, is_book=True), "Book move")
+        self.assertEqual(explain_move_classification(None, is_best=True), "Best move (★)")
+
+    def test_repetition_stalemate_miss_inversion_nonbest_gap_and_mate_zero(self):
+        best = Move(chess.E2, chess.E4)
+        other = Move(chess.D2, chess.D4)
+
+        # Repetition / perpetual-check continuation suppresses ! and !!
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=0), EngineScore(centipawns=0),
+            mover_is_white=True, ply=40, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=-950), legal_move_count=20,
+            is_repetition_move=True,
+        ))
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=0), EngineScore(centipawns=0),
+            mover_is_white=True, ply=40, played_move=best, best_move=best,
+            second_best_score=EngineScore(centipawns=-500), legal_move_count=20,
+            is_sacrifice=True, is_repetition_move=True,
+        ))
+
+        # Non-best move compares against before_win (best_move), not second_win
+        self.assertIsNone(classify_move(
+            EngineScore(centipawns=100), EngineScore(centipawns=105),
+            mover_is_white=True, ply=24, played_move=other, best_move=best,
+            second_best_score=EngineScore(centipawns=-100), legal_move_count=20,
+        ))
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=0), EngineScore(centipawns=250),
+                mover_is_white=True, ply=24, played_move=other, best_move=best,
+                second_best_score=EngineScore(centipawns=-100), legal_move_count=20,
+                is_sacrifice=True,
+            ),
+            BRILLIANT,
+        )
+
+        # Winning stalemate is BLUNDER (??), never MISS
+        self.assertEqual(
+            classify_move(
+                EngineScore(mate=1), EngineScore(centipawns=0),
+                mover_is_white=True, ply=60, played_move=other, best_move=best,
+                is_stalemate=True,
+            ),
+            BLUNDER,
+        )
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=800), EngineScore(centipawns=0),
+                mover_is_white=True, ply=60, played_move=other, best_move=best,
+                is_stalemate=True,
+            ),
+            BLUNDER,
+        )
+
+        # +7.00 -> +2.00 is MISS (✖), not a harsher BLUNDER than +7.00 -> 0.00
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=700), EngineScore(centipawns=200),
+                mover_is_white=True, ply=40, played_move=other, best_move=best,
+            ),
+            MISS,
+        )
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=700), EngineScore(centipawns=0),
+                mover_is_white=True, ply=40, played_move=other, best_move=best,
+            ),
+            MISS,
+        )
+
+        # mate == 0 is symmetric
+        self.assertEqual(score_to_win_chance(EngineScore(mate=0), True), 50.0)
+        self.assertEqual(score_to_win_chance(EngineScore(mate=0), False), 50.0)
+        self.assertEqual(score_to_mover_cp(EngineScore(mate=0), True), 0)
+        self.assertEqual(score_to_mover_cp(EngineScore(mate=0), False), 0)
+
+    def test_expanded_trivial_and_desperado_and_counter_capture_guards(self):
+        # 1. Rook fleeing pawn attack to safe square is trivial
+        rook_retreat = chess.Board("4k3/8/8/4p3/3R4/8/8/4K3 w - - 0 1")
+        mv_rr = chess.Move.from_uci("d4d3")
+        after_rr = rook_retreat.copy()
+        after_rr.push(mv_rr)
+        self.assertTrue(is_trivial_great_move(rook_retreat, after_rr, mv_rr, chess.WHITE, before_win=50.0))
+
+        # 2. Knight fleeing pawn attack to safe square is trivial
+        knight_retreat = chess.Board("4k3/8/8/4p3/3N4/8/8/4K3 w - - 0 1")
+        mv_nr = chess.Move.from_uci("d4f3")
+        after_nr = knight_retreat.copy()
+        after_nr.push(mv_nr)
+        self.assertTrue(is_trivial_great_move(knight_retreat, after_nr, mv_nr, chess.WHITE, before_win=50.0))
+
+        # 3. Queen fleeing knight attack to safe square is trivial
+        q_retreat = chess.Board("4k3/8/2n5/8/3Q4/8/8/4K3 w - - 0 1")
+        mv_qr = chess.Move.from_uci("d4d3")
+        after_qr = q_retreat.copy()
+        after_qr.push(mv_qr)
+        self.assertTrue(is_trivial_great_move(q_retreat, after_qr, mv_qr, chess.WHITE, before_win=50.0))
+
+        # 4. Free undefended piece capture WITH check (Qxd7+) is trivial
+        cap_check = chess.Board("8/3b1k2/8/8/8/8/8/3QK3 w - - 0 1")
+        mv_cc = chess.Move.from_uci("d1d7")
+        after_cc = cap_check.copy()
+        after_cc.push(mv_cc)
+        self.assertTrue(is_trivial_great_move(cap_check, after_cc, mv_cc, chess.WHITE, before_win=50.0))
+
+        # 5. Pawn capturing defended queen (dxe5 winning Q for p) is trivial
+        pxq = chess.Board("3rk3/8/8/4q3/3P4/8/8/4K3 w - - 0 1")
+        mv_pxq = chess.Move.from_uci("d4e5")
+        after_pxq = pxq.copy()
+        after_pxq.push(mv_pxq)
+        self.assertTrue(is_trivial_great_move(pxq, after_pxq, mv_pxq, chess.WHITE, before_win=50.0))
+
+        # 6. Capturing queen promotion when winning is trivial
+        cap_promo = chess.Board("3r2k1/2P5/8/8/8/8/8/4K3 w - - 0 1")
+        mv_cp = chess.Move.from_uci("c7d8q")
+        after_cp = cap_promo.copy()
+        after_cp.push(mv_cp)
+        self.assertTrue(is_trivial_great_move(cap_promo, after_cp, mv_cp, chess.WHITE, before_win=80.0))
+
+        # 7. King check evasion with <= 2 sane evasions + suicidal rook block (Kd1, Kf1, Re5) is trivial
+        evade3 = chess.Board("4r2k/8/8/R7/8/8/3P1P2/4K3 w - - 0 1")
+        mv_ev3 = chess.Move.from_uci("e1f1")
+        after_ev3 = evade3.copy()
+        after_ev3.push(mv_ev3)
+        self.assertEqual(evade3.legal_moves.count(), 3)
+        self.assertTrue(is_trivial_great_move(evade3, after_ev3, mv_ev3, chess.WHITE, before_win=50.0))
+
+        # 8. Trapped rook grabbing a defended bishop (all squares lost) is desperado, not sacrifice
+        trapped_r = chess.Board("R1brk3/b7/1nn5/8/8/8/8/4K3 w - - 0 1")
+        mv_tr = chess.Move.from_uci("a8a7")
+        after_tr = trapped_r.copy()
+        after_tr.push(mv_tr)
+        self.assertFalse(is_piece_sacrifice(trapped_r, after_tr, mv_tr, chess.WHITE))
+
+        # 9. Counter-capture equal trade on to_sq is NOT a sacrifice
+        # White Knight moves e2->d4 attacked by e5 pawn, while White pawn on e4 attacks Black Knight on d5 (equal trade)
+        counter_sq = chess.Board("4k3/8/8/3np3/4P3/8/4N3/4K3 w - - 0 1")
+        mv_cs = chess.Move.from_uci("e2d4")
+        after_cs = counter_sq.copy()
+        after_cs.push(mv_cs)
+        self.assertFalse(is_piece_sacrifice(counter_sq, after_cs, mv_cs, chess.WHITE))
 
 
 if __name__ == "__main__":

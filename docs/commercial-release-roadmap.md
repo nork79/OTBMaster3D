@@ -3,7 +3,7 @@
 > Engineering handoff specification for transitioning OTBMaster3D from `GPL-3.0-only` (`v1.9.5`) to a closed-source, paid Windows product (`v2.x`).
 > This is an engineering and packaging specification, not legal advice. Review final EULA, LGPLv3 compliance, and bundled engine distribution with software licensing counsel prior to sale.
 
-### Current Readiness Snapshot (audited 2026-12-18, `v2.4.4` on `commercial/2.0-dev`)
+### Current Readiness Snapshot (audited 2026-12-26, `v2.4.4` on `commercial/2.0-dev`)
 
 | Area | Status | Notes |
 |---|---|---|
@@ -94,7 +94,7 @@ Commercial model: **One-time purchase, perpetual installer (`OTBMaster3D-<ver>-S
 2. **Windows Authenticode Code Signing:**
    - Sign both `OTBMaster3D.exe` and `OTBMaster3D-<ver>-Setup.exe` (e.g., via Azure Trusted Signing or an EV/OV Authenticode certificate + timestamp server) inside `tools/build_installer.ps1` so Windows SmartScreen does not block paid downloads.
 3. **Final Release Build & QA:**
-   - Latest installer built: `installer-output/OTBMaster3D-2.4.4-Setup.exe` (`201,428,610` bytes, SHA-256 `9D850DD2EE344AD4870D7F9AEE833053C01AD81B4953A6DDB6896B9EFAC7B38E`, published as GitHub Release `v2.4.4`). Fix the minor `Help > About` `status_text` string in a subsequent release if desired.
+   - Latest installer built: `installer-output/OTBMaster3D-2.4.4-Setup.exe` (`201,520,605` bytes, SHA-256 `075904A2AF7B6BE6090D5EE448F98AFF1ED82AAEA6AB7FD85CB7DF428D2C0755`, published as GitHub Release `v2.4.4`). Fix the minor `Help > About` `status_text` string in a subsequent release if desired.
    - Run a clean-VM Windows 10/11 test (no Python, no VS Build Tools) covering install, first launch, splash screen, 3D/2D rendering, Stockfish/Fairy-Stockfish/Rodent IV, PGN/bookmarks/puzzles, Lichess login, and uninstall.
 4. **Legal & Ops Checklist:**
    - Complete legal counsel review of `EULA.txt`, LGPLv3 compliance, and bundled GPLv3 engine aggregate distribution.

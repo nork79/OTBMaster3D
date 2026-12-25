@@ -51,6 +51,18 @@ for raw in sys.stdin:
             mv = line.split("searchmoves", 1)[1].strip().split()[0]
             emit(f"info depth 10 seldepth 12 nodes 500 nps 1000 score cp 40 pv {mv}")
             emit(f"bestmove {mv}")
+        elif "movetime 700" in line:
+            # Higher-depth fail-high bound after exact lower depth must not clobber exact score
+            emit("info depth 10 multipv 1 score cp 42 pv e2e4 e7e5")
+            emit("info depth 10 multipv 2 score cp 15 pv d2d4 d7d5")
+            emit("info depth 11 multipv 1 score cp 150 lowerbound pv e2e4 c7c5")
+            emit("bestmove e2e4")
+        elif "movetime 800" in line:
+            # Mid-iteration PV swap at depth+1 leaves duplicate pv[0] across mixed depths
+            emit("info depth 10 multipv 1 score cp 50 pv e2e4 e7e5")
+            emit("info depth 10 multipv 2 score cp 10 pv d2d4 d7d5")
+            emit("info depth 11 multipv 1 score cp 55 pv d2d4 d7d5")
+            emit("bestmove d2d4")
         elif last_multipv >= 2 and last_side == "b":
             emit("info depth 12 multipv 1 score cp 75 pv e7e5 g1f3")
             emit("info depth 12 multipv 2 score mate -2 pv c7c5 d2d4 e7e8q")
@@ -204,6 +216,29 @@ class StandaloneUciTests(unittest.TestCase):
         # Unexpected subprocess exit during search raises RuntimeError cleanly
         with self.assertRaises(RuntimeError):
             engine._transport.play(start_history, uci.SearchLimit(time=0.5))
+
+    def test_multipv_bound_and_cross_depth_duplicate_protection(self):
+        transport = uci.UciTransport.popen([sys.executable, "-u", "-c", _FAKE_UCI_ENGINE])
+        engine = uci.Engine(transport)
+        self.addCleanup(engine.quit)
+        start_history = rules.snapshot_history(rules.Board())
+
+        # Depth 11 lowerbound must NOT overwrite exact depth 10 score
+        evals_bound = engine.analyse_variations(start_history, seconds=0.7, depth=0, multipv=2)
+        self.assertEqual(len(evals_bound), 2)
+        self.assertEqual(evals_bound[0].depth, 10)
+        self.assertEqual(evals_bound[0].score, EngineScore(centipawns=42))
+        self.assertEqual(evals_bound[1].depth, 10)
+        self.assertEqual(evals_bound[1].score, EngineScore(centipawns=15))
+
+        # Mid-iteration swap causing duplicate d2d4 at depth 11/10 falls back to exact depth 10 snapshot
+        evals_dup = engine.analyse_variations(start_history, seconds=0.8, depth=0, multipv=2)
+        self.assertEqual(len(evals_dup), 2)
+        self.assertEqual(evals_dup[0].depth, 10)
+        self.assertEqual(evals_dup[0].score, EngineScore(centipawns=50))
+        self.assertEqual(evals_dup[1].depth, 10)
+        self.assertEqual(evals_dup[1].score, EngineScore(centipawns=10))
+        self.assertNotEqual(evals_dup[0].pv[0], evals_dup[1].pv[0])
 
 
 if __name__ == "__main__":

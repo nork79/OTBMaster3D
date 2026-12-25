@@ -13,14 +13,17 @@ from otb_chess.core.game_summary import (
     compute_game_summary,
 )
 from otb_chess.core.move_classification import (
+    BRILLIANT,
+    GREAT,
     classify_move,
     explain_move_classification,
     hanging_ally_squares,
     is_piece_sacrifice,
-    is_trivial_great_move,
+    score_to_mover_cp,
     score_to_win_chance,
+    trivial_great_move_threshold,
 )
-from otb_chess.engine_state import EngineScore
+from otb_chess.engine_state import EngineEvaluation, EngineScore
 from otb_chess.services.settings import APP_DIR
 from otb_chess.ui.engine_analysis import MoveVariationsDialog
 from otb_chess.ui.interface_themes import THEMES
@@ -292,30 +295,51 @@ class AnalysisController:
             return
         self._game_review_signature = signature
         self._game_review_signature_multipv = want_multipv
+        self._game_review_require_multipv = want_multipv
         self._game_review_error = None
         is_hustler = bool(getattr(history_board, "hustler_mode", False))
         pos = ChessPosition(root_fen, hustler_mode=is_hustler)
+        all_items = []
         items = []
+        cached_pass1 = {}
         missing_any_score = False
         for index in range(len(history_board.move_stack) + 1):
             board = pos.legacy_board
             history = pos.history()
             key = (history.root_fen, history.moves)
-            if not evaluate_position(board).result and (
-                key not in self._stockfish_scores
-                or (want_multipv and key not in self._stockfish_multipv_keys)
-            ):
-                items.append((key, history))
-                if key not in self._stockfish_scores:
+            if not evaluate_position(board).result:
+                all_items.append((key, history))
+                needs_pass1 = (
+                    key not in self._stockfish_scores
+                    or (want_multipv and key not in self._stockfish_multipv_keys)
+                )
+                if needs_pass1:
+                    items.append((key, history))
                     missing_any_score = True
+                elif key in self._stockfish_multipv_keys:
+                    score_val, depth_val = self._stockfish_scores[key]
+                    best_mv = self._stockfish_best_moves.get(key)
+                    sec_score = self._stockfish_second_scores.get(key)
+                    cached_pass1[key] = EngineEvaluation(
+                        history.final_fen,
+                        score_val,
+                        depth=depth_val,
+                        pv=(best_mv,) if best_mv is not None else (),
+                        second_best_score=sec_score,
+                    )
             if index < len(history_board.move_stack):
                 pos.apply(chess.owned_move(history_board.move_stack[index]))
         self._game_review_expected_keys = {key for key, _ in items}
         self._game_review_completed_keys = set()
         self._game_review_waiting_for_scores = bool(items and missing_any_score)
-        if items:
+        if items or (want_multipv and all_items):
             self.game.game_review_evaluator.request_game(
-                signature, items, reverse=True, deep_refine=want_multipv
+                signature,
+                items,
+                reverse=True,
+                deep_refine=want_multipv,
+                all_items=all_items,
+                cached_pass1=cached_pass1,
             )
 
     def refresh_position_evaluation(self):
@@ -438,12 +462,22 @@ class AnalysisController:
         if scores_updated and not self.game.game_over and (review_visible or manual_review):
             self.refresh_game_review()
 
+    @staticmethod
+    def _terminal_engine_score(static_eval, is_mate, turn) -> EngineScore:
+        if is_mate:
+            return EngineScore(mate=-1 if turn == chess.WHITE else 1)
+        if static_eval.centipawns is None and static_eval.result:
+            lower = static_eval.result.lower()
+            if "white wins" in lower:
+                return EngineScore(mate=1)
+            if "black wins" in lower:
+                return EngineScore(mate=-1)
+        return EngineScore(centipawns=0)
+
     def _ply_eval_score(self, pos, key, *, allow_static_fallback: bool):
         static_eval = evaluate_position(pos.legacy_board)
         if static_eval.result:
-            if pos.is_checkmate():
-                return EngineScore(mate=-1 if pos.turn == chess.WHITE else 1)
-            return EngineScore(centipawns=0)
+            return self._terminal_engine_score(static_eval, pos.is_checkmate(), pos.turn)
         cached = self._stockfish_scores.get(key)
         if cached is not None:
             return cached[0]
@@ -470,6 +504,8 @@ class AnalysisController:
         rows = []
         phase_inputs = []
         san_history = []
+        in_book = is_standard_root
+        seen_positions = {" ".join(pos.fen().split()[:4])} if annotate else set()
         prev_move = None
         prev_was_capture = False
         prev_hanging_by_color = {chess.WHITE: frozenset(), chess.BLACK: frozenset()}
@@ -502,19 +538,29 @@ class AnalysisController:
                 legal_move_count = board_before.legal_moves.count()
                 is_recapture = prev_was_capture and prev_move is not None and owned_mv.to_square == prev_move.to_square
                 san_history.append(san_text)
-                is_book = is_standard_root and openings.is_book_move(
-                    board_before,
-                    owned_mv,
-                    books_root,
-                    san_history=san_history,
-                    prefixes=book_prefixes,
-                    ply=ply,
-                )
+                if in_book:
+                    is_book = openings.is_book_move(
+                        board_before,
+                        owned_mv,
+                        books_root,
+                        san_history=san_history,
+                        prefixes=book_prefixes,
+                        ply=ply,
+                    )
+                    if not is_book:
+                        in_book = False
+                else:
+                    is_book = False
                 details = pos.move_details(owned_mv)
                 pos.apply(owned_mv)
                 after_key = (root_fen, pos.moves)
                 after_eval = evaluate_position(pos.legacy_board)
                 after_is_mate = bool(after_eval.result and pos.is_checkmate())
+                after_is_stalemate = bool(after_eval.result and pos.is_stalemate())
+                gives_check = bool(pos.is_check())
+                after_rep_key = " ".join(pos.fen().split()[:4])
+                is_position_repeat = after_rep_key in seen_positions
+                seen_positions.add(after_rep_key)
                 sacrificed = is_piece_sacrifice(
                     board_before,
                     pos.legacy_board,
@@ -523,23 +569,10 @@ class AnalysisController:
                     previously_hanging_squares=prev_hanging_by_color[mover],
                 )
                 prev_hanging_by_color[mover] = hanging_ally_squares(pos.legacy_board, mover)
-                trivial_retreat = is_trivial_great_move(
-                    board_before, pos.legacy_board, owned_mv, mover, before_win=0.0
+                trivial_win_threshold = trivial_great_move_threshold(
+                    board_before, pos.legacy_board, owned_mv, mover
                 )
-                uncontested_queen_promo = bool(
-                    owned_mv.promotion == chess.QUEEN
-                    and not details.capture
-                    and not pos.legacy_board.is_attacked_by(not mover, owned_mv.to_square)
-                )
-                moved_piece = board_before.piece_at(owned_mv.from_square)
-                trivial_king_evasion = bool(
-                    board_before.is_check()
-                    and moved_piece is not None
-                    and moved_piece.piece_type == chess.KING
-                    and not details.capture
-                    and not pos.is_check()
-                )
-                is_tactical = details.capture or owned_mv.promotion is not None or pos.is_check()
+                is_tactical = details.capture or owned_mv.promotion is not None or gives_check
                 prev_move = owned_mv
                 prev_was_capture = details.capture
                 phase_inputs.append((board_before, ply, is_book))
@@ -551,15 +584,16 @@ class AnalysisController:
                     before_turn=mover,
                     after_eval=after_eval,
                     after_is_mate=after_is_mate,
+                    after_is_stalemate=after_is_stalemate,
                     after_turn=pos.turn,
+                    gives_check=gives_check,
+                    is_position_repeat=is_position_repeat,
                     legal_move_count=legal_move_count,
                     is_recapture=is_recapture,
                     is_book=is_book,
                     is_sacrifice=sacrificed,
                     is_tactical=is_tactical,
-                    trivial_retreat=trivial_retreat,
-                    uncontested_queen_promo=uncontested_queen_promo,
-                    trivial_king_evasion=trivial_king_evasion,
+                    trivial_win_threshold=trivial_win_threshold,
                 )
             else:
                 pos.apply(owned_mv)
@@ -575,15 +609,71 @@ class AnalysisController:
 
     def _cached_eval_score(self, key, static_eval, is_mate, turn, *, allow_static_fallback: bool):
         if static_eval.result:
-            if is_mate:
-                return EngineScore(mate=-1 if turn == chess.WHITE else 1)
-            return EngineScore(centipawns=0)
+            return self._terminal_engine_score(static_eval, is_mate, turn)
         cached = self._stockfish_scores.get(key)
         if cached is not None:
             return cached[0]
         if allow_static_fallback:
             return EngineScore(centipawns=static_eval.centipawns or 0)
         return None
+
+    @staticmethod
+    def _classify_static_entry(
+        entry,
+        before_score,
+        after_score,
+        best_move,
+        second_best_score,
+        prev_draw_check_by_color,
+    ):
+        mover = entry["mover"]
+        is_draw_check = bool(
+            entry.get("gives_check")
+            and abs(score_to_mover_cp(before_score, mover)) <= 30
+            and abs(score_to_mover_cp(after_score, mover)) <= 30
+        )
+        is_repetition_move = bool(
+            entry.get("is_position_repeat")
+            or (is_draw_check and prev_draw_check_by_color[mover])
+        )
+        prev_draw_check_by_color[mover] = is_draw_check
+        thresh = entry.get("trivial_win_threshold")
+        is_trivial = (
+            thresh is not None and score_to_win_chance(before_score, mover) >= thresh
+        )
+        classification = classify_move(
+            before_score,
+            after_score,
+            mover_is_white=mover,
+            ply=entry["ply"],
+            played_move=entry["owned_mv"],
+            best_move=best_move,
+            second_best_score=second_best_score,
+            legal_move_count=entry["legal_move_count"],
+            is_book=entry["is_book"],
+            is_recapture=entry["is_recapture"],
+            is_sacrifice=entry["is_sacrifice"],
+            is_tactical=entry["is_tactical"],
+            is_trivial_move=is_trivial,
+            is_repetition_move=is_repetition_move,
+            is_stalemate=entry.get("after_is_stalemate", False),
+        )
+        confirmed_best = (best_move is not None and entry["owned_mv"] == best_move)
+        reviewed = ReviewedMove(
+            ply=entry["ply"],
+            mover_is_white=mover,
+            before_score=before_score,
+            after_score=after_score,
+            classification=classification,
+            confirmed_best=confirmed_best,
+            is_book=entry["is_book"],
+            legal_move_count=entry["legal_move_count"],
+            phase=entry.get("phase", "middlegame"),
+            second_best_score=second_best_score,
+            is_recapture=entry["is_recapture"],
+            is_trivial_move=(is_trivial or is_repetition_move),
+        )
+        return classification, confirmed_best, reviewed
 
     def _apply_active_move_highlight(self, active_ply, palette):
         prev_ply = getattr(self, "_move_list_active_ply", None)
@@ -681,6 +771,7 @@ class AnalysisController:
             ply_coords = {}
             best_arrows = {}
             reviewed_moves = []
+            prev_draw_check_by_color = {chess.WHITE: False, chess.BLACK: False}
             seen_rows = set()
             last_row = -1
             last_column = None
@@ -712,6 +803,7 @@ class AnalysisController:
                 san_text = entry["san_text"]
                 owned_mv = entry["owned_mv"]
                 classification = None
+                confirmed_best = False
                 best_san = ""
                 best_move_candidate = None
                 if annotate:
@@ -737,56 +829,24 @@ class AnalysisController:
                                 best_move_candidate = (best_move.from_square, best_move.to_square)
                             best_san_cache[san_cache_key] = (best_san, best_move_candidate)
                     if before_score is not None and after_score is not None:
-                        is_trivial = bool(
-                            entry.get("trivial_retreat")
-                            or (
-                                entry.get("uncontested_queen_promo")
-                                and score_to_win_chance(before_score, entry["mover"]) >= 75.0
-                            )
-                            or (
-                                entry.get("trivial_king_evasion")
-                                and score_to_win_chance(before_score, entry["mover"]) >= 80.0
-                            )
+                        classification, confirmed_best, reviewed = self._classify_static_entry(
+                            entry, before_score, after_score, best_move, second_best_score,
+                            prev_draw_check_by_color,
                         )
-                        classification = classify_move(
-                            before_score,
-                            after_score,
-                            mover_is_white=entry["mover"],
-                            ply=ply,
-                            played_move=owned_mv,
-                            best_move=best_move,
-                            second_best_score=second_best_score,
-                            legal_move_count=entry["legal_move_count"],
-                            is_book=entry["is_book"],
-                            is_recapture=entry["is_recapture"],
-                            is_sacrifice=entry["is_sacrifice"],
-                            is_tactical=entry["is_tactical"],
-                            is_trivial_move=is_trivial,
-                        )
-                        reviewed_moves.append(
-                            ReviewedMove(
-                                ply=ply,
-                                mover_is_white=entry["mover"],
-                                before_score=before_score,
-                                after_score=after_score,
-                                classification=classification,
-                                confirmed_best=(best_move is not None and owned_mv == best_move),
-                                is_book=entry["is_book"],
-                                legal_move_count=entry["legal_move_count"],
-                                phase=entry.get("phase", "middlegame"),
-                                second_best_score=second_best_score,
-                                is_recapture=entry["is_recapture"],
-                                is_trivial_move=is_trivial,
-                            )
-                        )
+                        reviewed_moves.append(reviewed)
                 label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
                 color_key = classification.color if classification is not None else None
                 if classification is not None:
+                    alt_tip_score = (
+                        second_best_score
+                        if confirmed_best or classification not in (GREAT, BRILLIANT)
+                        else before_score
+                    )
                     tip = explain_move_classification(
                         classification,
                         before_score=before_score,
                         after_score=after_score,
-                        second_best_score=second_best_score,
+                        second_best_score=alt_tip_score,
                         mover_is_white=entry["mover"],
                         best_san=best_san,
                         is_book=entry["is_book"],
@@ -799,6 +859,11 @@ class AnalysisController:
                         explain_move_classification(
                             None,
                             is_book=bool(entry.get("is_book")),
+                            is_best=bool(
+                                confirmed_best
+                                and not entry.get("is_book")
+                                and entry.get("legal_move_count", 0) > 1
+                            ),
                         )
                         if annotate
                         else ""
@@ -856,6 +921,7 @@ class AnalysisController:
     def _compute_manual_review_summary(self, root_fen, move_stack, fallback):
         _, static_rows = self._build_static_move_rows(root_fen, move_stack, True)
         reviewed_moves = []
+        prev_draw_check_by_color = {chess.WHITE: False, chess.BLACK: False}
         for entry in static_rows:
             before_key = entry["before_key"]
             before_score = self._cached_eval_score(
@@ -870,48 +936,11 @@ class AnalysisController:
                 continue
             best_move = self._stockfish_best_moves.get(before_key)
             second_best_score = self._stockfish_second_scores.get(before_key)
-            is_trivial = bool(
-                entry.get("trivial_retreat")
-                or (
-                    entry.get("uncontested_queen_promo")
-                    and score_to_win_chance(before_score, entry["mover"]) >= 75.0
-                )
-                or (
-                    entry.get("trivial_king_evasion")
-                    and score_to_win_chance(before_score, entry["mover"]) >= 80.0
-                )
+            _, _, reviewed = self._classify_static_entry(
+                entry, before_score, after_score, best_move, second_best_score,
+                prev_draw_check_by_color,
             )
-            classification = classify_move(
-                before_score,
-                after_score,
-                mover_is_white=entry["mover"],
-                ply=entry["ply"],
-                played_move=entry["owned_mv"],
-                best_move=best_move,
-                second_best_score=second_best_score,
-                legal_move_count=entry["legal_move_count"],
-                is_book=entry["is_book"],
-                is_recapture=entry["is_recapture"],
-                is_sacrifice=entry["is_sacrifice"],
-                is_tactical=entry["is_tactical"],
-                is_trivial_move=is_trivial,
-            )
-            reviewed_moves.append(
-                ReviewedMove(
-                    ply=entry["ply"],
-                    mover_is_white=entry["mover"],
-                    before_score=before_score,
-                    after_score=after_score,
-                    classification=classification,
-                    confirmed_best=(best_move is not None and entry["owned_mv"] == best_move),
-                    is_book=entry["is_book"],
-                    legal_move_count=entry["legal_move_count"],
-                    phase=entry.get("phase", "middlegame"),
-                    second_best_score=second_best_score,
-                    is_recapture=entry["is_recapture"],
-                    is_trivial_move=is_trivial,
-                )
-            )
+            reviewed_moves.append(reviewed)
         return compute_game_summary(reviewed_moves)
 
     def _review_progress_for_signature(self, signature) -> tuple[int, int] | None:
@@ -921,7 +950,12 @@ class AnalysisController:
         if not expected:
             self._game_review_waiting_for_scores = False
             return None
-        missing = {k for k in expected if k not in self._stockfish_scores}
+        require_multipv = bool(getattr(self, "_game_review_require_multipv", False))
+        missing = {
+            k for k in expected
+            if k not in self._stockfish_scores
+            or (require_multipv and k not in self._stockfish_multipv_keys)
+        }
         if not missing:
             self._game_review_waiting_for_scores = False
             return None

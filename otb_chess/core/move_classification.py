@@ -41,6 +41,8 @@ MISS = MoveClassification("✖", "Miss", "#fbc02d")
 def score_to_win_chance(score: EngineScore, mover_is_white: bool) -> float:
     """Convert White-normalized EngineScore to mover win probability in [0, 100]."""
     if score.mate is not None:
+        if score.mate == 0:
+            return 50.0
         return 100.0 if (score.mate > 0) == mover_is_white else 0.0
     cp = int(score.centipawns or 0)
     if not mover_is_white:
@@ -52,6 +54,8 @@ def score_to_win_chance(score: EngineScore, mover_is_white: bool) -> float:
 def score_to_mover_cp(score: EngineScore, mover_is_white: bool) -> int:
     """Convert White-normalized EngineScore to mover centipawns (mate mapped to +-10000)."""
     if score.mate is not None:
+        if score.mate == 0:
+            return 0
         return 10000 if (score.mate > 0) == mover_is_white else -10000
     cp = int(score.centipawns or 0)
     return cp if mover_is_white else -cp
@@ -145,9 +149,12 @@ def hanging_ally_squares(board, mover: bool, *, min_loss: int = 120) -> frozense
 
 
 def _is_trapped_piece_desperado(board_before, move, mover: bool) -> bool:
-    """Return True if a trapped piece was already lost and merely grabbed a pawn before dying."""
+    """Return True if a trapped piece was already lost and had no safe escape square."""
     moved = board_before.piece_at(move.from_square)
-    if moved is None or MATERIAL_VALUES.get(moved.piece_type, 0) < 300:
+    if moved is None:
+        return False
+    moved_val = MATERIAL_VALUES.get(moved.piece_type, 0)
+    if moved_val < 300:
         return False
     captured = board_before.piece_at(move.to_square)
     if captured is not None:
@@ -155,8 +162,8 @@ def _is_trapped_piece_desperado(board_before, move, mover: bool) -> bool:
     elif board_before.is_en_passant(move):
         cap_val = MATERIAL_VALUES[chess.PAWN]
     else:
-        return False
-    if cap_val <= 0 or cap_val >= 300:
+        cap_val = 0
+    if cap_val >= moved_val - 119:
         return False
 
     fen_parts = board_before.fen().split()
@@ -171,9 +178,17 @@ def _is_trapped_piece_desperado(board_before, move, mover: bool) -> bool:
     for alt in board_before.legal_moves:
         if alt.from_square != move.from_square or alt == move:
             continue
+        alt_captured = board_before.piece_at(alt.to_square)
+        if alt_captured is not None:
+            alt_cap_val = MATERIAL_VALUES.get(alt_captured.piece_type, 0)
+        elif board_before.is_en_passant(alt):
+            alt_cap_val = MATERIAL_VALUES[chess.PAWN]
+        else:
+            alt_cap_val = 0
         after_alt = board_before.copy(stack=False)
         after_alt.push(alt)
-        if _see_loss_on_square(after_alt, alt.to_square) < 120:
+        alt_net_loss = _see_loss_on_square(after_alt, alt.to_square) - alt_cap_val
+        if alt_net_loss < 120:
             return False
     return True
 
@@ -229,8 +244,12 @@ def is_piece_sacrifice(
     promo_gain = (MATERIAL_VALUES.get(promo, 0) - MATERIAL_VALUES[chess.PAWN]) if promo is not None else 0
     move_gain = captured_val + promo_gain
 
-    if _hanging_net_loss(board_after, to_sq, mover, move_gain) >= 120:
-        if not _is_trapped_piece_desperado(board_before, move, mover):
+    to_net_loss = _hanging_net_loss(board_after, to_sq, mover, move_gain)
+    if to_net_loss >= 120:
+        if (
+            not _is_trapped_piece_desperado(board_before, move, mover)
+            and not _has_equal_counter_capture(board_after, to_sq, mover, to_net_loss)
+        ):
             return True
 
     for sq, piece in board_after.piece_map().items():
@@ -243,22 +262,25 @@ def is_piece_sacrifice(
     return False
 
 
-def is_trivial_great_move(board_before, board_after, move, mover: bool, *, before_win: float = 50.0) -> bool:
-    """Return True for obvious moves (free piece captures, forced check evasions, Q promos, pawn-chased Q retreats)."""
-    promo = getattr(move, "promotion", None)
+def trivial_great_move_threshold(board_before, board_after, move, mover: bool) -> float | None:
+    """Return the minimum `before_win` threshold at which `move` is trivial, or None."""
     is_cap = bool(board_before.is_capture(move))
-    if promo == chess.QUEEN and not is_cap and before_win >= 75.0:
-        if not board_after.is_attacked_by(not mover, move.to_square):
-            return True
-
-    if is_cap and not board_after.is_check():
+    if is_cap:
         captured = board_before.piece_at(move.to_square)
-        if (
-            captured is not None
-            and MATERIAL_VALUES.get(captured.piece_type, 0) >= 300
-            and not board_after.is_attacked_by(not mover, move.to_square)
-        ):
-            return True
+        if captured is not None:
+            cap_val = MATERIAL_VALUES.get(captured.piece_type, 0)
+            if cap_val >= 300 and (
+                not board_after.is_attacked_by(not mover, move.to_square)
+                or (cap_val - _see_loss_on_square(board_after, move.to_square)) >= 300
+            ):
+                return 0.0
+
+    promo = getattr(move, "promotion", None)
+    if promo == chess.QUEEN and (
+        not board_after.is_attacked_by(not mover, move.to_square)
+        or _see_loss_on_square(board_after, move.to_square) == 0
+    ):
+        return 75.0
 
     moved = board_before.piece_at(move.from_square)
     if (
@@ -268,17 +290,39 @@ def is_trivial_great_move(board_before, board_after, move, mover: bool, *, befor
         and not is_cap
         and not board_after.is_check()
     ):
-        if board_before.legal_moves.count() <= 2 or before_win >= 80.0:
-            return True
+        if board_before.legal_moves.count() <= 2:
+            return 0.0
+        sane_evasions = 0
+        for alt in board_before.legal_moves:
+            after_alt = board_before.copy(stack=False)
+            after_alt.push(alt)
+            alt_cap = board_before.piece_at(alt.to_square)
+            alt_cap_val = MATERIAL_VALUES.get(alt_cap.piece_type, 0) if alt_cap is not None else 0
+            if _see_loss_on_square(after_alt, alt.to_square) - alt_cap_val < 300:
+                sane_evasions += 1
+                if sane_evasions > 2:
+                    break
+        if sane_evasions <= 2:
+            return 0.0
+        return 80.0
 
-    if moved is not None and moved.piece_type == chess.QUEEN and not is_cap and not board_after.is_check():
-        attacked_by_pawn = any(
-            (att := board_before.piece_at(att_sq)) is not None and att.piece_type == chess.PAWN
-            for att_sq in board_before.attackers(not mover, move.from_square)
-        )
-        if attacked_by_pawn and _see_loss_on_square(board_after, move.to_square) == 0:
-            return True
-    return False
+    if moved is not None and not is_cap and not board_after.is_check():
+        moved_val = MATERIAL_VALUES.get(moved.piece_type, 0)
+        if moved_val >= 300:
+            attacked_by_lesser = any(
+                (att := board_before.piece_at(att_sq)) is not None
+                and 0 < MATERIAL_VALUES.get(att.piece_type, 0) < moved_val
+                for att_sq in board_before.attackers(not mover, move.from_square)
+            )
+            if attacked_by_lesser and _see_loss_on_square(board_after, move.to_square) == 0:
+                return 0.0
+    return None
+
+
+def is_trivial_great_move(board_before, board_after, move, mover: bool, *, before_win: float = 50.0) -> bool:
+    """Return True for obvious moves (free piece captures, forced check evasions, Q promos, safe retreats)."""
+    threshold = trivial_great_move_threshold(board_before, board_after, move, mover)
+    return threshold is not None and before_win >= threshold
 
 
 def _format_score_short(score: EngineScore, mover_is_white: bool) -> str:
@@ -298,13 +342,14 @@ def explain_move_classification(
     mover_is_white: bool = True,
     best_san: str = "",
     is_book: bool = False,
+    is_best: bool = False,
     is_sacrifice: bool = False,
 ) -> str:
     """Return a concise 1-line explanation tooltip for a move annotation."""
     if is_book and classification is None:
         return "Book move"
     if classification is None:
-        return ""
+        return "Best move (★)" if is_best else ""
     header = f"{classification.label} ({classification.symbol})"
     if classification == BRILLIANT:
         if after_score is not None and after_score.mate is not None and (after_score.mate > 0) == mover_is_white:
@@ -343,6 +388,8 @@ def classify_move(
     is_sacrifice: bool = False,
     is_tactical: bool = False,
     is_trivial_move: bool = False,
+    is_repetition_move: bool = False,
+    is_stalemate: bool = False,
 ) -> MoveClassification | None:
     """Classify a completed-game move using Stockfish 19 Expected Points & MultiPV=2 rules."""
     del ply, is_tactical  # Kept in signature for caller/test compatibility.
@@ -354,10 +401,11 @@ def classify_move(
 
     if not confirmed_best:
         if (
-            before_win >= 72.0
+            not is_stalemate
+            and before_win >= 72.0
             and win_drop >= 14.0
             and after_win >= 45.0
-            and (before_score.mate is not None or after_win <= 68.0)
+            and (before_score.mate is not None or after_win <= 75.0 or win_drop >= 20.0)
         ):
             return MISS
         if win_drop >= 20.0:
@@ -369,33 +417,38 @@ def classify_move(
         if win_drop >= 6.0:
             return INACCURACY
 
-    if is_book or (legal_move_count is not None and legal_move_count <= 1) or second_best_score is None:
+    if (
+        is_book
+        or is_repetition_move
+        or (legal_move_count is not None and legal_move_count <= 1)
+        or second_best_score is None
+    ):
         return None
 
     second_win = score_to_win_chance(second_best_score, mover_is_white)
-    played_is_top = confirmed_best or (
-        best_move is not None
-        and played_move is not None
-        and after_win >= before_win - 1.0
-        and after_win > second_win + 5.0
-    )
-    if not played_is_top:
-        return None
-    if confirmed_best and win_drop > 5.0:
-        return None
-
-    best_gap = (min(before_win, after_win) if confirmed_best else after_win) - second_win
+    if confirmed_best:
+        if win_drop > 5.0:
+            return None
+        alt_score = second_best_score
+        alt_win = second_win
+        best_gap = min(before_win, after_win) - alt_win
+    else:
+        if best_move is None or played_move is None or after_win <= before_win + 5.0:
+            return None
+        alt_score = before_score
+        alt_win = before_win
+        best_gap = after_win - alt_win
 
     is_mating_sac = (
         after_score.mate is not None
         and (after_score.mate > 0) == mover_is_white
-        and second_best_score.mate is None
-        and second_win < 88.0
+        and alt_score.mate is None
+        and alt_win < 88.0
     )
     if (
         (is_sacrifice or material_delta <= -120)
         and after_win >= 45.0
-        and (second_win < 80.0 or is_mating_sac)
+        and (alt_win < 80.0 or is_mating_sac)
         and best_gap >= 8.0
     ):
         return BRILLIANT
@@ -404,7 +457,7 @@ def classify_move(
         not is_recapture
         and not is_trivial_move
         and best_gap >= 15.0
-        and second_win < 80.0
+        and alt_win < 80.0
         and after_win >= 35.0
     ):
         return GREAT

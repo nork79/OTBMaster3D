@@ -355,6 +355,36 @@ class GameSummaryTests(unittest.TestCase):
         self.assertGreaterEqual(summary.white.estimated_rating, 1800)
         self.assertLess(dt_ms, 50.0)
 
+    def test_forced_move_not_counted_as_best_and_trivial_skips_sharp_weight(self):
+        from otb_chess.core.game_summary import compute_move_weights
+
+        forced = ReviewedMove(
+            1, True, EngineScore(centipawns=0), EngineScore(centipawns=0),
+            confirmed_best=True, legal_move_count=1,
+        )
+        normal_best = ReviewedMove(
+            3, True, EngineScore(centipawns=20), EngineScore(centipawns=20),
+            confirmed_best=True, legal_move_count=20,
+        )
+        summary = compute_game_summary([forced, normal_best])
+        self.assertEqual(summary.white.best, 1)
+
+        sharp_mv = ReviewedMove(
+            1, True, EngineScore(centipawns=0), EngineScore(centipawns=0),
+            confirmed_best=True, second_best_score=EngineScore(centipawns=-900),
+            is_trivial_move=False,
+        )
+        triv_mv = ReviewedMove(
+            1, True, EngineScore(centipawns=0), EngineScore(centipawns=0),
+            confirmed_best=True, second_best_score=EngineScore(centipawns=-900),
+            is_trivial_move=True,
+        )
+        w_sharp, _, sa_sharp = compute_move_weights([sharp_mv])
+        w_triv, _, sa_triv = compute_move_weights([triv_mv])
+        self.assertGreater(w_sharp[0], w_triv[0])
+        self.assertIsNotNone(sa_sharp)
+        self.assertIsNone(sa_triv)
+
 
 if __name__ == "__main__":
     unittest.main()

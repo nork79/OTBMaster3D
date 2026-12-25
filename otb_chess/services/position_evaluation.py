@@ -188,16 +188,25 @@ class GameReviewEvaluator(_BaseEvaluator):
     def __init__(self, idle_timeout: float | None = 3.0):
         super().__init__(idle_timeout=idle_timeout)
         self._signature = None
+        self._signature_deep_refine = False
         self._results = deque()
 
-    def request_game(self, signature, items, *, reverse: bool = False, deep_refine: bool = False):
+    def request_game(
+        self, signature, items, *, reverse: bool = False, deep_refine: bool = False,
+        all_items=None, cached_pass1=None,
+    ):
         items = tuple(items)
+        all_items_t = tuple(all_items) if all_items is not None else items
+        cached_map = dict(cached_pass1) if cached_pass1 else {}
         with self._condition:
-            if self._closed or not items or signature == self._signature:
+            if self._closed or (not items and not (deep_refine and all_items_t)):
+                return
+            if signature == self._signature and (not deep_refine or self._signature_deep_refine):
                 return
             self._signature = signature
+            self._signature_deep_refine = bool(deep_refine)
             self._results.clear()
-            self._pending = (signature, items, bool(reverse), bool(deep_refine))
+            self._pending = (signature, items, bool(reverse), bool(deep_refine), all_items_t, cached_map)
             self._stop()
             self._ensure_thread_locked()
             self._condition.notify()
@@ -205,6 +214,7 @@ class GameReviewEvaluator(_BaseEvaluator):
     def clear(self):
         with self._condition:
             self._signature = None
+            self._signature_deep_refine = False
             self._pending = None
             self._results.clear()
             self._stop()
@@ -227,17 +237,39 @@ class GameReviewEvaluator(_BaseEvaluator):
             _valid_eval(None, expected_fen)
         white_to_move = (expected_fen.split()[1] == 'w')
         valid.sort(key=lambda item: _rank_score(item.score, white_to_move), reverse=True)
-        info = valid[0]
-        if len(valid) >= 2:
-            info = replace(info, second_best_score=valid[1].score)
+        deduped = []
+        seen_first_moves = set()
+        for item in valid:
+            first_mv = item.pv[0] if item.pv else None
+            if first_mv is not None:
+                if first_mv in seen_first_moves:
+                    continue
+                seen_first_moves.add(first_mv)
+            deduped.append(item)
+        info = deduped[0]
+        if len(deduped) >= 2:
+            info = replace(info, second_best_score=deduped[1].score)
         return info
 
     @staticmethod
     def _select_refinement_candidates(items, pass1_by_key) -> list[tuple]:
         priorities: dict = {}
         history_by_key = {key: history for key, history in items}
+        fen4_by_key: dict = {}
+        seen_fen4: set[str] = set()
+        repeated_keys: set = set()
 
         for key, history in items:
+            fen4 = " ".join(history.final_fen.split()[:4])
+            fen4_by_key[key] = fen4
+            if fen4 in seen_fen4:
+                repeated_keys.add(key)
+            else:
+                seen_fen4.add(fen4)
+
+        for key, history in items:
+            if key in repeated_keys:
+                continue
             info = pass1_by_key.get(key)
             if info is None or info.second_best_score is None:
                 continue
@@ -250,7 +282,9 @@ class GameReviewEvaluator(_BaseEvaluator):
 
         for idx in range(len(items) - 1):
             key0, hist0 = items[idx]
-            key1, _ = items[idx + 1]
+            key1, hist1 = items[idx + 1]
+            if hist0.root_fen != hist1.root_fen or len(hist1.moves) != len(hist0.moves) + 1:
+                continue
             info0 = pass1_by_key.get(key0)
             info1 = pass1_by_key.get(key1)
             if info0 is None or info1 is None:
@@ -262,11 +296,23 @@ class GameReviewEvaluator(_BaseEvaluator):
             mate_flip = (info0.score.mate is not None) != (info1.score.mate is not None)
             if swing >= 12.0 or mate_flip:
                 weight = max(swing, 25.0 if mate_flip else 0.0)
-                priorities[key0] = max(priorities.get(key0, 0.0), weight)
-                priorities[key1] = max(priorities.get(key1, 0.0), weight)
+                if key0 not in repeated_keys:
+                    priorities[key0] = max(priorities.get(key0, 0.0), weight)
+                if key1 not in repeated_keys:
+                    priorities[key1] = max(priorities.get(key1, 0.0), weight)
 
         ranked_keys = sorted(priorities, key=lambda k: priorities[k], reverse=True)
-        return [(key, history_by_key[key]) for key in ranked_keys[:REVIEW_PASS2_MAX_CANDIDATES]]
+        selected = []
+        used_fen4: set[str] = set()
+        for key in ranked_keys:
+            fen4 = fen4_by_key[key]
+            if fen4 in used_fen4:
+                continue
+            used_fen4.add(fen4)
+            selected.append((key, history_by_key[key]))
+            if len(selected) >= REVIEW_PASS2_MAX_CANDIDATES:
+                break
+        return selected
 
     def _run(self):
         try:
@@ -278,11 +324,11 @@ class GameReviewEvaluator(_BaseEvaluator):
                         return
                     if self._pending is None:
                         continue
-                    signature, items, reverse, deep_refine = self._pending
+                    signature, items, reverse, deep_refine, all_items, cached_pass1 = self._pending
                     self._pending = None
 
                 iter_items = tuple(reversed(items)) if reverse else items
-                pass1_by_key = {}
+                pass1_by_key = dict(cached_pass1)
                 pass1_failed = False
                 threads = _review_threads()
 
@@ -331,7 +377,7 @@ class GameReviewEvaluator(_BaseEvaluator):
                 if pass1_failed or not deep_refine:
                     continue
 
-                candidates = self._select_refinement_candidates(items, pass1_by_key)
+                candidates = self._select_refinement_candidates(all_items or items, pass1_by_key)
                 for key, history in candidates:
                     with self._condition:
                         if self._closed:

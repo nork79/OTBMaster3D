@@ -208,7 +208,7 @@ def compute_move_weights(moves: list[ReviewedMove]) -> tuple[list[float], float,
             stdev = 0.0
         v = max(1.0, min(2.6, 1.0 + stdev / 12.0))
 
-        if m.second_best_score is not None:
+        if m.second_best_score is not None and not m.is_trivial_move:
             gap = max(0.0, bw - score_to_win_chance(m.second_best_score, m.mover_is_white))
             sh = 1.0 + min(1.5, gap / 18.0)
             if gap >= 8.0 and 15.0 <= bw <= 85.0:
@@ -768,6 +768,7 @@ def _summarize_side(moves: list[ReviewedMove]) -> PlayerSummary:
             phase_moves[PHASE_OPENING].append(item)
             phase_accs[PHASE_OPENING].append(100.0)
 
+        forced = item.legal_move_count is not None and item.legal_move_count <= 1
         if item.classification is not None:
             sym = item.classification.symbol
             if sym in plies_by_symbol:
@@ -784,11 +785,10 @@ def _summarize_side(moves: list[ReviewedMove]) -> PlayerSummary:
                 misses += 1
             elif sym == BLUNDER.symbol:
                 blunders += 1
-        elif item.confirmed_best and not sound_book:
+        elif item.confirmed_best and not sound_book and not forced:
             best += 1
             plies_by_symbol[BEST.symbol].append(item.ply)
 
-        forced = item.legal_move_count is not None and item.legal_move_count <= 1
         if not sound_book and not forced:
             scored_moves.append(item)
             scored_accs.append(acc)
