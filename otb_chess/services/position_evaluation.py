@@ -16,7 +16,7 @@ REVIEW_PASS1_HASH_MB = 128
 REVIEW_PASS2_SECONDS = 1.20
 REVIEW_PASS2_DEPTH = 20
 REVIEW_PASS2_MULTIPV = 3
-REVIEW_PASS2_MAX_CANDIDATES = 8
+REVIEW_PASS2_MAX_CANDIDATES = 12
 
 
 def _review_threads() -> int:
@@ -271,10 +271,14 @@ class GameReviewEvaluator(_BaseEvaluator):
             if key in repeated_keys:
                 continue
             info = pass1_by_key.get(key)
-            if info is None or info.second_best_score is None:
+            if info is None:
                 continue
             mover_is_white = (history.final_fen.split()[1] == 'w')
             bw = score_to_win_chance(info.score, mover_is_white)
+            if info.depth is not None and info.depth < 12 and 8.0 <= bw <= 92.0:
+                priorities[key] = max(priorities.get(key, 0.0), 16.0 + (12 - info.depth))
+            if info.second_best_score is None:
+                continue
             sw = score_to_win_chance(info.second_best_score, mover_is_white)
             gap = bw - sw
             if gap >= 7.0 and sw < 82.0:
@@ -294,8 +298,13 @@ class GameReviewEvaluator(_BaseEvaluator):
             w1 = score_to_win_chance(info1.score, mover_is_white)
             swing = abs(w0 - w1)
             mate_flip = (info0.score.mate is not None) != (info1.score.mate is not None)
-            if swing >= 12.0 or mate_flip:
-                weight = max(swing, 25.0 if mate_flip else 0.0)
+            meaningful_mate_flip = mate_flip and (
+                swing >= 8.0
+                or (info0.score.mate is None and min(w0, 100.0 - w0) >= 8.0)
+                or (info1.score.mate is None and min(w1, 100.0 - w1) >= 8.0)
+            )
+            if swing >= 10.0 or meaningful_mate_flip:
+                weight = max(swing, 25.0 if meaningful_mate_flip else 0.0)
                 if key0 not in repeated_keys:
                     priorities[key0] = max(priorities.get(key0, 0.0), weight)
                 if key1 not in repeated_keys:

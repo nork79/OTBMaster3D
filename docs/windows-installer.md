@@ -3,8 +3,8 @@
 The commercial Windows installer targets **Windows 10 or later (x64)** and is built with **Python 3.13**, **Cython 3.3.2**, **MSVC 2022 (`cl` / `link` with `/LTCG` + Control Flow Guard)**, **PyInstaller 6.22.3 (`-OO`)**, and **Inno Setup 6.4.3**.
 Users do not need Python or build tools installed separately.
 
-- **Latest installer release:** [`OTBMaster3D-2.4.4-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4) (`201,520,605` bytes)
-- **SHA-256:** `075904A2AF7B6BE6090D5EE448F98AFF1ED82AAEA6AB7FD85CB7DF428D2C0755`
+- **Latest installer release:** [`OTBMaster3D-2.4.4-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4) (`201,476,972` bytes)
+- **SHA-256:** `B605CE478FAD7FD7DBBA806D3C1B629FC7D592D8DD201E1A0AD9DA42975F22B8`
 
 Version-specific installer assets and validation belong to their matching GitHub release on [OTBMaster3D Releases](https://github.com/nork79/OTBMaster3D/releases); always verify clean-VM installation/upgrade/uninstall before shipping a release externally.
 

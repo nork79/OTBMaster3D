@@ -550,6 +550,146 @@ class MoveClassificationTests(unittest.TestCase):
         after_cs.push(mv_cs)
         self.assertFalse(is_piece_sacrifice(counter_sq, after_cs, mv_cs, chess.WHITE))
 
+    def test_exchange_win_trivial_and_miss_and_mistake_blunder_calibration(self):
+        best = Move(chess.E2, chess.E4)
+        other = Move(chess.D2, chess.D4)
+
+        # Exchange win capture (Bxe1 taking rook defended by f3 knight, net SEE +170 cp) is trivial
+        exch_pos = chess.Board("4k3/8/8/8/1b6/5N2/8/4R1K1 b - - 0 17")
+        mv_exch = chess.Move.from_uci("b4e1")
+        after_exch = exch_pos.copy()
+        after_exch.push(mv_exch)
+        self.assertTrue(is_trivial_great_move(exch_pos, after_exch, mv_exch, chess.BLACK, before_win=70.0))
+
+        # Pawn capturing defended minor piece (dxe5 winning N for P, net SEE +220 cp) is trivial
+        pxn_pos = chess.Board("3rk3/8/8/4n3/3P4/8/8/4K3 w - - 0 1")
+        mv_pxn = chess.Move.from_uci("d4e5")
+        after_pxn = pxn_pos.copy()
+        after_pxn.push(mv_pxn)
+        self.assertTrue(is_trivial_great_move(pxn_pos, after_pxn, mv_pxn, chess.WHITE, before_win=60.0))
+
+        # Defended equal trade (Bxc6 defended by pawn, net SEE -10 cp) is NOT trivial
+        trade_pos = chess.Board("4k3/1p6/2n5/1B6/8/8/8/4K3 w - - 0 1")
+        mv_trade = chess.Move.from_uci("b5c6")
+        after_trade = trade_pos.copy()
+        after_trade.push(mv_trade)
+        self.assertFalse(is_trivial_great_move(trade_pos, after_trade, mv_trade, chess.WHITE, before_win=50.0))
+
+        # Moderate missed tactical edge (+150 -> -60 for White, -150 -> +60 for Black) -> MISS
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=150), EngineScore(centipawns=-60),
+                mover_is_white=True, ply=30, played_move=other, best_move=best,
+            ),
+            MISS,
+        )
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=-150), EngineScore(centipawns=60),
+                mover_is_white=False, ply=30, played_move=other, best_move=best,
+            ),
+            MISS,
+        )
+
+        # Missed deep win (+830 -> +350) -> MISS
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=830), EngineScore(centipawns=350),
+                mover_is_white=True, ply=24, played_move=other, best_move=best,
+            ),
+            MISS,
+        )
+
+        # Failed punishment right after opponent's blunder (opponent_errored=True, +780 -> +420) -> MISS
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=780), EngineScore(centipawns=420),
+                mover_is_white=True, ply=26, played_move=other, best_move=best,
+                opponent_errored=True,
+            ),
+            MISS,
+        )
+
+        # MISTAKE vs BLUNDER calibration with Expected Points k=0.00368208
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=30), EngineScore(centipawns=-165),
+                mover_is_white=True, ply=15, played_move=other, best_move=best,
+            ),
+            MISTAKE,
+        )
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=50), EngineScore(centipawns=-200),
+                mover_is_white=True, ply=31, played_move=other, best_move=best,
+            ),
+            BLUNDER,
+        )
+
+    def test_attacking_sacrifice_at_equal_or_deficit_material_and_tooltip(self):
+        best = Move(chess.E2, chess.E4)
+        other = Move(chess.D2, chess.D4)
+
+        # Attacking piece sacrifice when down a pawn (-100 cp) that stays winning (11... Rxe2+ pattern) -> BRILLIANT
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=-890),
+                EngineScore(centipawns=-786),
+                mover_is_white=False,
+                ply=22,
+                played_move=other,
+                best_move=best,
+                second_best_score=EngineScore(centipawns=-786),
+                legal_move_count=30,
+                is_sacrifice=True,
+                mover_material_before=-100,
+            ),
+            BRILLIANT,
+        )
+
+        # True "win-more" sacrifice when already ahead by a rook (+500 cp) -> NOT Brilliant
+        self.assertIsNone(
+            classify_move(
+                EngineScore(centipawns=-890),
+                EngineScore(centipawns=-786),
+                mover_is_white=False,
+                ply=22,
+                played_move=other,
+                best_move=best,
+                second_best_score=EngineScore(centipawns=-786),
+                legal_move_count=30,
+                is_sacrifice=True,
+                mover_material_before=500,
+            )
+        )
+
+        # Speculative non-winning sacrifice (0 -> -25) when equal in material -> NOT Brilliant
+        self.assertIsNone(
+            classify_move(
+                EngineScore(centipawns=0),
+                EngineScore(centipawns=-25),
+                mover_is_white=True,
+                ply=18,
+                played_move=other,
+                best_move=best,
+                second_best_score=EngineScore(centipawns=-25),
+                legal_move_count=30,
+                is_sacrifice=True,
+                mover_material_before=0,
+            )
+        )
+
+        # Tooltip omits confusing "2nd best" comparison when sacrifice is slightly below alt
+        tip = explain_move_classification(
+            BRILLIANT,
+            after_score=EngineScore(centipawns=-804),
+            second_best_score=EngineScore(centipawns=-957),
+            mover_is_white=False,
+            is_sacrifice=True,
+        )
+        self.assertEqual(tip, "Brilliant (!!) · Strong piece sacrifice (+8.04)")
+        self.assertNotIn("2nd best", tip)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ def run(report_path):
 
         from PySide6.QtCore import Qt, QTimer, qVersion
         from PySide6.QtGui import QIcon
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QStyle
         from OpenGL.GL import glGetError, GL_NO_ERROR
         from otb_chess.ui.desktop_ui import MainWindow, configure_graphics
         from otb_chess.ui.licenses_dialog import licence_documents
@@ -92,6 +92,9 @@ def run(report_path):
                 menus = [action.text() for action in window.menuBar().actions()]
                 assert menus[:2] == ["File", "Game"], menus
                 assert not app.windowIcon().isNull(), "Application icon missing"
+                assert app.style().styleHint(QStyle.StyleHint.SH_EtchDisabledText) == 0, (
+                    "Disabled text etching must be suppressed to avoid doubled fonts"
+                )
 
                 # Commercial EULA & standalone GPLv3 engine notices.
                 assert (settings.APP_DIR / "EULA.txt").is_file(), "EULA.txt missing"

@@ -21,7 +21,8 @@ from otb_chess.services.settings import APP_DIR, BOOK_DIR, ENGINE_DIR
 from otb_chess.ui.analysis_controller import AnalysisController
 from otb_chess.ui.chess_symbols import chat_icon, engine_icon, lock_icon, reset_icon
 from otb_chess.ui.desktop_widgets import (
-    BoardWidget, ClockCard, DesktopGame, FullWidthTabWidget, STYLE, Value, configure_graphics,
+    BoardWidget, ClockCard, DesktopGame, FullWidthTabWidget, STYLE, Value,
+    configure_graphics, install_no_etch_style,
 )
 from otb_chess.ui.document_actions import DocumentActions
 from otb_chess.ui.engine_analysis import EngineAnalysisWindow
@@ -70,6 +71,7 @@ class MainWindow(
 
     def __init__(self, lichess_params=None):
         super().__init__()
+        install_no_etch_style()
         self.setWindowTitle(f"OTBMaster3D v{__version__}")
         self.setMinimumSize(760, 560)
         self.setStyleSheet(STYLE)
@@ -1147,6 +1149,7 @@ def run(argv=None):
     lichess_params, remaining = parse_cli_login_args(sys.argv[1:] if argv is None else argv)
     configure_graphics()
     app = QApplication.instance() or QApplication([sys.argv[0], *remaining])
+    install_no_etch_style(app)
     app.setApplicationName("OTBMaster3D")
     app.setWindowIcon(QIcon(str(APP_DIR / "assets" / "app-icon.ico")))
     if sys.platform == "win32":

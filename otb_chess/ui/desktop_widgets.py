@@ -8,8 +8,8 @@ from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-    QSizePolicy, QTabBar, QTabWidget, QVBoxLayout,
+    QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox,
+    QProxyStyle, QPushButton, QSizePolicy, QStyle, QTabBar, QTabWidget, QVBoxLayout,
 )
 
 from otb_chess.chess_backend import rules as chess
@@ -737,6 +737,29 @@ class FullWidthTabWidget(QTabWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.tabBar().updateGeometry()
+
+
+class NoEtchProxyStyle(QProxyStyle):
+    """Disable legacy Windows etched-text doubling on disabled widgets."""
+
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.StyleHint.SH_EtchDisabledText:
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
+
+
+def install_no_etch_style(app=None):
+    """Wrap the active Qt style when it etches disabled text (legacy Windows style)."""
+    app = app or QApplication.instance()
+    if app is None:
+        return
+    current = app.style()
+    if current is None or current.styleHint(QStyle.StyleHint.SH_EtchDisabledText) == 0:
+        return
+    base_name = current.objectName()
+    proxy = NoEtchProxyStyle(base_name) if base_name else NoEtchProxyStyle()
+    app._otb_no_etch_style = proxy
+    app.setStyle(proxy)
 
 
 def configure_graphics():

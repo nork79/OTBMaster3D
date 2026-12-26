@@ -331,3 +331,34 @@ class GameReviewEvaluatorTests(unittest.TestCase):
             time.sleep(.01)
         self.assertTrue(any(d == REVIEW_PASS2_DEPTH for _, d in pass2_calls))
         self.assertTrue(collected)
+
+    def test_refinement_skips_garbage_time_mate_flip_and_rescues_shallow_eval(self):
+        pos = ChessPosition()
+        items = []
+        seq = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"]
+        for idx in range(len(seq) + 1):
+            h = pos.history()
+            items.append(((h.root_fen, h.moves), h))
+            if idx < len(seq):
+                pos.apply(ChessPosition.parse_uci(seq[idx]))
+
+        # items[0]: shallow depth=8 eval=-200 with no second_best_score (MUST be rescued)
+        # items[1]->items[2]: middlegame swing +30 -> -200 (White perspective) (MUST be selected)
+        # items[3], items[4]: quiet equal/decisive buffer
+        # items[5]->items[6]: decisive -950 -> M-3 garbage-time mate flip (must NOT be selected)
+        pass1 = {
+            items[0][0]: EngineEvaluation(items[0][1].final_fen, EngineScore(centipawns=-200), 8),
+            items[1][0]: EngineEvaluation(items[1][1].final_fen, EngineScore(centipawns=30), 16),
+            items[2][0]: EngineEvaluation(items[2][1].final_fen, EngineScore(centipawns=-200), 16),
+            items[3][0]: EngineEvaluation(items[3][1].final_fen, EngineScore(centipawns=-200), 16),
+            items[4][0]: EngineEvaluation(items[4][1].final_fen, EngineScore(centipawns=-950), 16),
+            items[5][0]: EngineEvaluation(items[5][1].final_fen, EngineScore(centipawns=-950), 16),
+            items[6][0]: EngineEvaluation(items[6][1].final_fen, EngineScore(mate=-3), 16),
+        }
+        candidates = GameReviewEvaluator._select_refinement_candidates(items, pass1)
+        cand_keys = {k for k, _ in candidates}
+        self.assertIn(items[0][0], cand_keys)
+        self.assertIn(items[1][0], cand_keys)
+        self.assertIn(items[2][0], cand_keys)
+        self.assertNotIn(items[5][0], cand_keys)
+        self.assertNotIn(items[6][0], cand_keys)

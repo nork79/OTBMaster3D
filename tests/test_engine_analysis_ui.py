@@ -303,8 +303,8 @@ class EngineAnalysisTests(unittest.TestCase):
         # ply 9 (5. Nxe5): Great move (!) -> non-book, non-recapture only move (+250 vs 2nd best 0cp -> +250)
         # ply 10 (5... Qd4): Inaccuracy (?!) -> ~8.0% drop (+250 -> +360)
         # ply 11 (6. Nf3): Mistake (?) -> ~13.3% drop (+360 -> +190, after_win=70.2% > 68%)
-        # ply 12 (6... Qxe4+): Blunder (??) -> ~20.3% drop (+190 -> +500)
-        # ply 13 (7. Qe2): Miss (✖) -> missed win (+500 -> +50), best was Kf1
+        # ply 12 (6... Qxe4+): Blunder (??) -> ~21.5% drop (+190 -> +550)
+        # ply 13 (7. Qe2): Miss (✖) -> missed win (+550 -> +50), best was Kf1
         ply_evals = [
             (EngineScore(centipawns=20), moves_list[0], EngineScore(centipawns=15)),    # before ply 1
             (EngineScore(centipawns=25), moves_list[1], EngineScore(centipawns=20)),    # before ply 2
@@ -318,7 +318,7 @@ class EngineAnalysisTests(unittest.TestCase):
             (EngineScore(centipawns=250), rules.owned_move(chess.Move.from_uci('f7f6')), EngineScore(centipawns=260)),   # before ply 10 (5... Qd4 -> ?!)
             (EngineScore(centipawns=360), rules.owned_move(chess.Move.from_uci('b1c3')), EngineScore(centipawns=370)),   # before ply 11 (6. Nf3 -> ?)
             (EngineScore(centipawns=190), rules.owned_move(chess.Move.from_uci('f7f5')), EngineScore(centipawns=200)),   # before ply 12 (6... Qxe4+ -> ??)
-            (EngineScore(centipawns=500), rules.owned_move(chess.Move.from_uci('e1f1')), EngineScore(centipawns=510)),   # before ply 13 (7. Qe2 -> Miss)
+            (EngineScore(centipawns=550), rules.owned_move(chess.Move.from_uci('e1f1')), EngineScore(centipawns=560)),   # before ply 13 (7. Qe2 -> Miss)
             (EngineScore(centipawns=50), None, None),                                   # after ply 13
         ]
 
@@ -649,6 +649,74 @@ class EngineAnalysisTests(unittest.TestCase):
         w.refresh_moves()
         self.assertEqual(rp.stack.currentIndex(), 1)
         self.assertFalse(rp.live_progress_widget.isVisible())
+
+    def test_game_review_disabled_row_has_no_etched_font_doubling(self):
+        from PySide6.QtWidgets import QStyle
+        from otb_chess.core.game_summary import GameSummary, PlayerSummary
+        from otb_chess.ui.desktop_widgets import STYLE, install_no_etch_style
+        from otb_chess.ui.game_review_panel import GameReviewPanel
+        from otb_chess.ui.interface_themes import themed_stylesheet
+
+        app = self.qt
+        previous_style = app.style().objectName()
+        previous_proxy = getattr(app, '_otb_no_etch_style', None)
+        try:
+            def render_brilliant_row(style_name, apply_fix=False):
+                app.setStyle(style_name)
+                if apply_fix:
+                    install_no_etch_style(app)
+                panel = GameReviewPanel(self.window)
+                panel.setStyleSheet(themed_stylesheet(STYLE, 'Dark'))
+                panel.resize(290, 560)
+                w_sum = PlayerSummary(
+                    accuracy=95.0, estimated_rating=2200, acpl=15.0, evaluated_moves=10,
+                    brilliant=0, great=0, best=8, book=2, inaccuracies=0, mistakes=0,
+                    misses=0, blunders=0, opening_accuracy=100.0, middlegame_accuracy=90.0,
+                    endgame_accuracy=None, plies_by_symbol={},
+                )
+                b_sum = PlayerSummary(
+                    accuracy=95.0, estimated_rating=2200, acpl=15.0, evaluated_moves=10,
+                    brilliant=0, great=0, best=8, book=2, inaccuracies=0, mistakes=0,
+                    misses=0, blunders=0, opening_accuracy=100.0, middlegame_accuracy=90.0,
+                    endgame_accuracy=None, plies_by_symbol={},
+                )
+                panel.set_summary(
+                    GameSummary(white=w_sum, black=b_sum, key_moments=(), total_reviewed_plies=20),
+                    evaluating=False, has_moves=True, online_active=False,
+                )
+                panel.show()
+                app.processEvents()
+                btn = panel.quality_rows['brilliant'][0]
+                self.assertFalse(btn.isEnabled())
+                img = btn.grab().toImage()
+                panel.close()
+                panel.deleteLater()
+                return img
+
+            fusion_img = render_brilliant_row('Fusion')
+            app.setStyle('Windows')
+            self.assertEqual(app.style().styleHint(QStyle.StyleHint.SH_EtchDisabledText), 1)
+            install_no_etch_style(app)
+            self.assertEqual(app.style().styleHint(QStyle.StyleHint.SH_EtchDisabledText), 0)
+
+            fixed_img = render_brilliant_row('Windows', apply_fix=True)
+            self.assertEqual(app.style().styleHint(QStyle.StyleHint.SH_EtchDisabledText), 0)
+            self.assertEqual(fixed_img.size(), fusion_img.size())
+            diff = sum(
+                1
+                for y in range(fixed_img.height())
+                for x in range(fixed_img.width())
+                if fixed_img.pixel(x, y) != fusion_img.pixel(x, y)
+            )
+            self.assertEqual(diff, 0)
+        finally:
+            if previous_style:
+                app.setStyle(previous_style)
+            if previous_proxy is not None:
+                app._otb_no_etch_style = previous_proxy
+            elif hasattr(app, '_otb_no_etch_style'):
+                delattr(app, '_otb_no_etch_style')
+            app.processEvents()
 
     def test_preview_never_changes_live_board_pgn_clocks_or_saved_position(self):
         g = self.game

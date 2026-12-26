@@ -2,7 +2,12 @@
 
 ## 2.4.4 - 2026-12-26
 
+- **Game Review Disabled-Text Font-Doubling Fix (`ui/desktop_widgets.py`, `ui/desktop_ui.py`, `ui/game_review_panel.py`, `packaging_smoke.py`)**:
+  - Added `NoEtchProxyStyle` / `install_no_etch_style()` to return `0` for `QStyle.StyleHint.SH_EtchDisabledText`, eliminating legacy Windows etched-text doubling over `"Brilliant"` and disabled count labels (`0`) in `GameReviewPanel` when the frozen build omits Qt style plugins and falls back to `Windows` style.
+  - Added a frozen smoke-test assertion confirming `SH_EtchDisabledText == 0` and a regression test checking pixel-exact parity with `Fusion`.
+
 - **Post-Game Move Annotation & Evaluation Audit Fixes (`core/move_classification.py`, `core/evaluation.py`, `core/game_summary.py`, `chess_backend/uci.py`, `services/position_evaluation.py`, `ui/analysis_controller.py`)**:
+  - Added `classification_win_chance()` Expected Points scaling (`_CLASSIFICATION_SIGMOID_K = 0.00368208`, clamped `±1200` cp) with refined `MISS`/`MISTAKE`/opponent-error thresholds, lowered the trivial non-safe capture SEE threshold to `150` cp, passed `opponent_errored` and `mover_material_before` into `classify_move()`, refined `BRILLIANT` tooltip text when the top-move gap is under `6.0` points, and prioritized meaningful mate flips in Pass-2 refinement selection.
   - Suppressed repeated `!` (Great) and `!!` (Brilliant) annotations on perpetual-check continuations and repeated board positions (`seen_positions` + consecutive draw-check guard), excluded them from sharpness weighting, and prevented forced single-legal moves from counting as `★ Best`.
   - Added terminal 3-fold repetition and 50-move draw detection to `evaluate_position()` and fixed Hustler king-capture terminal scores (`Mate ±1`) so final drawn/won positions are scored accurately.
   - Protected exact UCI `MultiPV` lines from higher-depth fail-high/fail-low bound overwrites and mixed-depth/duplicate `pv[0]` pairs, deduplicated `pv[0]` in `GameReviewEvaluator._rank_valid()`, skipped repeated/non-adjacent plies in Pass-2 refinement selection, and enabled Pass-2 refinement and `MultiPV` progress tracking even after earlier `EvaluationGraph` Pass-1 runs.

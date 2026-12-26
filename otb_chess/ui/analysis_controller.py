@@ -13,12 +13,15 @@ from otb_chess.core.game_summary import (
     compute_game_summary,
 )
 from otb_chess.core.move_classification import (
+    BLUNDER,
     BRILLIANT,
     GREAT,
+    MISTAKE,
     classify_move,
     explain_move_classification,
     hanging_ally_squares,
     is_piece_sacrifice,
+    material_balance,
     score_to_mover_cp,
     score_to_win_chance,
     trivial_great_move_threshold,
@@ -561,6 +564,7 @@ class AnalysisController:
                 after_rep_key = " ".join(pos.fen().split()[:4])
                 is_position_repeat = after_rep_key in seen_positions
                 seen_positions.add(after_rep_key)
+                mover_material_before = material_balance(board_before, mover)
                 sacrificed = is_piece_sacrifice(
                     board_before,
                     pos.legacy_board,
@@ -592,6 +596,7 @@ class AnalysisController:
                     is_recapture=is_recapture,
                     is_book=is_book,
                     is_sacrifice=sacrificed,
+                    mover_material_before=mover_material_before,
                     is_tactical=is_tactical,
                     trivial_win_threshold=trivial_win_threshold,
                 )
@@ -625,6 +630,8 @@ class AnalysisController:
         best_move,
         second_best_score,
         prev_draw_check_by_color,
+        *,
+        opponent_errored: bool = False,
     ):
         mover = entry["mover"]
         is_draw_check = bool(
@@ -657,6 +664,8 @@ class AnalysisController:
             is_trivial_move=is_trivial,
             is_repetition_move=is_repetition_move,
             is_stalemate=entry.get("after_is_stalemate", False),
+            opponent_errored=opponent_errored,
+            mover_material_before=entry.get("mover_material_before"),
         )
         confirmed_best = (best_move is not None and entry["owned_mv"] == best_move)
         reviewed = ReviewedMove(
@@ -772,6 +781,7 @@ class AnalysisController:
             best_arrows = {}
             reviewed_moves = []
             prev_draw_check_by_color = {chess.WHITE: False, chess.BLACK: False}
+            prev_classification = None
             seen_rows = set()
             last_row = -1
             last_column = None
@@ -832,8 +842,14 @@ class AnalysisController:
                         classification, confirmed_best, reviewed = self._classify_static_entry(
                             entry, before_score, after_score, best_move, second_best_score,
                             prev_draw_check_by_color,
+                            opponent_errored=(prev_classification in (MISTAKE, BLUNDER)),
                         )
+                        prev_classification = classification
                         reviewed_moves.append(reviewed)
+                    else:
+                        prev_classification = None
+                else:
+                    prev_classification = None
                 label_text = f"{san_text} {classification.symbol}" if classification is not None else san_text
                 color_key = classification.color if classification is not None else None
                 if classification is not None:
@@ -922,6 +938,7 @@ class AnalysisController:
         _, static_rows = self._build_static_move_rows(root_fen, move_stack, True)
         reviewed_moves = []
         prev_draw_check_by_color = {chess.WHITE: False, chess.BLACK: False}
+        prev_classification = None
         for entry in static_rows:
             before_key = entry["before_key"]
             before_score = self._cached_eval_score(
@@ -933,13 +950,16 @@ class AnalysisController:
                 entry["after_turn"], allow_static_fallback=fallback,
             )
             if before_score is None or after_score is None:
+                prev_classification = None
                 continue
             best_move = self._stockfish_best_moves.get(before_key)
             second_best_score = self._stockfish_second_scores.get(before_key)
-            _, _, reviewed = self._classify_static_entry(
+            classification, _, reviewed = self._classify_static_entry(
                 entry, before_score, after_score, best_move, second_best_score,
                 prev_draw_check_by_color,
+                opponent_errored=(prev_classification in (MISTAKE, BLUNDER)),
             )
+            prev_classification = classification
             reviewed_moves.append(reviewed)
         return compute_game_summary(reviewed_moves)
 

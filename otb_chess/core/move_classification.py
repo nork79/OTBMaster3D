@@ -38,6 +38,9 @@ BOOK = MoveClassification("Bk", "Book", "#b08968")
 MISS = MoveClassification("✖", "Miss", "#fbc02d")
 
 
+_CLASSIFICATION_SIGMOID_K = 0.00368208
+
+
 def score_to_win_chance(score: EngineScore, mover_is_white: bool) -> float:
     """Convert White-normalized EngineScore to mover win probability in [0, 100]."""
     if score.mate is not None:
@@ -49,6 +52,19 @@ def score_to_win_chance(score: EngineScore, mover_is_white: bool) -> float:
         cp = -cp
     cp = max(-1200, min(1200, cp))
     return 100.0 / (1.0 + math.exp(-0.0045 * cp))
+
+
+def classification_win_chance(score: EngineScore, mover_is_white: bool) -> float:
+    """Convert White-normalized EngineScore to mover Expected Points in [0, 100]."""
+    if score.mate is not None:
+        if score.mate == 0:
+            return 50.0
+        return 100.0 if (score.mate > 0) == mover_is_white else 0.0
+    cp = int(score.centipawns or 0)
+    if not mover_is_white:
+        cp = -cp
+    cp = max(-1200, min(1200, cp))
+    return 100.0 / (1.0 + math.exp(-_CLASSIFICATION_SIGMOID_K * cp))
 
 
 def score_to_mover_cp(score: EngineScore, mover_is_white: bool) -> int:
@@ -271,7 +287,7 @@ def trivial_great_move_threshold(board_before, board_after, move, mover: bool) -
             cap_val = MATERIAL_VALUES.get(captured.piece_type, 0)
             if cap_val >= 300 and (
                 not board_after.is_attacked_by(not mover, move.to_square)
-                or (cap_val - _see_loss_on_square(board_after, move.to_square)) >= 300
+                or (cap_val - _see_loss_on_square(board_after, move.to_square)) >= 150
             ):
                 return 0.0
 
@@ -354,10 +370,18 @@ def explain_move_classification(
     if classification == BRILLIANT:
         if after_score is not None and after_score.mate is not None and (after_score.mate > 0) == mover_is_white:
             return f"{header} · Sacrifices material for forced mate"
-        if after_score is not None and second_best_score is not None:
+        if (
+            after_score is not None
+            and second_best_score is not None
+            and classification_win_chance(after_score, mover_is_white)
+            - classification_win_chance(second_best_score, mover_is_white)
+            >= 6.0
+        ):
             after_txt = _format_score_short(after_score, mover_is_white)
             sec_txt = _format_score_short(second_best_score, mover_is_white)
             return f"{header} · Sacrifice keeps {after_txt} (2nd best: {sec_txt})"
+        if after_score is not None:
+            return f"{header} · Strong piece sacrifice ({_format_score_short(after_score, mover_is_white)})"
         if is_sacrifice:
             return f"{header} · Strong piece sacrifice"
         return header
@@ -390,27 +414,39 @@ def classify_move(
     is_trivial_move: bool = False,
     is_repetition_move: bool = False,
     is_stalemate: bool = False,
+    opponent_errored: bool = False,
+    mover_material_before: int | None = None,
 ) -> MoveClassification | None:
     """Classify a completed-game move using Stockfish 19 Expected Points & MultiPV=2 rules."""
     del ply, is_tactical  # Kept in signature for caller/test compatibility.
-    before_win = score_to_win_chance(before_score, mover_is_white)
-    after_win = score_to_win_chance(after_score, mover_is_white)
+    before_win = classification_win_chance(before_score, mover_is_white)
+    after_win = classification_win_chance(after_score, mover_is_white)
     win_drop = max(0.0, before_win - after_win)
 
     confirmed_best = best_move is not None and played_move is not None and played_move == best_move
 
     if not confirmed_best:
+        cp_loss = max(
+            0,
+            score_to_mover_cp(before_score, mover_is_white)
+            - score_to_mover_cp(after_score, mover_is_white),
+        )
         if (
             not is_stalemate
-            and before_win >= 72.0
-            and win_drop >= 14.0
-            and after_win >= 45.0
-            and (before_score.mate is not None or after_win <= 75.0 or win_drop >= 20.0)
+            and before_win >= 62.0
+            and after_win >= 42.0
+            and (
+                win_drop >= 14.0
+                or (
+                    opponent_errored
+                    and (win_drop >= 10.0 or (win_drop >= 6.0 and cp_loss >= 250))
+                )
+            )
         ):
             return MISS
         if win_drop >= 20.0:
             return BLUNDER
-        if win_drop >= 11.0:
+        if win_drop >= 10.0:
             return MISTAKE
         if is_book:
             return None
@@ -425,7 +461,19 @@ def classify_move(
     ):
         return None
 
-    second_win = score_to_win_chance(second_best_score, mover_is_white)
+    is_sac = bool(is_sacrifice or material_delta <= -120)
+    if (
+        is_sac
+        and best_move is not None
+        and played_move is not None
+        and mover_material_before is not None
+        and mover_material_before <= 200
+        and after_win >= 70.0
+        and win_drop <= 3.5
+    ):
+        return BRILLIANT
+
+    second_win = classification_win_chance(second_best_score, mover_is_white)
     if confirmed_best:
         if win_drop > 5.0:
             return None
@@ -443,10 +491,10 @@ def classify_move(
         after_score.mate is not None
         and (after_score.mate > 0) == mover_is_white
         and alt_score.mate is None
-        and alt_win < 88.0
+        and alt_win < 83.0
     )
     if (
-        (is_sacrifice or material_delta <= -120)
+        is_sac
         and after_win >= 45.0
         and (alt_win < 80.0 or is_mating_sac)
         and best_gap >= 8.0

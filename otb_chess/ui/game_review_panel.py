@@ -20,6 +20,7 @@ from otb_chess.core.move_classification import (
     MISS,
     MISTAKE,
 )
+from otb_chess.ui.desktop_widgets import install_no_etch_style
 from otb_chess.ui.interface_themes import THEMES
 
 
@@ -184,6 +185,7 @@ class GameReviewPanel(QWidget):
 
     def __init__(self, owner):
         super().__init__(owner)
+        install_no_etch_style()
         self.owner = owner
         self.setObjectName("gameReviewPanel")
         self._summary: GameSummary | None = None
