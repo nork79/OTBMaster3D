@@ -297,6 +297,14 @@ class VariationPreview:
         self.end_variation(resume=False)
         return super().navigate_to_ply(ply)
 
+    def navigate_variation_step(self, step):
+        self.end_variation(resume=False)
+        return super().navigate_variation_step(step)
+
+    def navigate_to_variation_node(self, node_id):
+        self.end_variation(resume=False)
+        return super().navigate_to_variation_node(node_id)
+
     def return_to_live(self):
         self.end_variation(resume=False)
         return super().return_to_live()

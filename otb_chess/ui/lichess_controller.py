@@ -514,6 +514,7 @@ class LichessController:
             starting_position = ChessPosition(initial_fen) if initial_fen else ChessPosition()
             g.board = starting_position.legacy_board
             g._review_live = g._pgn_document = g._declared_result = None
+            g.clear_analysis_variations()
             g.clock_history.clear()
             g.selected = g.drag_piece = g.drag_world = None
             g.premove = None

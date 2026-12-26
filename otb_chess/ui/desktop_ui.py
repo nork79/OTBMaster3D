@@ -143,12 +143,17 @@ class MainWindow(
         self.splitter.setStretchFactor(1, 0)
         self.sidebar_width = max(250, min(520, int(cfg.get("sidebar_width", 300))))
         self.splitter.setSizes([self.width() - self.sidebar_width, self.sidebar_width])
+        self.splitter.splitterMoved.connect(lambda *_: self._reflow_variation_rows())
         self.setCentralWidget(self.splitter)
         self.build_sidebar()
         self.build_menus()
-        for key, callback in (('Left', lambda: self.engine_panel.step(-1)),
-                              ('Right', lambda: self.engine_panel.step(1)),
-                              ('Escape', self.engine_panel.return_to_current)):
+        for key, callback in (
+            ('Left', lambda: self.engine_panel.step(-1) if self.game.variation_preview is not None else self.navigate_history('<')),
+            ('Right', lambda: self.engine_panel.step(1) if self.game.variation_preview is not None else self.navigate_history('>')),
+            ('Home', lambda: self.navigate_history('<<') if self.game.variation_preview is None else None),
+            ('End', lambda: self.navigate_history('>>') if self.game.variation_preview is None else None),
+            ('Escape', self.engine_panel.return_to_current),
+        ):
             shortcut = QShortcut(QKeySequence(key), self.board_widget)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(callback)
@@ -1341,6 +1346,7 @@ class MainWindow(
         self.lichess.stop_game_stream()
         self.close_lichess_chat()
         g.end_variation(resume=False)
+        g.clear_analysis_variations()
         self.engine_panel.remember_geometry()
         self.engine_panel.hide()
         if self.move_variations_dialog is not None:

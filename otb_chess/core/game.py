@@ -420,8 +420,12 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         mover = self.board.turn
         details = self.position.move_details(mv)
         capture, castle = details.capture, details.castling
-        if analyzing and self._review_live is None:
-            self._review_live = self.position.copy().legacy_board
+        if analyzing:
+            pre_moves = self.position.moves
+            move_fullmove = self.position.fullmove_number
+            move_san = self.position.san(mv)
+            if self._review_live is None:
+                self._review_live = self.position.copy().legacy_board
         if self.game_started and not analyzing:
             self.clock_history.append(
                 (self.white_time, self.black_time, self.active_clock_color)
@@ -434,6 +438,9 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
                                self.move_animation_ms / 1000,origins) if self.move_animation_ms else None
         if analyzing:
             self.premove = None
+            node = self.record_analysis_move(pre_moves, mv, move_san, move_fullmove, mover)
+            if node.is_mainline and self._review_live is not None and node.ply == len(self._review_live.move_stack):
+                self._review_live = None
             if not self.game_over:
                 self.result_text = "Analyzing moves — resume clock to return to the game"
             self.refresh_move_list()
@@ -542,6 +549,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             self.result_text = "Takebacks are disabled in Rated Play."
             return
         self.return_to_live()
+        self.clear_analysis_variations()
         if not self.board.move_stack:
             return
         self.clock_paused = True
@@ -575,6 +583,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self._lichess_loaded_game = False
         self._declared_result = None
         self._review_live = self._pgn_document = None
+        self.clear_analysis_variations()
         self._pgn_imported = False
         self._pgn_user_edited = False
         self.position.reset()
@@ -610,6 +619,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         if not starting_position.is_valid():
             raise ValueError("The starting position is not valid")
         self._review_live = self._pgn_document = None
+        self.clear_analysis_variations()
         time_control = self.selected_time_control()
         if time_control is None:
             return

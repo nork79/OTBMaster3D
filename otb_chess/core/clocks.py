@@ -125,6 +125,11 @@ class ClockControls:
         self.last_clock_tick = time.perf_counter()
         self.result_text = "Clock stopped" if self.clock_paused else "Clock resumed"
         if not self.clock_paused:
+            had_variations = hasattr(self, "has_analysis_variations") and self.has_analysis_variations()
+            if hasattr(self, "clear_analysis_variations"):
+                self.clear_analysis_variations()
+            if had_variations and hasattr(self, "refresh_move_list"):
+                self.refresh_move_list()
             self.maybe_request_engine_move()
         if hasattr(self, "stop_btn"):
             self.stop_btn.config(

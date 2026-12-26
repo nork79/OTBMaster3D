@@ -3,6 +3,7 @@
 from otb_chess.document_state import History
 from otb_chess.chess_backend import notation
 from otb_chess.chess_backend.position import ChessPosition
+from otb_chess.core.analysis_variations import AnalysisVariationTree
 
 
 def read_pgn(text):
@@ -15,6 +16,7 @@ def read_fen(text):
 
 class GameDocuments:
     _review_live = None
+    _analysis_variations = None
     _pgn_document = None
     _declared_result = None
     _pgn_imported = False
@@ -63,11 +65,92 @@ class GameDocuments:
     def history_board(self):
         return self._review_live if self._review_live is not None else self.board
 
+    def _mainline_signature(self):
+        live = self.history_board()
+        pos = ChessPosition.from_board(live)
+        hist = pos.history()
+        is_hustler = bool(getattr(live, "hustler_mode", False))
+        return (hist.root_fen, hist.moves, is_hustler)
+
+    def analysis_variations(self) -> AnalysisVariationTree:
+        tree = self._analysis_variations
+        if tree is None:
+            tree = AnalysisVariationTree()
+            self._analysis_variations = tree
+        return tree
+
+    def has_analysis_variations(self) -> bool:
+        tree = self._analysis_variations
+        if tree is None or not tree.has_variations:
+            return False
+        if tree._mainline_sig != self._mainline_signature():
+            tree.clear()
+            return False
+        return True
+
+    def clear_analysis_variations(self):
+        tree = self._analysis_variations
+        if tree is not None:
+            tree.clear()
+
+    def record_analysis_move(self, pre_moves: tuple, move, san: str, fullmove_number: int, mover: bool):
+        root_fen, hist_moves, is_hustler = self._mainline_signature()
+        tree = self.analysis_variations()
+        tree.sync_mainline(root_fen, hist_moves, hustler_mode=is_hustler)
+        tree.align_to_moves(pre_moves)
+        return tree.record_move(move, san, fullmove_number, mover)
+
+    def _apply_variation_node(self, node) -> bool:
+        live = self.history_board()
+        is_hustler = bool(getattr(live, "hustler_mode", False))
+        if node.is_mainline and node.ply == len(live.move_stack):
+            self.board = live
+            self._review_live = None
+        else:
+            self._review_live = live
+            root_fen = self._mainline_signature()[0]
+            pos = ChessPosition(root_fen, hustler_mode=is_hustler)
+            for mv in node.path_moves():
+                pos.apply(mv)
+            self.board = pos.legacy_board
+        self.selected = self.drag_piece = self.drag_world = None
+        self.move_animation = None
+        if not self.game_over:
+            if not node.is_mainline:
+                self.result_text = "Analyzing moves — resume clock to return to the game"
+            elif node.ply < len(live.move_stack):
+                self.result_text = "Reviewing moves — return to latest move to continue play"
+        self.refresh_move_list()
+        return True
+
+    def navigate_variation_step(self, step: str) -> bool:
+        if self.game_started and not self.game_over and not self.clock_paused and self.board.move_stack:
+            return False
+        if not self.has_analysis_variations():
+            return False
+        tree = self.analysis_variations()
+        if self.position.moves != tree.current.path_moves():
+            tree.align_to_moves(self.position.moves)
+        target = tree.step(step)
+        return self._apply_variation_node(target)
+
+    def navigate_to_variation_node(self, node_id: int) -> bool:
+        if self.game_started and not self.game_over and not self.clock_paused and self.board.move_stack:
+            return False
+        if not self.has_analysis_variations():
+            return False
+        node = self.analysis_variations().select_node(node_id)
+        if node is None:
+            return False
+        return self._apply_variation_node(node)
+
     def return_to_live(self):
         if self._review_live is not None:
             self.board = self._review_live
             self._review_live = None
             self.selected = self.drag_piece = self.drag_world = None
+            if self.has_analysis_variations():
+                self.analysis_variations().select_mainline_ply(len(self.board.move_stack))
             self.refresh_move_list()
 
     def navigate_to_ply(self, ply):
@@ -82,7 +165,10 @@ class GameDocuments:
             self._review_live = live
             self.board = self.history_position().at_ply(ply).legacy_board
             self.selected = self.drag_piece = self.drag_world = None
-            self.result_text = "Reviewing moves — return to latest move to continue play"
+            if self.has_analysis_variations():
+                self.analysis_variations().select_mainline_ply(ply)
+            if not self.game_over:
+                self.result_text = "Reviewing moves — return to latest move to continue play"
             self.refresh_move_list()
         return True
 
@@ -105,6 +191,7 @@ class GameDocuments:
         site = str(headers.get("Site") or "").strip().lower() if isinstance(headers, dict) else ""
         self._lichess_loaded_game = "lichess.org" in site
         self._review_live = None
+        self.clear_analysis_variations()
         self._pgn_document = document
         self._pgn_imported = document is not None
         self._pgn_user_edited = False

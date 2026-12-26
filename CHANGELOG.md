@@ -11,8 +11,11 @@
   - Added the non-clickable top-left Elo HUD (`View > Show local Elo`) showing category ratings and latest deltas across all 12 themes.
 - **Lichess Elo HUD Switching (`services/local_elo.py`, `ui/desktop_widgets.py`, `core/documents.py`, `ui/lichess_controller.py`, `ui/game_history_dialog.py`, `ui/document_actions.py`)**:
   - Automatically switches the top-left HUD to the player's Lichess Elo numbers (with `"Lichess Elo"` header, `"—"` for unplayed pools, and post-game rating deltas) whenever playing a live/finished Lichess game or observing a historical Lichess game (including direct Lichess PGN imports via the `Site` header), and reverts cleanly to Local Elo for local/engine/non-Lichess games.
+- **Ephemeral Analysis Variations (`core/analysis_variations.py`, `core/documents.py`, `core/game.py`, `core/clocks.py`, `ui/analysis_controller.py`, `ui/desktop_ui.py`, `ui/variation_preview.py`, `ui/lichess_controller.py`)**:
+  - Added an in-memory post-game/paused-clock variation move tree (`AnalysisVariationTree`) with nested sub-variations, branch deduplication, and inline clickable move-list variation rows with automatic splitter reflow.
+  - Wired board keyboard navigation (`Left`/`Right`/`Home`/`End`) and navigation buttons through the active variation tree, clearing ephemeral variations automatically on clock resume, takeback, new game, position setup, or Lichess load (never persisted to PGN, session, or game history).
 - **Native Build**:
-  - Compiled **75** native x64 `.pyd` extensions (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) into `OTBMaster3D-2.4.5-Setup.exe` (`201,711,218` bytes / `192.37 MB`, SHA-256 `40A765E88693481F7C969DC4591C3EFF5FB0D4ED57C49D7F188D42A99E336FE9`).
+  - Compiled **76** native x64 `.pyd` extensions (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) into `OTBMaster3D-2.4.5-Setup.exe` (`201,742,034` bytes / `192.40 MB`, SHA-256 `08001605E01A5695FC8170DC62C82F3216443140847086774829C428A215BC21`).
 
 ## 2.4.4 - 2026-12-26
 

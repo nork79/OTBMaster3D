@@ -3,8 +3,8 @@
 The commercial Windows installer targets **Windows 10 or later (x64)** and is built with **Python 3.13**, **Cython 3.3.2**, **MSVC 2022 (`cl` / `link` with `/LTCG` + Control Flow Guard)**, **PyInstaller 6.22.3 (`-OO`)**, and **Inno Setup 6.4.3**.
 Users do not need Python or build tools installed separately.
 
-- **Latest installer release:** [`OTBMaster3D-2.4.5-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.5) (`201,711,218` bytes)
-- **SHA-256:** `40A765E88693481F7C969DC4591C3EFF5FB0D4ED57C49D7F188D42A99E336FE9`
+- **Latest installer release:** [`OTBMaster3D-2.4.5-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.5) (`201,742,034` bytes)
+- **SHA-256:** `08001605E01A5695FC8170DC62C82F3216443140847086774829C428A215BC21`
 
 Version-specific installer assets and validation belong to their matching GitHub release on [OTBMaster3D Releases](https://github.com/nork79/OTBMaster3D/releases); always verify clean-VM installation/upgrade/uninstall before shipping a release externally.
 
@@ -48,11 +48,11 @@ Optimization and obfuscation are **enabled by default** on every build (pass `-N
 1. **Pre-flight & Compliance Checks:** Runs syntax checks, unit tests (without `python-chess`), `tools/audit_dependencies.py`, and `tools/verify_bundled_engines.py`.
 2. **AST Optimization & Native Cython Compilation (`tools/compile_native_modules.py --clean --optimize --obfuscate`):**
    - Stages AST-stripped source copies in `build/native-modules-temp/src/` (stripping docstrings, `assert` checks, and dead `__debug__`/`False` branches without touching git-tracked source files).
-   - Compiles all **75** implementation modules under `otb_chess/` and `otb_chess_core/` using Cython 3.3.2 (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `auto_pickle=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) into opaque `mNNN.c` compilation units with `__pyx_f[]` and `.py` literal path scrubbing.
+   - Compiles all **76** implementation modules under `otb_chess/` and `otb_chess_core/` using Cython 3.3.2 (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `auto_pickle=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) into opaque `mNNN.c` compilation units with `__pyx_f[]` and `.py` literal path scrubbing.
    - Compiles and links both `.pyd` extensions and GLFW 3.4 with MSVC 2022 `/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF /Zc:inline /guard:cf` (+ Cython fast-call/dict-version/GIL macros) and `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`, then runs `_check_pyd_hardening` to verify zero host path/username leaks, zero PDB debug directories, and strict `PyInit_*`-only PE export tables.
 3. **PyInstaller `onedir` Bundle (`packaging/windows-folder.spec`):**
    - Builds with `optimize=2` (`-OO` bytecode and runtime flags) and `OTB_REQUIRE_NATIVE=1` using `build/native-modules/native-manifest.json`.
-   - Excludes all compiled proprietary module names from `a.pure` (`PYZ`) and packages the 75 `.pyd` extensions directly.
+   - Excludes all compiled proprietary module names from `a.pure` (`PYZ`) and packages the 76 `.pyd` extensions directly.
    - Keeps `PySide6`, `shiboken6`, and Qt 6.11.2 DLLs external (`onedir`) under `LGPL-3.0-only`, and excludes tests, tools, source files, `.pyc`, and `.pdb` symbols.
 4. **Distribution Audit (`tools/audit_dist.py`):** Inspects both `dist/OTBMaster3D/` and `OTBMaster3D.exe`'s embedded `PYZ` archive to fail closed on any proprietary `.py`/`.pyc`, debug artifacts, non-runtime folders, or missing LGPLv3/GPLv3 notices.
 5. **Frozen Smoke Test (`tools/run_frozen_smoke.py` -> `OTBMaster3D.exe --smoke-test`):** Exercises frozen startup, `%LOCALAPPDATA%\OTBMaster3D` isolation, 3D & 2D OpenGL framebuffers, offline notices (`EULA.txt`, `engines/GPL_ENGINES_NOTICE.md`), Stockfish 19 / Fairy-Stockfish 14 / Rodent IV execution, Polyglot books, PGN roundtrip, puzzles DB, bookmarks, Windows DPAPI roundtrip, `waveOut` audio, native `.pyd` loading, and external Qt replacement verification.

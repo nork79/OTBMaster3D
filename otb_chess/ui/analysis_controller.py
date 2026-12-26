@@ -1,8 +1,10 @@
 """Move list navigation, engine analysis, post-game review, and board info mixin."""
 
+import html
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QTableWidgetItem
+from PySide6.QtWidgets import QLabel, QTableWidgetItem
 
 from otb_chess.chess_backend import notation, openings, rules as chess
 from otb_chess.chess_backend.position import ChessPosition
@@ -98,6 +100,13 @@ class AnalysisController:
             self.evaluation_graph.timer.start()
 
     def navigate_history(self, step):
+        if self.game.has_analysis_variations():
+            if not self.game.navigate_variation_step(step):
+                return
+            self.refresh_position_evaluation()
+            self.refresh_navigation()
+            self.board_widget.update()
+            return
         cur_moves = self.game.position.moves
         hist_moves = self.game.history_position().moves
         diverged = self.game._review_live is not None and (
@@ -116,6 +125,21 @@ class AnalysisController:
         self.refresh_position_evaluation()
         self.refresh_navigation()
         self.board_widget.update()
+
+    def navigate_to_variation_node(self, node_id: int):
+        if not self.game.navigate_to_variation_node(node_id):
+            return
+        self.refresh_position_evaluation()
+        self.refresh_navigation()
+        self.board_widget.update()
+
+    def _on_variation_link_clicked(self, href: str):
+        if href.startswith("var:"):
+            try:
+                node_id = int(href[4:])
+            except ValueError:
+                return
+            self.navigate_to_variation_node(node_id)
 
     def open_move_variations(self, row, column):
         if column not in (1, 2):
@@ -192,37 +216,55 @@ class AnalysisController:
         hist_board = g.history_board()
         cur_ver = getattr(cur_board, "_version", None)
         hist_ver = getattr(hist_board, "_version", None)
+        has_vars = g.has_analysis_variations()
+        var_tree = g.analysis_variations() if has_vars else None
         if cur_ver is not None and hist_ver is not None:
+            var_key = (
+                (var_tree.structure_version, var_tree.current.id, tuple(sorted(var_tree._forward.items())))
+                if var_tree is not None
+                else None
+            )
             fast_key = (
                 id(cur_board), cur_ver, id(hist_board), hist_ver,
                 g.engine_loading, self.new_game_pending,
                 g.game_started, g.game_over, g.clock_paused,
                 g._review_live is not None,
                 bool(getattr(g, "ranked_play", False)),
+                var_key,
             )
             if getattr(self, "_last_navigation_fast_key", None) == fast_key:
                 return
             self._last_navigation_fast_key = fast_key
         cur_moves = g.position.moves
         hist_moves = g.history_position().moves
-        diverged = g._review_live is not None and (
-            len(cur_moves) > len(hist_moves) or hist_moves[:len(cur_moves)] != cur_moves
-        )
         current = len(cur_moves)
         end = len(hist_moves)
         setup_enabled = not (g.engine_loading or self.new_game_pending or getattr(g, "ranked_play", False))
         allowed = not (g.game_started and not g.game_over and not g.clock_paused and current)
-        back_enabled = allowed and (current > 0 or diverged)
-        fwd_enabled = allowed and (current < end or diverged)
-        nav_state = (setup_enabled, back_enabled, fwd_enabled)
+        if var_tree is not None:
+            if cur_moves != var_tree.current.path_moves():
+                var_tree.align_to_moves(cur_moves)
+            first_enabled = allowed and var_tree.can_step_first()
+            prev_enabled = allowed and var_tree.can_step_back()
+            next_enabled = allowed and var_tree.can_step_forward()
+            last_enabled = next_enabled
+        else:
+            diverged = g._review_live is not None and (
+                len(cur_moves) > len(hist_moves) or hist_moves[:len(cur_moves)] != cur_moves
+            )
+            first_enabled = allowed and (current > 0 or diverged)
+            prev_enabled = first_enabled
+            next_enabled = allowed and (current < end or diverged)
+            last_enabled = next_enabled
+        nav_state = (setup_enabled, first_enabled, prev_enabled, next_enabled, last_enabled)
         if getattr(self, "_last_navigation_state", None) == nav_state:
             return
         self._last_navigation_state = nav_state
         self.setup_position_action.setEnabled(setup_enabled)
-        for symbol in ("<<", "<"):
-            self.move_navigation[symbol].setEnabled(back_enabled)
-        for symbol in (">", ">>"):
-            self.move_navigation[symbol].setEnabled(fwd_enabled)
+        self.move_navigation["<<"].setEnabled(first_enabled)
+        self.move_navigation["<"].setEnabled(prev_enabled)
+        self.move_navigation[">"].setEnabled(next_enabled)
+        self.move_navigation[">>"].setEnabled(last_enabled)
 
     @staticmethod
     def _format_engine_score(score):
@@ -686,7 +728,76 @@ class AnalysisController:
         )
         return classification, confirmed_best, reviewed
 
-    def _apply_active_move_highlight(self, active_ply, palette):
+    @staticmethod
+    def _collect_variation_node_ids(var_root) -> list[int]:
+        ids = []
+        stack = [var_root]
+        while stack:
+            node = stack.pop()
+            ids.append(node.id)
+            stack.extend(node.children)
+        return ids
+
+    @classmethod
+    def _format_variation_html(cls, var_root, active_node_id, palette) -> str:
+        muted = palette["muted"]
+        text_color = palette["text"]
+        accent_bg = palette["accent"]
+        accent_fg = palette["accent_text"]
+
+        def _render_link(node) -> str:
+            san = html.escape(node.san)
+            if node.id == active_node_id:
+                style = (
+                    f"background-color: {accent_bg}; color: {accent_fg}; "
+                    "font-weight: 700; text-decoration: none; padding: 0px 2px;"
+                )
+            else:
+                style = f"color: {text_color}; text-decoration: none;"
+            return f'<a href="var:{node.id}" style="{style}">{san}</a>'
+
+        def _render_line(start_node) -> str:
+            parts = []
+            node = start_node
+            siblings = []
+            need_move_num = True
+            while node is not None:
+                if node.mover:
+                    prefix = f'<span style="color: {muted};">{node.fullmove_number}.</span> '
+                elif need_move_num:
+                    prefix = f'<span style="color: {muted};">{node.fullmove_number}...</span> '
+                else:
+                    prefix = ""
+                parts.append(prefix + _render_link(node))
+                need_move_num = False
+                if siblings:
+                    for sub in siblings:
+                        parts.append(
+                            f'<span style="color: {muted};">(</span>'
+                            f'{_render_line(sub)}'
+                            f'<span style="color: {muted};">)</span>'
+                        )
+                    need_move_num = True
+                if node.children:
+                    siblings = node.children[1:]
+                    node = node.children[0]
+                else:
+                    siblings = []
+                    node = None
+            return " ".join(parts)
+
+        return f'<span style="color: {muted};">↳</span> {_render_line(var_root)}'
+
+    def _reflow_variation_rows(self):
+        var_rows = getattr(self, "_move_list_variation_rows", None)
+        if not var_rows:
+            return
+        avail_w = max(200, self.moves.viewport().width() - 6)
+        for table_row, (label, _var_root) in var_rows.items():
+            h = max(22, label.heightForWidth(avail_w) + 6)
+            self.moves.setRowHeight(table_row, h)
+
+    def _apply_active_move_highlight(self, active_ply, palette, *, active_var_node_id=None):
         prev_ply = getattr(self, "_move_list_active_ply", None)
         ply_coords = getattr(self, "_move_list_ply_coords", {})
         best_arrows = getattr(self, "_move_list_best_arrows", {})
@@ -720,6 +831,19 @@ class AnalysisController:
                 num_item.setFont(nf)
                 num_item.setForeground(QColor("#ffffff"))
         self._move_list_active_ply = active_ply
+
+        prev_var_id = getattr(self, "_move_list_active_var_node_id", None)
+        var_rows = getattr(self, "_move_list_variation_rows", {})
+        node_to_row = getattr(self, "_move_list_var_node_to_row", {})
+        prev_var_row = node_to_row.get(prev_var_id) if prev_var_id is not None else None
+        new_var_row = node_to_row.get(active_var_node_id) if active_var_node_id is not None else None
+        for r in ({prev_var_row, new_var_row} - {None}):
+            entry = var_rows.get(r)
+            if entry is not None:
+                label, var_root = entry
+                label.setText(self._format_variation_html(var_root, active_var_node_id, palette))
+        self._move_list_active_var_node_id = active_var_node_id
+
         active_best_arrow = best_arrows.get(active_ply) if active_ply is not None else None
         if getattr(self.game, "best_move_arrow", None) != active_best_arrow:
             self.game.best_move_arrow = active_best_arrow
@@ -727,6 +851,10 @@ class AnalysisController:
                 self.board_widget.update()
         if current is not None:
             self.moves.scrollToItem(current)
+        elif new_var_row is not None:
+            label, _ = var_rows[new_var_row]
+            self.moves.scrollTo(self.moves.model().index(new_var_row, 0))
+            label.ensurePolished()
 
     def refresh_moves(self):
         self.refresh_position_evaluation()
@@ -738,10 +866,20 @@ class AnalysisController:
         root_fen, move_ucis = self._history_signature(history)
         cur_moves = self.game.position.moves
         hist_moves = self.game.history_position().moves
+        has_vars = self.game.has_analysis_variations()
+        var_tree = self.game.analysis_variations() if has_vars else None
+        if var_tree is not None and cur_moves != var_tree.current.path_moves():
+            var_tree.align_to_moves(cur_moves)
         diverged = self.game._review_live is not None and (
             len(cur_moves) > len(hist_moves) or hist_moves[:len(cur_moves)] != cur_moves
         )
-        active_ply = None if diverged else len(cur_moves)
+        if var_tree is not None and not var_tree.current.is_mainline:
+            active_ply = None
+            active_var_node_id = var_tree.current.id
+        else:
+            active_ply = None if diverged else len(cur_moves)
+            active_var_node_id = None
+        var_struct_version = var_tree.structure_version if var_tree is not None else 0
         palette = THEMES.get(self.interface_theme, THEMES["Blue"])
         fair_play_locked = self.is_fair_play_locked()
         annotate = bool(self.game.game_over and not fair_play_locked)
@@ -755,23 +893,69 @@ class AnalysisController:
             self._stockfish_scores_version,
             self.interface_theme,
             is_hustler,
+            var_struct_version,
         )
         if getattr(self, "_move_list_rendered_key", None) == rendered_key:
-            if getattr(self, "_move_list_active_ply", object()) != active_ply:
-                self._apply_active_move_highlight(active_ply, palette)
+            if (
+                getattr(self, "_move_list_active_ply", object()) != active_ply
+                or getattr(self, "_move_list_active_var_node_id", object()) != active_var_node_id
+            ):
+                self._apply_active_move_highlight(
+                    active_ply, palette, active_var_node_id=active_var_node_id
+                )
             return
 
         starts_black, static_rows = self._build_static_move_rows(root_fen, hist_moves, annotate)
-        needed_rows = ((len(hist_moves) + (2 if starts_black else 1)) // 2) if hist_moves else 0
+        logical_rows = ((len(hist_moves) + (2 if starts_black else 1)) // 2) if hist_moves else 0
+        vars_by_anchor = var_tree.variations_by_anchor_ply() if var_tree is not None else {}
+
+        logical_row_plies: list[list[int]] = [[] for _ in range(logical_rows)]
+        for entry in static_rows:
+            logical_row_plies[entry["row"]].append(entry["ply"])
+
+        logical_to_table_row: dict[int, int] = {}
+        scheduled_var_rows: list[tuple[int, object]] = []
+        cursor_row = 0
+        if logical_rows == 0:
+            for var_root in vars_by_anchor.get(0, ()):
+                scheduled_var_rows.append((cursor_row, var_root))
+                cursor_row += 1
+        else:
+            for lrow in range(logical_rows):
+                logical_to_table_row[lrow] = cursor_row
+                cursor_row += 1
+                anchors = [p - 1 for p in logical_row_plies[lrow]]
+                if lrow == logical_rows - 1:
+                    anchors.append(len(hist_moves))
+                for anchor_ply in anchors:
+                    for var_root in vars_by_anchor.get(anchor_ply, ()):
+                        scheduled_var_rows.append((cursor_row, var_root))
+                        cursor_row += 1
+        needed_rows = cursor_row
+        new_var_row_indices = tuple(r for r, _ in scheduled_var_rows)
+        prev_var_rows = getattr(self, "_move_list_variation_rows", {})
+        prev_var_row_indices = tuple(sorted(prev_var_rows.keys()))
+        layout_changed = prev_var_row_indices != new_var_row_indices
+
         self.moves.setUpdatesEnabled(False)
         try:
+            if layout_changed or (prev_var_rows and not scheduled_var_rows):
+                self.moves.clearSpans()
+                for old_r, (old_label, _) in prev_var_rows.items():
+                    self.moves.removeCellWidget(old_r, 0)
+                    old_label.deleteLater()
+                    if old_r < self.moves.rowCount():
+                        self.moves.setRowHeight(old_r, 24)
             row_count_changed = self.moves.rowCount() != needed_rows
             if row_count_changed:
                 self.moves.setRowCount(needed_rows)
+            if layout_changed:
+                for lrow, trow in logical_to_table_row.items():
+                    self.moves.setRowHeight(trow, 24)
             cell_cache = getattr(self, "_move_list_cell_cache", None)
             prev_base_key = getattr(self, "_move_list_cell_base_key", None)
             base_key = (root_fen, move_ucis, self.interface_theme, is_hustler)
-            if cell_cache is None or row_count_changed or prev_base_key != base_key:
+            if cell_cache is None or row_count_changed or layout_changed or prev_base_key != base_key:
                 cell_cache = {}
                 self._move_list_cell_cache = cell_cache
                 self._move_list_cell_base_key = base_key
@@ -785,15 +969,15 @@ class AnalysisController:
             prev_draw_check_by_color = {chess.WHITE: False, chess.BLACK: False}
             prev_classification = None
             seen_rows = set()
-            last_row = -1
+            last_mainline_row = -1
             last_column = None
             prev_active_ply = getattr(self, "_move_list_active_ply", None)
             for entry in static_rows:
                 ply = entry["ply"]
-                row = entry["row"]
+                row = logical_to_table_row[entry["row"]]
                 column = entry["column"]
                 ply_coords[ply] = (row, column)
-                last_row = row
+                last_mainline_row = row
                 last_column = column
                 if row not in seen_rows:
                     seen_rows.add(row)
@@ -905,14 +1089,48 @@ class AnalysisController:
                         font.setBold(False)
                         item.setFont(font)
                     cell_cache[(row, column)] = cell_state
-            if starts_black and self.moves.item(0, 1) is not None:
-                self.moves.takeItem(0, 1)
-            if needed_rows and last_column == 1 and self.moves.item(last_row, 2) is not None:
-                self.moves.takeItem(last_row, 2)
+            if starts_black and logical_rows:
+                first_mainline_row = logical_to_table_row[0]
+                if self.moves.item(first_mainline_row, 1) is not None:
+                    self.moves.takeItem(first_mainline_row, 1)
+            if logical_rows and last_column == 1 and self.moves.item(last_mainline_row, 2) is not None:
+                self.moves.takeItem(last_mainline_row, 2)
+
+            new_var_row_widgets = {}
+            new_var_node_to_row = {}
+            avail_w = max(200, self.moves.viewport().width() - 6)
+            for var_table_row, var_root in scheduled_var_rows:
+                for col in (0, 1, 2):
+                    if self.moves.item(var_table_row, col) is not None:
+                        self.moves.takeItem(var_table_row, col)
+                self.moves.setSpan(var_table_row, 0, 1, 3)
+                label = QLabel()
+                label.setObjectName("moveVariationRow")
+                label.setTextFormat(Qt.TextFormat.RichText)
+                label.setWordWrap(True)
+                label.setOpenExternalLinks(False)
+                label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+                label.setStyleSheet(
+                    f"background: {palette['alternate']}; "
+                    f"border-left: 2px solid {palette['accent']}; "
+                    "padding: 2px 6px 2px 10px; font-size: 11px;"
+                )
+                label.setText(self._format_variation_html(var_root, active_var_node_id, palette))
+                label.linkActivated.connect(self._on_variation_link_clicked)
+                self.moves.setCellWidget(var_table_row, 0, label)
+                h = max(22, label.heightForWidth(avail_w) + 6)
+                self.moves.setRowHeight(var_table_row, h)
+                new_var_row_widgets[var_table_row] = (label, var_root)
+                for nid in self._collect_variation_node_ids(var_root):
+                    new_var_node_to_row[nid] = var_table_row
+
+            self._move_list_variation_rows = new_var_row_widgets
+            self._move_list_var_node_to_row = new_var_node_to_row
             self._move_list_rendered_key = rendered_key
             self._move_list_ply_coords = ply_coords
             self._move_list_best_arrows = best_arrows
             self._move_list_active_ply = None
+            self._move_list_active_var_node_id = None
             self._game_summary = compute_game_summary(reviewed_moves) if annotate else None
             review_complete = (
                 self._game_summary is not None
@@ -931,7 +1149,9 @@ class AnalysisController:
                     w_sum.accuracy if w_sum.evaluated_moves else None,
                     b_sum.accuracy if b_sum.evaluated_moves else None,
                 )
-            self._apply_active_move_highlight(active_ply, palette)
+            self._apply_active_move_highlight(
+                active_ply, palette, active_var_node_id=active_var_node_id
+            )
             self.refresh_game_review()
         finally:
             self.moves.setUpdatesEnabled(True)
