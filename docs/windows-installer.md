@@ -1,10 +1,10 @@
-# Windows Installer & Native Build Guide (`v2.4.4`)
+# Windows Installer & Native Build Guide (`v2.4.5`)
 
 The commercial Windows installer targets **Windows 10 or later (x64)** and is built with **Python 3.13**, **Cython 3.3.2**, **MSVC 2022 (`cl` / `link` with `/LTCG` + Control Flow Guard)**, **PyInstaller 6.22.3 (`-OO`)**, and **Inno Setup 6.4.3**.
 Users do not need Python or build tools installed separately.
 
-- **Latest installer release:** [`OTBMaster3D-2.4.4-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4) (`201,476,972` bytes)
-- **SHA-256:** `B605CE478FAD7FD7DBBA806D3C1B629FC7D592D8DD201E1A0AD9DA42975F22B8`
+- **Latest installer release:** [`OTBMaster3D-2.4.5-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.5) (`201,696,372` bytes)
+- **SHA-256:** `52932875964EDDBBE47E27595E03013E5F1A8AEC820E49D152B9859C2D80846F`
 
 Version-specific installer assets and validation belong to their matching GitHub release on [OTBMaster3D Releases](https://github.com/nork79/OTBMaster3D/releases); always verify clean-VM installation/upgrade/uninstall before shipping a release externally.
 
@@ -32,13 +32,13 @@ Native build prerequisites:
 Run the complete native commercial build from the repository root:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.4
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.5
 ```
 
 Or specify explicit Python / Inno Setup paths:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.4 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.5 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
 Optimization and obfuscation are **enabled by default** on every build (pass `-NoOptimize` or `-NoObfuscate` only for local diagnostics). Add `-DryRun` to validate version parsing and display output paths without modifying files or compiling binaries. When `-Version` is omitted, `tools/build_installer.ps1` reads the version from `otb_chess/version.py` and keeps `packaging/version-info.txt` and `packaging/windows-installer.iss` synchronized.
@@ -48,11 +48,11 @@ Optimization and obfuscation are **enabled by default** on every build (pass `-N
 1. **Pre-flight & Compliance Checks:** Runs syntax checks, unit tests (without `python-chess`), `tools/audit_dependencies.py`, and `tools/verify_bundled_engines.py`.
 2. **AST Optimization & Native Cython Compilation (`tools/compile_native_modules.py --clean --optimize --obfuscate`):**
    - Stages AST-stripped source copies in `build/native-modules-temp/src/` (stripping docstrings, `assert` checks, and dead `__debug__`/`False` branches without touching git-tracked source files).
-   - Compiles all **72** implementation modules under `otb_chess/` and `otb_chess_core/` using Cython 3.3.2 (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `auto_pickle=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) into opaque `mNNN.c` compilation units with `__pyx_f[]` and `.py` literal path scrubbing.
+   - Compiles all **75** implementation modules under `otb_chess/` and `otb_chess_core/` using Cython 3.3.2 (`nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `auto_pickle=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) into opaque `mNNN.c` compilation units with `__pyx_f[]` and `.py` literal path scrubbing.
    - Compiles and links both `.pyd` extensions and GLFW 3.4 with MSVC 2022 `/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF /Zc:inline /guard:cf` (+ Cython fast-call/dict-version/GIL macros) and `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`, then runs `_check_pyd_hardening` to verify zero host path/username leaks, zero PDB debug directories, and strict `PyInit_*`-only PE export tables.
 3. **PyInstaller `onedir` Bundle (`packaging/windows-folder.spec`):**
    - Builds with `optimize=2` (`-OO` bytecode and runtime flags) and `OTB_REQUIRE_NATIVE=1` using `build/native-modules/native-manifest.json`.
-   - Excludes all compiled proprietary module names from `a.pure` (`PYZ`) and packages the 72 `.pyd` extensions directly.
+   - Excludes all compiled proprietary module names from `a.pure` (`PYZ`) and packages the 75 `.pyd` extensions directly.
    - Keeps `PySide6`, `shiboken6`, and Qt 6.11.2 DLLs external (`onedir`) under `LGPL-3.0-only`, and excludes tests, tools, source files, `.pyc`, and `.pdb` symbols.
 4. **Distribution Audit (`tools/audit_dist.py`):** Inspects both `dist/OTBMaster3D/` and `OTBMaster3D.exe`'s embedded `PYZ` archive to fail closed on any proprietary `.py`/`.pyc`, debug artifacts, non-runtime folders, or missing LGPLv3/GPLv3 notices.
 5. **Frozen Smoke Test (`tools/run_frozen_smoke.py` -> `OTBMaster3D.exe --smoke-test`):** Exercises frozen startup, `%LOCALAPPDATA%\OTBMaster3D` isolation, 3D & 2D OpenGL framebuffers, offline notices (`EULA.txt`, `engines/GPL_ENGINES_NOTICE.md`), Stockfish 19 / Fairy-Stockfish 14 / Rodent IV execution, Polyglot books, PGN roundtrip, puzzles DB, bookmarks, Windows DPAPI roundtrip, `waveOut` audio, native `.pyd` loading, and external Qt replacement verification.

@@ -8,8 +8,9 @@ from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QMessageBox,
-    QProxyStyle, QPushButton, QSizePolicy, QStyle, QTabBar, QTabWidget, QVBoxLayout,
+    QApplication, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout,
+    QLabel, QLayout, QMessageBox, QProxyStyle, QPushButton, QSizePolicy, QStyle,
+    QTabBar, QTabWidget, QVBoxLayout,
 )
 
 from otb_chess.chess_backend import rules as chess
@@ -49,6 +50,15 @@ QPushButton#lichessStatusPill:hover { background: #39475b; border: 1px solid #41
 QPushButton#lichessStatusPill[connected="true"] { background: rgb(29, 54, 44); border: 1px solid rgb(67, 160, 71); color: rgb(129, 230, 168); }
 QPushButton#lichessStatusPill[connected="true"]:hover { background: rgb(37, 70, 56); border: 1px solid rgb(102, 187, 106); color: rgb(200, 247, 214); }
 QPushButton#lichessStatusPill[live="true"] { background: rgb(33, 77, 51); border: 1px solid rgb(102, 187, 106); color: rgb(185, 246, 202); }
+QFrame#localEloHud { background: #1b212b; border: 1px solid #364152; border-radius: 8px; }
+QFrame#localEloHud[source="lichess"] { border: 1px solid #80bfab; }
+QLabel#localEloSource { color: #80bfab; font-size: 10px; font-weight: 700; }
+QLabel#localEloTitle { color: #a3afc1; font-size: 12px; font-weight: 600; }
+QLabel#localEloValue { font-family: 'Consolas'; font-size: 13px; font-weight: 700; color: #e8eaf0; }
+QLabel#localEloDelta { font-family: 'Consolas'; font-size: 11px; font-weight: 700; color: #a3afc1; }
+QLabel#localEloDelta[trend="up"] { color: rgb(129, 230, 168); }
+QLabel#localEloDelta[trend="down"] { color: rgb(235, 118, 110); }
+QLabel#localEloDelta[trend="flat"] { color: #a3afc1; }
 QWidget#sidebar { background: #1b212b; }
 QLabel#section, QLabel#moveListEvaluation, QLabel#materialBalance { color: #a3afc1; font-size: 11px; font-weight: 600; }
 QLabel#hint, QLabel#gameStatus { color: #a3afc1; font-size: 12px; }
@@ -253,6 +263,8 @@ class DesktopGame(VariationPreview, Chess3D):
                 self.owner.submit_lichess_move(self.last_local_uci_move)
             elif not is_engine and not is_remote and getattr(self.owner, "puzzle_session", None) is not None:
                 self.owner.on_puzzle_move(self.last_local_uci_move)
+            if self.game_over and hasattr(self.owner, "maybe_record_local_elo"):
+                self.owner.maybe_record_local_elo()
             self.owner.sync_engine_output()
             self.owner.session.save(self, force=True)
         return moved
@@ -285,6 +297,7 @@ class DesktopGame(VariationPreview, Chess3D):
     def request_analysis(self):
         if (self.closed or not self.analysis_enabled or self.analysis_busy
                 or (self.online_session is not None and self.online_session.active)
+                or (hasattr(self.owner, "is_fair_play_locked") and self.owner.is_fair_play_locked())
                 or self.owner.new_game_pending or self.owner.pending_difficulty is not None):
             return
         board = self.position.history()
@@ -330,6 +343,7 @@ class DesktopGame(VariationPreview, Chess3D):
 
     def request_move_variations(self):
         if (self.closed or (self.online_session is not None and self.online_session.active)
+                or (hasattr(self.owner, "is_fair_play_locked") and self.owner.is_fair_play_locked())
                 or self.owner.new_game_pending or self.owner.pending_difficulty is not None):
             return
         self._move_variations_seq += 1
@@ -571,6 +585,142 @@ class BoardWidget(QOpenGLWidget):
         self.game.flat_piece_renderer.close()
         self.doneCurrent()
         self.cleaned = True
+
+
+class LocalEloHud(QFrame):
+    """Non-clickable top-left HUD card showing volatile local Elo by time control."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from otb_chess.services.local_elo import CATEGORY_LABELS, DEFAULT_LOCAL_ELO, ELO_CATEGORIES
+
+        self.setObjectName("localEloHud")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        grid = QGridLayout(self)
+        grid.setContentsMargins(10, 7, 12, 7)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(2)
+        grid.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+
+        self.source_label = QLabel("")
+        self.source_label.setObjectName("localEloSource")
+        self.source_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.source_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.source_label.hide()
+        grid.addWidget(self.source_label, 0, 0, 1, 3)
+
+        self.title_labels = {}
+        self.value_labels = {}
+        self.delta_labels = {}
+
+        for row, cat in enumerate(ELO_CATEGORIES):
+            title = QLabel(f"{CATEGORY_LABELS[cat]}:")
+            title.setObjectName("localEloTitle")
+            title.setTextFormat(Qt.TextFormat.PlainText)
+            title.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+            value = QLabel(str(DEFAULT_LOCAL_ELO))
+            value.setObjectName("localEloValue")
+            value.setTextFormat(Qt.TextFormat.PlainText)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+            delta = QLabel("")
+            delta.setObjectName("localEloDelta")
+            delta.setTextFormat(Qt.TextFormat.PlainText)
+            delta.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            delta.hide()
+
+            grid.addWidget(title, row + 1, 0)
+            grid.addWidget(value, row + 1, 1)
+            grid.addWidget(delta, row + 1, 2)
+
+            self.title_labels[cat] = title
+            self.value_labels[cat] = value
+            self.delta_labels[cat] = delta
+
+        self.source_mode = "local"
+        self._last_elo_state = None
+        self.adjustSize()
+        self.move(12, 10)
+
+    def refresh(self, game, lichess=None):
+        from otb_chess.services.local_elo import (
+            ELO_CATEGORIES,
+            is_lichess_hud_active,
+            resolve_lichess_hud_ratings,
+            sanitize_local_elo_deltas,
+            sanitize_local_elo_ratings,
+        )
+
+        if is_lichess_hud_active(game):
+            mode = "lichess"
+            ratings_raw, deltas = resolve_lichess_hud_ratings(game, lichess=lichess)
+            display_values = {
+                cat: (str(ratings_raw[cat]) if ratings_raw[cat] is not None else "—")
+                for cat in ELO_CATEGORIES
+            }
+        else:
+            mode = "local"
+            cfg = getattr(game, "cfg", None)
+            cfg = cfg if isinstance(cfg, dict) else {}
+            ratings = sanitize_local_elo_ratings(cfg.get("local_elo_ratings"))
+            deltas = sanitize_local_elo_deltas(cfg.get("local_elo_deltas"))
+            display_values = {cat: str(ratings[cat]) for cat in ELO_CATEGORIES}
+
+        state = (
+            mode,
+            tuple((cat, display_values[cat]) for cat in ELO_CATEGORIES),
+            tuple((cat, deltas[cat]) for cat in ELO_CATEGORIES),
+        )
+        if state == self._last_elo_state:
+            return
+        self._last_elo_state = state
+        self.source_mode = mode
+
+        if self.property("source") != mode:
+            self.setProperty("source", mode)
+            self.style().unpolish(self)
+            self.style().polish(self)
+
+        if mode == "lichess":
+            self.source_label.setText("Lichess Elo")
+            self.source_label.show()
+        else:
+            self.source_label.setText("")
+            self.source_label.hide()
+
+        for cat in ELO_CATEGORIES:
+            self.value_labels[cat].setText(display_values[cat])
+            delta_label = self.delta_labels[cat]
+            last_delta = deltas[cat]
+            if last_delta is None:
+                delta_label.setText("")
+                delta_label.hide()
+                trend = "flat"
+            else:
+                if last_delta > 0:
+                    delta_label.setText(f"+{last_delta}")
+                    trend = "up"
+                elif last_delta < 0:
+                    delta_label.setText(str(last_delta))
+                    trend = "down"
+                else:
+                    delta_label.setText("±0")
+                    trend = "flat"
+                delta_label.show()
+            if delta_label.property("trend") != trend:
+                delta_label.setProperty("trend", trend)
+                delta_label.style().unpolish(delta_label)
+                delta_label.style().polish(delta_label)
+
+        label_prefix = "Lichess Elo" if mode == "lichess" else "Local Elo"
+        self.setAccessibleName(
+            f"{label_prefix} — " + ", ".join(f"{cat.title()} {display_values[cat]}" for cat in ELO_CATEGORIES)
+        )
+        self.adjustSize()
+        self.move(12, 10)
 
 
 class ClockCard(QPushButton):

@@ -113,6 +113,17 @@ TIME_CONTROLS = {
 def default_config():
     return {
         "player_name": "",
+        "local_elo": 1500,
+        "local_elo_ratings": {"bullet": 1500, "blitz": 1500, "rapid": 1500, "classical": 1500},
+        "local_elo_deltas": {"bullet": None, "blitz": None, "rapid": None, "classical": None},
+        "local_elo_games": 0,
+        "local_elo_wins": 0,
+        "local_elo_draws": 0,
+        "local_elo_losses": 0,
+        "local_elo_peak": 1500,
+        "local_elo_last_delta": None,
+        "local_elo_last_opponent": "",
+        "show_local_elo": True,
         "lichess_url": DEFAULT_LICHESS_URL,
         "lichess_client_id": DEFAULT_LICHESS_CLIENT_ID,
         "lichess_username": "",
@@ -160,6 +171,7 @@ def default_config():
         "show_coordinates": True,
         "show_move_indicator": True,
         "show_energetic_overlay": False,
+        "ranked_play": False,
         "hustler_mode": False,
         "sound_enabled": True,
         "sound_profile": "01_Soft_Lichess_Like",
@@ -175,6 +187,7 @@ def default_config():
         "engine_min_thinking_seconds": 0.0,
         "engine_personality": "tal",
         "engine_book_mode": "personality",
+        "engine_new_game_ratings": {},
         "engine_defaults_applied": False,
         "clock_mode": "Online",
         "clock_binding": "Spacebar",
@@ -198,6 +211,43 @@ def load_config():
             )
         except Exception:
             pass
+    from otb_chess.services.local_elo import (
+        clamp_elo,
+        sanitize_local_elo_deltas,
+        sanitize_local_elo_ratings,
+    )
+
+    def _nonneg_int(val) -> int:
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            if isinstance(val, str):
+                try:
+                    val = int(val.strip())
+                except ValueError:
+                    return 0
+            else:
+                return 0
+        try:
+            num = int(val)
+        except (ValueError, OverflowError):
+            return 0
+        return max(0, num)
+
+    config["local_elo"] = clamp_elo(config.get("local_elo"))
+    config["local_elo_ratings"] = sanitize_local_elo_ratings(config.get("local_elo_ratings"))
+    config["local_elo_deltas"] = sanitize_local_elo_deltas(config.get("local_elo_deltas"))
+    config["local_elo_peak"] = max(
+        config["local_elo"],
+        clamp_elo(config.get("local_elo_peak"), config["local_elo"]),
+    )
+    for stat_key in ("local_elo_games", "local_elo_wins", "local_elo_draws", "local_elo_losses"):
+        config[stat_key] = _nonneg_int(config.get(stat_key))
+    raw_delta = config.get("local_elo_last_delta")
+    config["local_elo_last_delta"] = (
+        int(raw_delta) if isinstance(raw_delta, int) and not isinstance(raw_delta, bool) else None
+    )
+    config["local_elo_last_opponent"] = str(config.get("local_elo_last_opponent") or "")
+    config["show_local_elo"] = bool(config.get("show_local_elo", True))
+    config["ranked_play"] = bool(config.get("ranked_play", False))
     if config.get("engine_path"):
         from otb_chess.services.engine import _is_unc_or_device_path, is_trusted_engine_path
         raw_ep = str(config["engine_path"]).strip()

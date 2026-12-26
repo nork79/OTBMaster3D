@@ -22,6 +22,9 @@ class GameActions:
 
     def setup_position(self):
         g = self.game
+        if getattr(g, "ranked_play", False):
+            g.result_text = "Setup Position is disabled in Ranked Play."
+            return
         if g.engine_loading or self.new_game_pending:
             g.result_text = "Wait for the engine operation to finish before setting up a position."
             return
@@ -62,6 +65,116 @@ class GameActions:
             if timer_running:
                 self.timer.start()
 
+    def open_new_game_dialog(self, initial_tab="engine"):
+        from otb_chess.ui.new_game_dialog import NewGameDialog
+        dialog = NewGameDialog(self, initial_tab=initial_tab)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.engine_launch_config is not None:
+                self.apply_new_game_config(dialog.engine_launch_config)
+        finally:
+            dialog.deleteLater()
+
+    def apply_new_game_config(self, cfg_data):
+        g = self.game
+        if g.online_session is not None and g.online_session.active:
+            if not self.confirm("Active Lichess Game", "Leave the active Lichess game view and start a local game?"):
+                return
+            self.leave_lichess_game()
+
+        g.time_control_var.set(cfg_data["time_control"])
+        g.custom_initial_var.set(cfg_data["custom_initial"])
+        g.custom_increment_var.set(cfg_data["custom_increment"])
+        g.clock_mode_var.set(cfg_data["clock_mode"])
+        g.clock_mode = cfg_data["clock_mode"]
+
+        ranked = bool(cfg_data["ranked"])
+        g.ranked_play = ranked
+        g.cfg["ranked_play"] = ranked
+        if hasattr(self, "ranked_play_action"):
+            self.ranked_play_action.blockSignals(True)
+            self.ranked_play_action.setChecked(ranked)
+            self.ranked_play_action.blockSignals(False)
+        g.sync_hustler_mode()
+
+        side_str = cfg_data["engine_side"]
+        g.engine_side_var.set(side_str)
+        g.engine_side = (
+            None if side_str == "None"
+            else (chess.WHITE if side_str == "White" else chess.BLACK)
+        )
+        g.engine_enabled = side_str != "None"
+        g.cfg["engine_enabled"] = g.engine_enabled
+        if g.engine_side is not None:
+            g.set_board_facing("black" if g.engine_side == chess.WHITE else "white")
+        else:
+            g.set_board_facing("white")
+
+        if "per_engine_ratings" in cfg_data:
+            g.cfg["engine_new_game_ratings"] = dict(cfg_data["per_engine_ratings"])
+        if cfg_data.get("personality"):
+            g.cfg["engine_personality"] = cfg_data["personality"]
+        if cfg_data.get("book_mode"):
+            g.cfg["engine_book_mode"] = cfg_data["book_mode"]
+
+        if side_str != "None":
+            path = cfg_data["engine_path"]
+            family = cfg_data["engine_family"]
+            prev_difficulty = g.cfg.get("engine_difficulty", "custom")
+            prev_elo = g.cfg.get("engine_elo")
+            prev_personality = g.cfg.get("engine_personality")
+            prev_book_mode = g.cfg.get("engine_book_mode")
+            prev_book_path = g.cfg.get("book_path", "")
+            self.pending_difficulty = None
+
+            if family == "rodent":
+                selected_book = cfg_data["custom_book"] if cfg_data["book_mode"] == "custom" else ""
+                g.cfg.update(
+                    engine_difficulty="personality",
+                    engine_personality=cfg_data["personality"],
+                    engine_book_mode=cfg_data["book_mode"],
+                    engine_style="Balanced",
+                    engine_rating=cfg_data["rating"],
+                    engine_elo=cfg_data["elo"],
+                    book_path=selected_book,
+                )
+                g.book_var.set(selected_book)
+                g.book_path = selected_book
+            else:
+                g.cfg.update(
+                    engine_difficulty="custom",
+                    engine_rating=cfg_data["rating"],
+                    engine_elo=cfg_data["elo"],
+                    engine_style="Balanced",
+                )
+
+            g.engine_var.set(path)
+            g.persist()
+            if hasattr(self, "refresh_difficulty_actions"):
+                self.refresh_difficulty_actions()
+
+            needs_reload = (
+                path != g.engine_manager.path
+                or g.engine_manager.engine is None
+                or prev_difficulty != g.cfg.get("engine_difficulty")
+                or prev_elo != g.cfg.get("engine_elo")
+                or (family == "rodent" and (
+                    prev_personality != g.cfg.get("engine_personality")
+                    or prev_book_mode != g.cfg.get("engine_book_mode")
+                    or prev_book_path != g.cfg.get("book_path", "")
+                ))
+            )
+            if needs_reload and path:
+                g.pending_engine_move = g.pending_engine_position = None
+                g.pending_engine_error = g.last_engine_search = None
+                g.engine_manager.search_generation += 1
+                g.load_engine_path(path)
+        else:
+            g.persist()
+
+        self.new_game_pending = True
+        self.pending_start_fen = None
+        self.start_pending_game()
+
     def new_game(self, starting_fen=None):
         g = self.game
         if self.new_game_pending:
@@ -96,6 +209,11 @@ class GameActions:
         self.last_fen = self.last_output = self.last_search = None
         g.start_game(getattr(self, "pending_start_fen", None))
         self.pending_start_fen = None
+        if g.engine_enabled and g.engine_side is not None:
+            g.set_board_facing("black" if g.engine_side == chess.WHITE else "white")
+        if hasattr(self, "_sync_ranked_fair_play_lock"):
+            self._sync_ranked_fair_play_lock()
+        self.board_widget.update()
 
     def play_pause(self):
         if not self.game.game_started or self.game.game_over:
@@ -124,8 +242,12 @@ class GameActions:
         if board_stack is None:
             board_stack = getattr(g.board, "move_stack", ())
         in_check = (g.position.is_check() and not g.effective_hustler_mode()) if not g.game_over else False
+        ranked_play = bool(getattr(g, "ranked_play", False))
+        ranked_live = bool(getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over)
         action_state = (
             online_active,
+            ranked_play,
+            ranked_live,
             human_color,
             bool(online and online.opponent_offered_draw),
             bool(online and online.opponent_proposed_takeback),
@@ -155,29 +277,38 @@ class GameActions:
         takeback_label = (
             "Accept takeback request" if online_active and online.opponent_proposed_takeback
             else "Request takeback on Lichess" if online_active
+            else "Takebacks are disabled in Ranked Play" if ranked_play
             else "Take back one move"
         )
         history_len = len(g.history_board().move_stack)
         resign_label = (
             f"Abort or resign Lichess game ({side})" if online_active and history_len < 2
+            else f"Abort ranked game ({side}) — no Elo change" if ranked_live and history_len < 2
             else f"Resign {side}"
         )
         switch_label = "Switch sides and pause" if has_engine_player else "Flip board"
+        takeback_enabled = (not ranked_play) and bool(history_len) and (not online_active or not g.game_over)
         for key, label in (("resign", resign_label), ("draw", draw_label),
                            ("takeback", takeback_label), ("switch_sides", switch_label)):
             button = self.clock_actions[key]
             button.setToolTip(label)
             button.setAccessibleName(label)
             button.setEnabled(can_switch if key == "switch_sides"
-                              else bool(history_len) and (not online_active or not g.game_over) if key == "takeback"
+                              else takeback_enabled if key == "takeback"
                               else g.game_started and not g.game_over)
 
+        if hasattr(self, "takeback_action"):
+            self.takeback_action.setEnabled(takeback_enabled)
         if hasattr(self, "switch_sides_action"):
             self.switch_sides_action.setEnabled(can_switch)
         if hasattr(self, "reset_board_button"):
-            self.reset_board_button.setEnabled(not online_active)
+            self.reset_board_button.setEnabled(not online_active and not ranked_live)
+        if hasattr(self, "reset_board_action"):
+            self.reset_board_action.setEnabled(not online_active and not ranked_live)
+        if hasattr(self, "reset_clock_action"):
+            self.reset_clock_action.setEnabled(not online_active and not ranked_live)
         if hasattr(self, "engine_enabled_button"):
-            self.engine_enabled_button.setEnabled(not online_active)
+            self.engine_enabled_button.setEnabled(not online_active and not ranked_play)
         reason = g.result_text
         if g.game_over:
             if reason.startswith('Draw -') or reason == 'Stalemate' or g._declared_result == '1/2-1/2':
@@ -197,6 +328,8 @@ class GameActions:
             status = 'Check'
         elif online_active:
             status = 'Lichess Live'
+        elif ranked_live:
+            status = 'Ranked Live'
         elif g.game_started:
             status = 'Paused' if g.clock_paused else 'Playing'
         else:
@@ -207,6 +340,8 @@ class GameActions:
     def can_switch_sides(self):
         g = self.game
         if g.online_session is not None and g.online_session.active:
+            return False
+        if getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over:
             return False
         if (g.engine_loading or getattr(self, "new_game_pending", False)
                 or getattr(self, "bookmark_pending", None) is not None):
@@ -231,7 +366,13 @@ class GameActions:
         elif action == "takeback":
             g.takeback()
         elif action == "resign":
-            g.resign(self.human_player_color())
+            history_len = len(g.history_board().move_stack)
+            if getattr(g, "_ranked_game_active", False) and history_len < 2:
+                g.abort()
+            else:
+                g.resign(self.human_player_color())
+                if hasattr(self, "maybe_record_local_elo"):
+                    self.maybe_record_local_elo()
         elif action == "draw":
             g.offer_draw()
         self.refresh_game_actions()
@@ -242,12 +383,23 @@ class GameActions:
             if self.confirm("Resign Lichess game", "Resign or abort the current Lichess game?"):
                 self.lichess_game_action("resign", confirmed=True)
             return
-        if self.game.game_started and self.confirm("Resign", "Resign the current game?"):
-            self.game.resign()
+        if self.game.game_started:
+            history_len = len(g.history_board().move_stack)
+            if getattr(g, "_ranked_game_active", False) and history_len < 2:
+                if self.confirm("Abort Game", "Abort the current ranked game on move 1? Your Local Elo will not change."):
+                    g.abort()
+                return
+            if self.confirm("Resign", "Resign the current game?"):
+                self.game.resign()
+                if hasattr(self, "maybe_record_local_elo"):
+                    self.maybe_record_local_elo()
 
     def reset_board(self):
         if self.game.online_session is not None and self.game.online_session.active:
             self.game.result_text = "Cannot reset the board during an active Lichess game."
+            return
+        if getattr(self.game, "_ranked_game_active", False) and self.game.game_started and not self.game.game_over:
+            self.game.result_text = "Cannot reset the board during an active Ranked Play game."
             return
         if self.game.engine_manager.thinking or self.game.engine_loading:
             self.game.result_text = "Wait for the current engine operation to finish."
@@ -260,6 +412,9 @@ class GameActions:
             self.game.reset_board()
 
     def reset_clock(self):
+        if getattr(self.game, "_ranked_game_active", False) and self.game.game_started and not self.game.game_over:
+            self.game.result_text = "Cannot reset clocks during an active Ranked Play game."
+            return
         if self.confirm("Reset clock", "Reset both clocks to the selected time control?"):
             self.game.reset_clock()
 

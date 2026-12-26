@@ -497,6 +497,291 @@ def _render_bot_emblem_pixmap(bot: LichessAccount | None, size: int = 64) -> QPi
     return pixmap
 
 
+class LichessBotDetailsPane(QFrame):
+    """Reusable side pane displaying a Lichess bot's profile, ratings, bio, links, and assets."""
+
+    def __init__(self, parent=None, *, palette: dict[str, str] | None = None):
+        super().__init__(parent)
+        if palette is None:
+            self._colors = {
+                "bg": "#000000",
+                "browser_bg": "#000000",
+                "border": "#414b5b",
+                "header": "#d5944a",
+                "accent": "#d5944a",
+                "ratings": "#80bfab",
+                "link": "#80bfab",
+                "text": "#e8eaf0",
+                "muted": "#a3afc1",
+            }
+        else:
+            self._colors = {
+                "bg": palette["sidebar"],
+                "browser_bg": palette["input"],
+                "border": palette["divider"],
+                "header": palette["accent"],
+                "accent": palette["accent"],
+                "ratings": palette["waiting"],
+                "link": palette["waiting"],
+                "text": palette["text"],
+                "muted": palette["muted"],
+            }
+
+        c = self._colors
+        self.setObjectName("lichessBotDetailsPane")
+        self.setMinimumWidth(320)
+        self.setStyleSheet(
+            "QFrame#lichessBotDetailsPane {"
+            f"  background-color: {c['bg']};"
+            f"  border: 1px solid {c['border']};"
+            "  border-radius: 8px;"
+            "}"
+        )
+        pane_layout = QVBoxLayout(self)
+        pane_layout.setContentsMargins(14, 12, 14, 12)
+        pane_layout.setSpacing(8)
+
+        pane_header = QLabel("BOT PROFILE & LICHESS ASSETS")
+        pane_header.setObjectName("section")
+        pane_header.setStyleSheet(f"font-weight: 700; color: {c['header']}; letter-spacing: 0.5px;")
+        pane_layout.addWidget(pane_header)
+
+        identity_row = QHBoxLayout()
+        identity_row.setSpacing(12)
+        self.avatar_label = QLabel()
+        self.avatar_label.setObjectName("lichessBotAvatar")
+        self.avatar_label.setFixedSize(64, 64)
+        self.avatar_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        identity_row.addWidget(self.avatar_label)
+
+        identity_text_col = QVBoxLayout()
+        identity_text_col.setSpacing(3)
+        self.title_label = QLabel("No Bot Selected")
+        self.title_label.setObjectName("lichessBotTitle")
+        self.title_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.title_label.setWordWrap(True)
+        self.title_label.setStyleSheet(f"font-size: 14px; font-weight: 700; color: {c['text']};")
+        identity_text_col.addWidget(self.title_label)
+
+        self.meta_label = QLabel("")
+        self.meta_label.setObjectName("lichessBotMeta")
+        self.meta_label.setWordWrap(True)
+        self.meta_label.setOpenExternalLinks(True)
+        self.meta_label.setStyleSheet(f"color: {c['text']};")
+        identity_text_col.addWidget(self.meta_label)
+
+        assets_strip = QHBoxLayout()
+        assets_strip.setContentsMargins(0, 2, 0, 0)
+        assets_strip.setSpacing(8)
+        self.flair_label = QLabel()
+        self.flair_label.setObjectName("lichessBotFlairAsset")
+        self.flair_label.setFixedSize(24, 24)
+        self.flair_label.hide()
+        self.flag_label = QLabel()
+        self.flag_label.setObjectName("lichessBotFlagAsset")
+        self.flag_label.setFixedSize(24, 18)
+        self.flag_label.hide()
+        self.asset_status_label = QLabel("")
+        self.asset_status_label.setObjectName("hint")
+        assets_strip.addWidget(self.flair_label)
+        assets_strip.addWidget(self.flag_label)
+        assets_strip.addWidget(self.asset_status_label, 1)
+        identity_text_col.addLayout(assets_strip)
+
+        identity_row.addLayout(identity_text_col, 1)
+        pane_layout.addLayout(identity_row)
+
+        self.ratings_label = QLabel("")
+        self.ratings_label.setObjectName("lichessBotRatings")
+        self.ratings_label.setWordWrap(True)
+        self.ratings_label.setStyleSheet(f"color: {c['ratings']}; font-weight: 600;")
+        pane_layout.addWidget(self.ratings_label)
+
+        self.description_browser = QTextBrowser()
+        self.description_browser.setObjectName("lichessBotDescription")
+        self.description_browser.setOpenExternalLinks(True)
+        self.description_browser.setMinimumHeight(140)
+        desc_palette = self.description_browser.palette()
+        desc_palette.setColor(QPalette.ColorRole.Base, QColor(c["browser_bg"]))
+        desc_palette.setColor(QPalette.ColorRole.Window, QColor(c["browser_bg"]))
+        desc_palette.setColor(QPalette.ColorRole.Text, QColor(c["text"]))
+        desc_palette.setColor(QPalette.ColorRole.WindowText, QColor(c["text"]))
+        self.description_browser.setPalette(desc_palette)
+        self.description_browser.viewport().setPalette(desc_palette)
+        self.description_browser.setStyleSheet(
+            "QTextBrowser#lichessBotDescription, QTextBrowser#lichessBotDescription QWidget {"
+            f"  background-color: {c['browser_bg']};"
+            f"  color: {c['text']};"
+            f"  border: 1px solid {c['border']};"
+            "  border-radius: 6px;"
+            "  padding: 6px;"
+            "}"
+        )
+        self.description_browser.viewport().setStyleSheet(
+            f"background-color: {c['browser_bg']}; color: {c['text']}; border: none;"
+        )
+        pane_layout.addWidget(self.description_browser, 1)
+
+        self.render_bot(None)
+
+    def render_bot(
+        self,
+        bot: LichessAccount | None,
+        assets: dict[str, bytes] | None = None,
+        *,
+        server_url: str = "",
+    ):
+        """Update the pane with the selected bot's description, ratings, and Lichess imagery."""
+        c = self._colors
+        if bot is None:
+            self.avatar_label.setPixmap(_render_bot_emblem_pixmap(None, 64))
+            self.title_label.setText("Select an Online Bot")
+            self.meta_label.setText("Choose a bot from the Online Bots dropdown to inspect its Lichess profile.")
+            self.flair_label.clear()
+            self.flair_label.hide()
+            self.flag_label.clear()
+            self.flag_label.hide()
+            self.asset_status_label.setText("")
+            self.ratings_label.setText("")
+            self.description_browser.setHtml(
+                f"<body style='background-color:{c['browser_bg']}; color:{c['text']}; margin:0;'>"
+                f"<p style='color:{c['muted']}; margin-top:0;'>When you select an online bot opponent from the dropdown, "
+                "its Lichess description (bio), ratings across Bullet/Blitz/Rapid/Classical, author details, "
+                "and Lichess imagery/flair assets are displayed here.</p></body>"
+            )
+            return
+
+        # 1. Resolve Imagery / Assets (Avatar, Flair, Flag) first so inline HTML can embed them
+        resolved_assets = assets or {}
+        avatar_pixmap = None
+        for key in ("avatar", "flair"):
+            raw_bytes = resolved_assets.get(key)
+            if raw_bytes:
+                pm = QPixmap()
+                if pm.loadFromData(raw_bytes) and not pm.isNull():
+                    avatar_pixmap = pm.scaled(
+                        64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+                    )
+                    break
+        if avatar_pixmap is None:
+            avatar_pixmap = _render_bot_emblem_pixmap(bot, 64)
+        self.avatar_label.setPixmap(avatar_pixmap)
+
+        flair_bytes = resolved_assets.get("flair")
+        flair_pm = QPixmap()
+        has_flair_img = bool(flair_bytes and flair_pm.loadFromData(flair_bytes) and not flair_pm.isNull())
+        if has_flair_img:
+            scaled_flair = flair_pm.scaled(
+                24, 24, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
+            self.flair_label.setPixmap(scaled_flair)
+            self.flair_label.setToolTip(f"Lichess Flair: {bot.flair}")
+            self.flair_label.show()
+        else:
+            self.flair_label.clear()
+            self.flair_label.hide()
+
+        flag_bytes = resolved_assets.get("flag")
+        flag_pm = QPixmap()
+        has_flag_img = bool(flag_bytes and flag_pm.loadFromData(flag_bytes) and not flag_pm.isNull())
+        if has_flag_img:
+            scaled_flag = flag_pm.scaled(
+                24, 18, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
+            self.flag_label.setPixmap(scaled_flag)
+            self.flag_label.setToolTip(f"Country / Flag: {bot.country}")
+            self.flag_label.show()
+        else:
+            self.flag_label.clear()
+            self.flag_label.hide()
+
+        self.asset_status_label.setText("")
+
+        # 2. Title & Patron badge
+        title_tag = bot.title or "BOT"
+        patron_badge = " · ★ Patron" if bot.patron else ""
+        self.title_label.setText(f"{title_tag} {bot.username}{patron_badge}")
+
+        # 3. Metadata (Maintainer, Location/Flag icon, Profile Link)
+        meta_parts = []
+        if bot.real_name:
+            meta_parts.append(f"<b>Author:</b> {html.escape(bot.real_name)}")
+        if bot.location or has_flag_img or bot.country:
+            flag_img_tag = ""
+            if has_flag_img:
+                flag_uri = _pixmap_to_data_uri(
+                    flag_pm.scaled(16, 12, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                )
+                if flag_uri:
+                    flag_img_tag = f"<img src='{flag_uri}' width='16' height='12'> "
+            loc_text = html.escape(bot.location) if bot.location else html.escape(bot.country)
+            meta_parts.append(f"<b>Location:</b> {flag_img_tag}{loc_text}")
+        allowed_hosts = {"lichess.org"}
+        configured_host = urllib.parse.urlparse(server_url or "").hostname
+        if configured_host:
+            allowed_hosts.add(configured_host.lower())
+        candidate_profile = sanitize_external_url(bot.profile_url)
+        if candidate_profile and (urllib.parse.urlparse(candidate_profile).hostname or "").lower() in allowed_hosts:
+            profile_href = candidate_profile
+        else:
+            profile_href = f"https://lichess.org/@/{urllib.parse.quote(bot.username, safe='')}"
+        meta_parts.append(
+            f"<a href='{html.escape(profile_href)}' style='color:{c['accent']};'>View on Lichess (@{html.escape(bot.username)})</a>"
+        )
+        self.meta_label.setText("<br>".join(meta_parts))
+
+        # 4. Ratings with graphical speed icon assets (no "(58,653g)" character strings)
+        rating_chunks = []
+        for key, label in (
+            ("bullet", "Bullet"),
+            ("blitz", "Blitz"),
+            ("rapid", "Rapid"),
+            ("classical", "Classical"),
+        ):
+            if key in bot.perfs:
+                icon_uri = _pixmap_to_data_uri(_render_speed_icon_pixmap(key, 16))
+                img_html = f"<img src='{icon_uri}' width='14' height='14'> " if icon_uri else ""
+                rating_chunks.append(f"{img_html}<b>{label}</b> {bot.perfs[key]}")
+        ratings_html = "&nbsp;&nbsp;·&nbsp;&nbsp;".join(rating_chunks) if rating_chunks else "Unrated"
+        if bot.total_games > 0:
+            ratings_html += (
+                f"<br><span style='color:{c['muted']}; font-size:11px; font-weight:normal;'>"
+                f"Total Games: {bot.total_games:,} &nbsp;(Wins: {bot.wins:,} · Draws: {bot.draws:,} · Losses: {bot.losses:,})"
+                f"</span>"
+            )
+        self.ratings_label.setText(ratings_html)
+
+        # 5. Description (Bio) & External Links
+        html_blocks = [f"<body style='background-color:{c['browser_bg']}; color:{c['text']}; margin:0;'>"]
+        if bot.bio:
+            escaped_bio = html.escape(bot.bio).replace("\n", "<br>")
+            html_blocks.append(f"<p style='color:{c['text']}; margin-top:0; line-height:1.35;'>{escaped_bio}</p>")
+        else:
+            html_blocks.append(f"<p style='color:{c['muted']}; margin-top:0;'><i>No bio description provided on Lichess.</i></p>")
+
+        if bot.links:
+            link_items = []
+            for raw_link in bot.links.splitlines():
+                link = raw_link.strip()
+                if not link:
+                    continue
+                href = link if link.startswith(("http://", "https://")) else f"https://{link}"
+                safe_href = sanitize_external_url(href)
+                if safe_href:
+                    link_items.append(
+                        f"<li><a href='{html.escape(safe_href)}' style='color:{c['link']};'>{html.escape(link)}</a></li>"
+                    )
+                else:
+                    link_items.append(f"<li>{html.escape(link)}</li>")
+            if link_items:
+                html_blocks.append(
+                    f"<p style='color:{c['text']}; margin-bottom:2px;'><b>Links &amp; Resources:</b></p>"
+                    f"<ul style='color:{c['text']}; margin-top:2px; padding-left:18px;'>{''.join(link_items)}</ul>"
+                )
+        html_blocks.append("</body>")
+        self.description_browser.setHtml("".join(html_blocks))
+
+
 class LichessChallengeDialog(QDialog):
     """Issue a Lichess player/bot challenge or Quick Pairing seek using common time controls."""
 
@@ -614,99 +899,16 @@ class LichessChallengeDialog(QDialog):
         left_layout.addStretch()
 
         # Separate Bot Profile, Description & Lichess Assets Pane
-        self.bot_details_pane = QFrame()
-        self.bot_details_pane.setObjectName("lichessBotDetailsPane")
+        self.bot_details_pane = LichessBotDetailsPane()
         self.bot_details_pane.setMinimumWidth(340)
-        self.bot_details_pane.setStyleSheet(
-            "QFrame#lichessBotDetailsPane {"
-            "  background-color: #000000;"
-            "  border: 1px solid #414b5b;"
-            "  border-radius: 8px;"
-            "}"
-        )
-        pane_layout = QVBoxLayout(self.bot_details_pane)
-        pane_layout.setContentsMargins(14, 12, 14, 12)
-        pane_layout.setSpacing(8)
-
-        pane_header = QLabel("BOT PROFILE & LICHESS ASSETS")
-        pane_header.setObjectName("section")
-        pane_header.setStyleSheet("font-weight: 700; color: #d5944a; letter-spacing: 0.5px;")
-        pane_layout.addWidget(pane_header)
-
-        identity_row = QHBoxLayout()
-        identity_row.setSpacing(12)
-        self.bot_avatar_label = QLabel()
-        self.bot_avatar_label.setObjectName("lichessBotAvatar")
-        self.bot_avatar_label.setFixedSize(64, 64)
-        self.bot_avatar_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        identity_row.addWidget(self.bot_avatar_label)
-
-        identity_text_col = QVBoxLayout()
-        identity_text_col.setSpacing(3)
-        self.bot_title_label = QLabel("No Bot Selected")
-        self.bot_title_label.setObjectName("lichessBotTitle")
-        self.bot_title_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.bot_title_label.setWordWrap(True)
-        self.bot_title_label.setStyleSheet("font-size: 14px; font-weight: 700;")
-        identity_text_col.addWidget(self.bot_title_label)
-
-        self.bot_meta_label = QLabel("")
-        self.bot_meta_label.setObjectName("lichessBotMeta")
-        self.bot_meta_label.setWordWrap(True)
-        self.bot_meta_label.setOpenExternalLinks(True)
-        identity_text_col.addWidget(self.bot_meta_label)
-
-        assets_strip = QHBoxLayout()
-        assets_strip.setContentsMargins(0, 2, 0, 0)
-        assets_strip.setSpacing(8)
-        self.bot_flair_label = QLabel()
-        self.bot_flair_label.setObjectName("lichessBotFlairAsset")
-        self.bot_flair_label.setFixedSize(24, 24)
-        self.bot_flair_label.hide()
-        self.bot_flag_label = QLabel()
-        self.bot_flag_label.setObjectName("lichessBotFlagAsset")
-        self.bot_flag_label.setFixedSize(24, 18)
-        self.bot_flag_label.hide()
-        self.bot_asset_status_label = QLabel("")
-        self.bot_asset_status_label.setObjectName("hint")
-        assets_strip.addWidget(self.bot_flair_label)
-        assets_strip.addWidget(self.bot_flag_label)
-        assets_strip.addWidget(self.bot_asset_status_label, 1)
-        identity_text_col.addLayout(assets_strip)
-
-        identity_row.addLayout(identity_text_col, 1)
-        pane_layout.addLayout(identity_row)
-
-        self.bot_ratings_label = QLabel("")
-        self.bot_ratings_label.setObjectName("lichessBotRatings")
-        self.bot_ratings_label.setWordWrap(True)
-        self.bot_ratings_label.setStyleSheet("color: #80bfab; font-weight: 600;")
-        pane_layout.addWidget(self.bot_ratings_label)
-
-        self.bot_description_browser = QTextBrowser()
-        self.bot_description_browser.setObjectName("lichessBotDescription")
-        self.bot_description_browser.setOpenExternalLinks(True)
-        self.bot_description_browser.setMinimumHeight(140)
-        desc_palette = self.bot_description_browser.palette()
-        desc_palette.setColor(QPalette.ColorRole.Base, QColor("#000000"))
-        desc_palette.setColor(QPalette.ColorRole.Window, QColor("#000000"))
-        desc_palette.setColor(QPalette.ColorRole.Text, QColor("#e8eaf0"))
-        desc_palette.setColor(QPalette.ColorRole.WindowText, QColor("#e8eaf0"))
-        self.bot_description_browser.setPalette(desc_palette)
-        self.bot_description_browser.viewport().setPalette(desc_palette)
-        self.bot_description_browser.setStyleSheet(
-            "QTextBrowser#lichessBotDescription, QTextBrowser#lichessBotDescription QWidget {"
-            "  background-color: #000000;"
-            "  color: #e8eaf0;"
-            "  border: 1px solid #414b5b;"
-            "  border-radius: 6px;"
-            "  padding: 6px;"
-            "}"
-        )
-        self.bot_description_browser.viewport().setStyleSheet(
-            "background-color: #000000; color: #e8eaf0; border: none;"
-        )
-        pane_layout.addWidget(self.bot_description_browser, 1)
+        self.bot_avatar_label = self.bot_details_pane.avatar_label
+        self.bot_title_label = self.bot_details_pane.title_label
+        self.bot_meta_label = self.bot_details_pane.meta_label
+        self.bot_flair_label = self.bot_details_pane.flair_label
+        self.bot_flag_label = self.bot_details_pane.flag_label
+        self.bot_asset_status_label = self.bot_details_pane.asset_status_label
+        self.bot_ratings_label = self.bot_details_pane.ratings_label
+        self.bot_description_browser = self.bot_details_pane.description_browser
 
         content_row.addWidget(left_panel, 3)
         content_row.addWidget(self.bot_details_pane, 2)
@@ -741,153 +943,14 @@ class LichessChallengeDialog(QDialog):
     def _render_bot_pane(self, bot: LichessAccount | None, assets: dict[str, bytes] | None = None):
         """Update the separate Bot Details pane with the selected bot's description, ratings, and Lichess imagery."""
         self._selected_bot = bot
-        if bot is None:
-            self.bot_avatar_label.setPixmap(_render_bot_emblem_pixmap(None, 64))
-            self.bot_title_label.setText("Select an Online Bot")
-            self.bot_meta_label.setText("Choose a bot from the Online Bots dropdown to inspect its Lichess profile.")
-            self.bot_flair_label.clear()
-            self.bot_flair_label.hide()
-            self.bot_flag_label.clear()
-            self.bot_flag_label.hide()
-            self.bot_asset_status_label.setText("")
-            self.bot_ratings_label.setText("")
-            self.bot_description_browser.setHtml(
-                "<body style='background-color:#000000; color:#e8eaf0; margin:0;'>"
-                "<p style='color:#a3afc1; margin-top:0;'>When you select an online bot opponent from the dropdown, "
-                "its Lichess description (bio), ratings across Bullet/Blitz/Rapid/Classical, author details, "
-                "and Lichess imagery/flair assets are displayed here.</p></body>"
-            )
-            return
-
-        # 1. Resolve Imagery / Assets (Avatar, Flair, Flag) first so inline HTML can embed them
-        resolved_assets = assets if assets is not None else self._bot_assets_cache.get(bot.username.lower(), {})
-        avatar_pixmap = None
-        for key in ("avatar", "flair"):
-            raw_bytes = resolved_assets.get(key)
-            if raw_bytes:
-                pm = QPixmap()
-                if pm.loadFromData(raw_bytes) and not pm.isNull():
-                    avatar_pixmap = pm.scaled(
-                        64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-                    )
-                    break
-        if avatar_pixmap is None:
-            avatar_pixmap = _render_bot_emblem_pixmap(bot, 64)
-        self.bot_avatar_label.setPixmap(avatar_pixmap)
-
-        flair_bytes = resolved_assets.get("flair")
-        flair_pm = QPixmap()
-        has_flair_img = bool(flair_bytes and flair_pm.loadFromData(flair_bytes) and not flair_pm.isNull())
-        if has_flair_img:
-            scaled_flair = flair_pm.scaled(
-                24, 24, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-            )
-            self.bot_flair_label.setPixmap(scaled_flair)
-            self.bot_flair_label.setToolTip(f"Lichess Flair: {bot.flair}")
-            self.bot_flair_label.show()
-        else:
-            self.bot_flair_label.clear()
-            self.bot_flair_label.hide()
-
-        flag_bytes = resolved_assets.get("flag")
-        flag_pm = QPixmap()
-        has_flag_img = bool(flag_bytes and flag_pm.loadFromData(flag_bytes) and not flag_pm.isNull())
-        if has_flag_img:
-            scaled_flag = flag_pm.scaled(
-                24, 18, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
-            )
-            self.bot_flag_label.setPixmap(scaled_flag)
-            self.bot_flag_label.setToolTip(f"Country / Flag: {bot.country}")
-            self.bot_flag_label.show()
-        else:
-            self.bot_flag_label.clear()
-            self.bot_flag_label.hide()
-
-        self.bot_asset_status_label.setText("")
-
-        # 2. Title & Patron badge
-        title_tag = bot.title or "BOT"
-        patron_badge = " · ★ Patron" if bot.patron else ""
-        self.bot_title_label.setText(f"{title_tag} {bot.username}{patron_badge}")
-
-        # 3. Metadata (Maintainer, Location/Flag icon, Profile Link)
-        meta_parts = []
-        if bot.real_name:
-            meta_parts.append(f"<b>Author:</b> {html.escape(bot.real_name)}")
-        if bot.location or has_flag_img or bot.country:
-            flag_img_tag = ""
-            if has_flag_img:
-                flag_uri = _pixmap_to_data_uri(
-                    flag_pm.scaled(16, 12, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                )
-                if flag_uri:
-                    flag_img_tag = f"<img src='{flag_uri}' width='16' height='12'> "
-            loc_text = html.escape(bot.location) if bot.location else html.escape(bot.country)
-            meta_parts.append(f"<b>Location:</b> {flag_img_tag}{loc_text}")
-        allowed_hosts = {"lichess.org"}
-        configured_host = urllib.parse.urlparse(getattr(self.client, "server_url", "") or "").hostname
-        if configured_host:
-            allowed_hosts.add(configured_host.lower())
-        candidate_profile = sanitize_external_url(bot.profile_url)
-        if candidate_profile and (urllib.parse.urlparse(candidate_profile).hostname or "").lower() in allowed_hosts:
-            profile_href = candidate_profile
-        else:
-            profile_href = f"https://lichess.org/@/{urllib.parse.quote(bot.username, safe='')}"
-        meta_parts.append(
-            f"<a href='{html.escape(profile_href)}' style='color:#d5944a;'>View on Lichess (@{html.escape(bot.username)})</a>"
+        resolved_assets = assets if assets is not None else (
+            self._bot_assets_cache.get(bot.username.lower(), {}) if bot is not None else None
         )
-        self.bot_meta_label.setText("<br>".join(meta_parts))
-
-        # 4. Ratings with graphical speed icon assets (no "(58,653g)" character strings)
-        rating_chunks = []
-        for key, label in (
-            ("bullet", "Bullet"),
-            ("blitz", "Blitz"),
-            ("rapid", "Rapid"),
-            ("classical", "Classical"),
-        ):
-            if key in bot.perfs:
-                icon_uri = _pixmap_to_data_uri(_render_speed_icon_pixmap(key, 16))
-                img_html = f"<img src='{icon_uri}' width='14' height='14'> " if icon_uri else ""
-                rating_chunks.append(f"{img_html}<b>{label}</b> {bot.perfs[key]}")
-        ratings_html = "&nbsp;&nbsp;·&nbsp;&nbsp;".join(rating_chunks) if rating_chunks else "Unrated"
-        if bot.total_games > 0:
-            ratings_html += (
-                f"<br><span style='color:#a3afc1; font-size:11px; font-weight:normal;'>"
-                f"Total Games: {bot.total_games:,} &nbsp;(Wins: {bot.wins:,} · Draws: {bot.draws:,} · Losses: {bot.losses:,})"
-                f"</span>"
-            )
-        self.bot_ratings_label.setText(ratings_html)
-
-        # 5. Description (Bio) & External Links
-        html_blocks = ["<body style='background-color:#000000; color:#e8eaf0; margin:0;'>"]
-        if bot.bio:
-            escaped_bio = html.escape(bot.bio).replace("\n", "<br>")
-            html_blocks.append(f"<p style='color:#e8eaf0; margin-top:0; line-height:1.35;'>{escaped_bio}</p>")
-        else:
-            html_blocks.append("<p style='color:#a3afc1; margin-top:0;'><i>No bio description provided on Lichess.</i></p>")
-
-        if bot.links:
-            link_items = []
-            for raw_link in bot.links.splitlines():
-                link = raw_link.strip()
-                if not link:
-                    continue
-                href = link if link.startswith(("http://", "https://")) else f"https://{link}"
-                safe_href = sanitize_external_url(href)
-                if safe_href:
-                    link_items.append(
-                        f"<li><a href='{html.escape(safe_href)}' style='color:#80bfab;'>{html.escape(link)}</a></li>"
-                    )
-                else:
-                    link_items.append(f"<li>{html.escape(link)}</li>")
-            if link_items:
-                html_blocks.append(
-                    "<p style='color:#e8eaf0; margin-bottom:2px;'><b>Links &amp; Resources:</b></p>"
-                    f"<ul style='color:#e8eaf0; margin-top:2px; padding-left:18px;'>{''.join(link_items)}</ul>"
-                )
-        html_blocks.append("</body>")
-        self.bot_description_browser.setHtml("".join(html_blocks))
+        self.bot_details_pane.render_bot(
+            bot,
+            resolved_assets,
+            server_url=getattr(self.client, "server_url", "") or "",
+        )
 
     def _request_bot_assets(self, bot: LichessAccount):
         key = bot.username.lower()

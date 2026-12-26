@@ -77,6 +77,8 @@ class ClockControls:
         online = getattr(self, "online_session", None)
         if online is not None and online.active:
             return False
+        if getattr(self, "ranked_play", False):
+            return False
         return not self.clocks_disabled and not self.game_over and (self.clock_paused or self.clocks_waiting_for_first_move())
 
     def clocks_waiting_for_first_move(self):
@@ -113,6 +115,8 @@ class ClockControls:
     def stop_clock(self):
         online = getattr(self, "online_session", None)
         if online is not None and online.active:
+            return
+        if getattr(self, "_ranked_game_active", False) and not self.game_over:
             return
         if not self.game_started or self.game_over:
             return

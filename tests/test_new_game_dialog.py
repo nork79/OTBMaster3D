@@ -1,0 +1,394 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QDialog
+
+from otb_chess.chess_backend import rules as chess
+from otb_chess.services import settings
+from otb_chess.ui.desktop_ui import MainWindow
+from otb_chess.ui.new_game_dialog import NewGameDialog, discover_available_engines
+
+
+def _app():
+    return QApplication.instance() or QApplication([])
+
+
+class NewGameDialogTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig_cfg = settings.CONFIG_PATH
+        self._orig_auth = settings.LICHESS_AUTH_PATH
+        settings.CONFIG_PATH = Path(self._tmp.name) / "config.json"
+        settings.LICHESS_AUTH_PATH = Path(self._tmp.name) / "lichess_auth.json"
+        _app()
+        self.win = MainWindow()
+        self.win.timer.stop()
+
+    def tearDown(self):
+        self.win.close()
+        settings.CONFIG_PATH = self._orig_cfg
+        settings.LICHESS_AUTH_PATH = self._orig_auth
+        self._tmp.cleanup()
+
+    def test_dialog_has_engine_and_lichess_tabs(self):
+        dlg = NewGameDialog(self.win)
+        try:
+            self.assertEqual(dlg.tabs.count(), 2)
+            self.assertEqual(dlg.tabs.tabText(0), "Engine")
+            self.assertEqual(dlg.tabs.tabText(1), "Lichess")
+            self.assertEqual(dlg.primary_button.text(), "Start Game")
+        finally:
+            dlg.deleteLater()
+
+    def test_rodent_shows_personality_options(self):
+        engines = discover_available_engines(settings.ENGINE_DIR)
+        rodent_idx = next((i for i, (_, p) in enumerate(engines) if "rodent" in Path(p).name.lower()), None)
+        sf_idx = next((i for i, (_, p) in enumerate(engines) if "stockfish" in Path(p).name.lower() and "fairy" not in Path(p).name.lower()), None)
+        self.assertIsNotNone(rodent_idx, "Rodent IV executable should be discovered in engines/")
+        self.assertIsNotNone(sf_idx, "Stockfish executable should be discovered in engines/")
+
+        dlg = NewGameDialog(self.win)
+        try:
+            dlg.show()
+            dlg.engine_combo.setCurrentIndex(sf_idx)
+            self.assertFalse(dlg.personality_card.isVisible())
+
+            dlg.engine_combo.setCurrentIndex(rodent_idx)
+            self.assertTrue(dlg.personality_card.isVisible())
+            self.assertGreater(dlg.personality_combo.count(), 0)
+            self.assertGreater(dlg.book_mode_combo.count(), 0)
+        finally:
+            dlg.deleteLater()
+
+    def test_ranked_checkbox_switches_none_side_to_black(self):
+        dlg = NewGameDialog(self.win)
+        try:
+            none_idx = dlg.side_combo.findData("None")
+            dlg.side_combo.setCurrentIndex(none_idx)
+            self.assertFalse(dlg.ranked_checkbox.isChecked())
+
+            dlg.ranked_checkbox.setChecked(True)
+            self.assertEqual(dlg.side_combo.currentData(), "Black")
+        finally:
+            dlg.deleteLater()
+
+    def test_accept_engine_game_populates_launch_config(self):
+        dlg = NewGameDialog(self.win)
+        try:
+            rodent_idx = next(
+                i for i in range(dlg.engine_combo.count())
+                if "rodent" in Path(str(dlg.engine_combo.itemData(i))).name.lower()
+            )
+            dlg.engine_combo.setCurrentIndex(rodent_idx)
+            dlg.side_combo.setCurrentIndex(dlg.side_combo.findData("White"))
+            dlg.rating_spin.setValue(1650)
+            dlg.personality_combo.setCurrentIndex(dlg.personality_combo.findData("kasparov"))
+            dlg.time_control_combo.setCurrentText("Blitz 5+3")
+            dlg.ranked_checkbox.setChecked(True)
+
+            dlg._accept_engine_game()
+            self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+            cfg = dlg.engine_launch_config
+            self.assertIsNotNone(cfg)
+            self.assertEqual(cfg["engine_family"], "rodent")
+            self.assertEqual(cfg["engine_side"], "White")
+            self.assertEqual(cfg["elo"], 1650)
+            self.assertEqual(cfg["personality"], "kasparov")
+            self.assertEqual(cfg["time_control"], "Blitz 5+3")
+            self.assertTrue(cfg["ranked"])
+        finally:
+            dlg.deleteLater()
+
+    def test_slider_all_the_way_right_is_full_strength(self):
+        dlg = NewGameDialog(self.win)
+        try:
+            dlg.rating_slider.setValue(dlg.rating_slider.maximum())
+            self.assertEqual(dlg.rating_spin.textFromValue(dlg.rating_spin.value()), "Full strength")
+            dlg._accept_engine_game()
+            self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+            self.assertIsNone(dlg.engine_launch_config["elo"])
+            self.assertEqual(dlg.engine_launch_config["strength_mode"], "full")
+        finally:
+            dlg.deleteLater()
+
+    def test_apply_new_game_config_updates_game_state(self):
+        self.win.game.engine_manager.engine = object()
+        with patch.object(self.win.game, "load_engine_path"):
+            self.win.apply_new_game_config({
+                "engine_path": str(settings.ENGINE_DIR / "rodent-iv" / "rodent-iv.exe"),
+                "engine_family": "rodent",
+                "engine_side": "White",
+                "strength_mode": "elo",
+                "elo": 1700,
+                "rating": 1700,
+                "personality": "tal",
+                "book_mode": "personality",
+                "custom_book": "",
+                "time_control": "Rapid 10+5",
+                "custom_initial": 600.0,
+                "custom_increment": 5.0,
+                "clock_mode": "Online",
+                "ranked": True,
+            })
+        g = self.win.game
+        self.assertEqual(g.time_control_var.get(), "Rapid 10+5")
+        self.assertTrue(g.ranked_play)
+        self.assertEqual(g.engine_side, chess.WHITE)
+        self.assertEqual(g.board_facing, "black")
+        self.assertEqual(g.cfg.get("engine_difficulty"), "personality")
+        self.assertEqual(g.cfg.get("engine_personality"), "tal")
+        self.assertEqual(g.cfg.get("engine_elo"), 1700)
+
+    def test_slider_and_personality_persist_across_engines_and_reopen(self):
+        dlg = NewGameDialog(self.win)
+        try:
+            rodent_idx = next(
+                i for i in range(dlg.engine_combo.count())
+                if "rodent" in Path(str(dlg.engine_combo.itemData(i))).name.lower()
+            )
+            sf_idx = next(
+                i for i in range(dlg.engine_combo.count())
+                if "stockfish" in Path(str(dlg.engine_combo.itemData(i))).name.lower()
+                and "fairy" not in Path(str(dlg.engine_combo.itemData(i))).name.lower()
+            )
+            dlg.engine_combo.setCurrentIndex(rodent_idx)
+            dlg.rating_spin.setValue(1650)
+            dlg.personality_combo.setCurrentIndex(dlg.personality_combo.findData("karpov"))
+
+            dlg.engine_combo.setCurrentIndex(sf_idx)
+            dlg.rating_spin.setValue(2200)
+
+            # Switch back to Rodent: slider and personality should be preserved
+            dlg.engine_combo.setCurrentIndex(rodent_idx)
+            self.assertEqual(dlg.rating_spin.value(), 1650)
+            self.assertEqual(dlg.personality_combo.currentData(), "karpov")
+
+            # Switch back to Stockfish and accept
+            dlg.engine_combo.setCurrentIndex(sf_idx)
+            self.assertEqual(dlg.rating_spin.value(), 2200)
+            dlg._accept_engine_game()
+            cfg = dlg.engine_launch_config
+        finally:
+            dlg.deleteLater()
+
+        self.win.game.engine_manager.engine = object()
+        with patch.object(self.win.game, "load_engine_path"):
+            self.win.apply_new_game_config(cfg)
+
+        # Reopen dialog: both Stockfish rating and Rodent rating + personality persist
+        dlg2 = NewGameDialog(self.win)
+        try:
+            self.assertEqual(dlg2.rating_spin.value(), 2200)
+            dlg2.engine_combo.setCurrentIndex(rodent_idx)
+            self.assertEqual(dlg2.rating_spin.value(), 1650)
+            self.assertEqual(dlg2.personality_combo.currentData(), "karpov")
+        finally:
+            dlg2.deleteLater()
+
+    def test_lichess_tab_shows_login_card_when_signed_out(self):
+        self.win.lichess.token = ""
+        self.win.lichess.account = None
+        dlg = NewGameDialog(self.win, initial_tab="lichess")
+        try:
+            dlg.show()
+            self.assertEqual(dlg.tabs.currentIndex(), 1)
+            self.assertTrue(dlg.lichess_login_card.isVisible())
+            self.assertFalse(dlg.lichess_play_card.isVisible())
+            self.assertFalse(dlg.primary_button.isEnabled())
+        finally:
+            dlg.deleteLater()
+
+    def test_lichess_tab_shows_challenge_form_when_signed_in(self):
+        self.win.lichess.token = "lip_test_token"
+        dlg = NewGameDialog(self.win, initial_tab="lichess")
+        try:
+            dlg.show()
+            self.assertFalse(dlg.lichess_login_card.isVisible())
+            self.assertTrue(dlg.lichess_play_card.isVisible())
+            self.assertTrue(dlg.lichess_bot_details_pane.isVisible())
+            self.assertTrue(dlg.primary_button.isEnabled())
+            self.assertEqual(dlg.primary_button.text(), "Send Challenge")
+        finally:
+            dlg.deleteLater()
+
+    def test_lichess_tab_bot_selection_displays_bot_details_and_assets(self):
+        import json
+        from PySide6.QtCore import QBuffer, QIODevice
+        from PySide6.QtGui import QColor, QPixmap
+        from PySide6.QtTest import QTest
+        from otb_chess.services.lichess import LichessAccount
+
+        self.win.lichess.token = "lip_bot_list_token"
+        self.win.lichess.account = LichessAccount(user_id="nork79", username="nork79")
+
+        sample_pm = QPixmap(16, 16)
+        sample_pm.fill(QColor("#80bfab"))
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        sample_pm.save(buf, "PNG")
+        sample_png_bytes = bytes(buf.data())
+
+        ndjson_bots = "\n".join([
+            json.dumps({
+                "id": "leelachess",
+                "username": "LeelaChess",
+                "title": "BOT",
+                "flair": "activity.chess-pawn",
+                "profile": {
+                    "bio": "LCZero neural network bot.",
+                    "realName": "LCZero Team",
+                    "country": "US",
+                },
+                "perfs": {
+                    "bullet": {"rating": 2650},
+                    "blitz": {"rating": 2590},
+                    "rapid": {"rating": 2510},
+                    "classical": {"rating": 2430},
+                },
+            }),
+            json.dumps({
+                "id": "maia1",
+                "username": "maia1",
+                "title": "BOT",
+                "patron": True,
+                "flair": "smileys.robot",
+                "profile": {
+                    "bio": "Maia 1 is a human-like neural network chess engine trained on 1100-rated Lichess games.",
+                    "realName": "CSSLab / University of Toronto",
+                    "location": "Toronto",
+                    "flag": "CA",
+                    "links": "https://maiachess.com\nhttps://github.com/CSSLab/maia-chess",
+                },
+                "count": {"all": 500000, "win": 250000, "loss": 220000, "draw": 30000},
+                "perfs": {
+                    "bullet": {"rating": 1520, "games": 120000},
+                    "blitz": {"rating": 1480, "games": 210000},
+                    "rapid": {"rating": 1440, "games": 170000},
+                },
+            }),
+        ])
+
+        class _FakeRawBytesResponse:
+            def __init__(self, data: bytes):
+                self._data = data
+
+            def read(self):
+                return self._data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        def fake_opener(req, timeout=10.0):
+            if "/api/bot/online" in req.full_url:
+                return _FakeRawBytesResponse(ndjson_bots.encode("utf-8"))
+            if any(ext in req.full_url for ext in (".webp", ".png")):
+                return _FakeRawBytesResponse(sample_png_bytes)
+            return _FakeRawBytesResponse(b"{}")
+
+        self.win.lichess._opener = fake_opener
+
+        # Verify dark ("Blue") and light ("Light") themes both construct cleanly
+        for theme_name in ("Blue", "Light"):
+            self.win.interface_theme = theme_name
+            themed_dlg = NewGameDialog(self.win, initial_tab="lichess")
+            try:
+                themed_dlg.show()
+                self.assertTrue(themed_dlg.lichess_bot_details_pane.isVisible())
+            finally:
+                themed_dlg.close()
+                themed_dlg.deleteLater()
+
+        self.win.interface_theme = "Blue"
+        dlg = NewGameDialog(self.win, initial_tab="lichess")
+        try:
+            dlg.show()
+            deadline = 100
+            while (dlg._loading_bots or dlg.lichess_bot_combo.count() < 3) and deadline > 0:
+                QTest.qWait(10)
+                _app().processEvents()
+                deadline -= 1
+
+            # Sorted by average rating ascending (maia1 before LeelaChess) + online count placeholder
+            self.assertIn("2 online", dlg.lichess_bot_combo.itemText(0))
+            self.assertEqual(dlg.lichess_bot_combo.itemData(1), "maia1")
+            self.assertEqual(dlg.lichess_bot_combo.itemData(2), "LeelaChess")
+            self.assertTrue(dlg.lichess_bot_details_pane.isVisible())
+
+            # Switching to Seek hides the bot details pane; switching back shows it
+            dlg.lichess_mode_combo.setCurrentIndex(dlg.lichess_mode_combo.findData("seek"))
+            self.assertFalse(dlg.lichess_bot_details_pane.isVisible())
+            dlg.lichess_mode_combo.setCurrentIndex(dlg.lichess_mode_combo.findData("player"))
+            self.assertTrue(dlg.lichess_bot_details_pane.isVisible())
+
+            # Selecting maia1 populates opponent & renders full bot profile + assets
+            dlg.lichess_bot_combo.setCurrentIndex(1)
+            deadline = 100
+            while "maia1" not in dlg._bot_assets_cache and deadline > 0:
+                QTest.qWait(10)
+                _app().processEvents()
+                deadline -= 1
+            _app().processEvents()
+
+            pane = dlg.lichess_bot_details_pane
+            self.assertEqual(dlg.lichess_opponent_edit.text(), "maia1")
+            self.assertIn("BOT maia1", pane.title_label.text())
+            self.assertIn("Patron", pane.title_label.text())
+            ratings_text = pane.ratings_label.text()
+            self.assertIn("Bullet", ratings_text)
+            self.assertIn("1520", ratings_text)
+            self.assertIn("Blitz", ratings_text)
+            self.assertIn("1480", ratings_text)
+            self.assertIn("Total Games", ratings_text)
+            desc_text = pane.description_browser.toPlainText()
+            self.assertIn("human-like neural network chess engine", desc_text)
+            self.assertIn("maiachess.com", desc_text)
+            self.assertFalse(pane.avatar_label.pixmap().isNull())
+            self.assertTrue(pane.flair_label.isVisible())
+            self.assertFalse(pane.flair_label.pixmap().isNull())
+            self.assertTrue(pane.flag_label.isVisible())
+            self.assertFalse(pane.flag_label.pixmap().isNull())
+
+            # Typing LeelaChess syncs dropdown and displays LeelaChess details
+            dlg.lichess_opponent_edit.setText("LeelaChess")
+            dlg._on_lichess_opponent_text_edited("LeelaChess")
+            deadline = 100
+            while "leelachess" not in dlg._bot_assets_cache and deadline > 0:
+                QTest.qWait(10)
+                _app().processEvents()
+                deadline -= 1
+            _app().processEvents()
+            self.assertEqual(dlg.lichess_bot_combo.currentData(), "LeelaChess")
+            self.assertIn("LeelaChess", pane.title_label.text())
+            self.assertIn("LCZero neural network bot.", pane.description_browser.toPlainText())
+            self.assertIn("2650", pane.ratings_label.text())
+
+            # Typing unknown username resets dropdown to index 0 and shows placeholder
+            dlg.lichess_opponent_edit.setText("SomeHumanPlayer")
+            dlg._on_lichess_opponent_text_edited("SomeHumanPlayer")
+            self.assertEqual(dlg.lichess_bot_combo.currentIndex(), 0)
+            self.assertEqual(pane.title_label.text(), "Select an Online Bot")
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
+    def test_lichess_bot_details_hidden_when_signed_out(self):
+        self.win.lichess.token = ""
+        self.win.lichess.account = None
+        dlg = NewGameDialog(self.win, initial_tab="lichess")
+        try:
+            dlg.show()
+            self.assertFalse(dlg.lichess_bot_details_pane.isVisible())
+        finally:
+            dlg.deleteLater()
+
+
+if __name__ == "__main__":
+    unittest.main()

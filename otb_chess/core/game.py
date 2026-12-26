@@ -57,6 +57,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             glfw.make_context_current(self.window)
             glfw.swap_interval(1)
             setup_gl(WIDTH, HEIGHT)
+        self.ranked_play = bool(self.cfg.get("ranked_play", False))
+        self._ranked_game_active = False
         self.hustler_mode = bool(self.cfg.get("hustler_mode", False))
         self.board = ChessPosition(hustler_mode=self.effective_hustler_mode()).legacy_board
         self.move_animation_ms = max(0,min(1500,int(self.cfg.get("move_animation_ms",0))))
@@ -168,6 +170,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.awaiting_clock_color = None
         self.game_started = False
         self.game_over = False
+        self._local_elo_recorded = False
         self.result_text = "Ready"
         self.engine_enabled = bool(self.cfg.get("engine_enabled", True))
         self.engine_side = {
@@ -195,6 +198,24 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             glfw.set_cursor_pos_callback(self.window, self._cursor)
             glfw.set_key_callback(self.window, self._key)
 
+    @property
+    def local_elo(self) -> int:
+        from otb_chess.services.local_elo import clamp_elo
+        return clamp_elo(self.cfg.get("local_elo"))
+
+    @local_elo.setter
+    def local_elo(self, value: int) -> None:
+        from otb_chess.services.local_elo import clamp_elo
+        clamped = clamp_elo(value)
+        self.cfg["local_elo"] = clamped
+        prev_peak = clamp_elo(self.cfg.get("local_elo_peak"), clamped)
+        self.cfg["local_elo_peak"] = max(prev_peak, clamped)
+
+    def local_elo_for(self, category: str) -> int:
+        from otb_chess.services.local_elo import ELO_CATEGORIES, sanitize_local_elo_ratings
+        cat = category if category in ELO_CATEGORIES else "blitz"
+        return sanitize_local_elo_ratings(self.cfg.get("local_elo_ratings"))[cat]
+
     def legal_targets(self):
         if self.selected is None:
             return set()
@@ -203,6 +224,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         return self.position.legal_targets(self.selected)
 
     def effective_hustler_mode(self):
+        if getattr(self, "ranked_play", False):
+            return False
         online_session = getattr(self, "online_session", None)
         if online_session is not None and online_session.active:
             return False
@@ -231,6 +254,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
 
     def free_analysis_active(self):
         if self.online_session is not None and self.online_session.active:
+            return False
+        if getattr(self, "_ranked_game_active", False) and not self.game_over:
             return False
         owner = getattr(self, "owner", None)
         if getattr(owner, "puzzle_session", None) is not None:
@@ -481,6 +506,9 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             return
         if self.game_over:
             return
+        if getattr(self, "_ranked_game_active", False) and self.game_started and not self.game_over:
+            self.result_text = "Switching sides is disabled during Ranked Play."
+            return
         self.return_to_live()
         self.update_clock()
         if self.game_over:
@@ -510,6 +538,9 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.result_text = "Sides switched - clocks paused"
 
     def takeback(self):
+        if getattr(self, "ranked_play", False) or getattr(self, "_ranked_game_active", False):
+            self.result_text = "Takebacks are disabled in Ranked Play."
+            return
         self.return_to_live()
         if not self.board.move_stack:
             return
@@ -555,6 +586,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.clear_arrows()
         self.game_started = False
         self.game_over = False
+        self._local_elo_recorded = False
+        self._ranked_game_active = False
         self.clock_paused = False
         self.awaiting_clock_press = False
         self.awaiting_clock_color = None
@@ -608,6 +641,13 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.awaiting_clock_color = None
         self.game_started = True
         self.game_over = False
+        self._local_elo_recorded = False
+        self._ranked_game_active = bool(
+            getattr(self, "ranked_play", False)
+            and starting_fen is None
+            and self.engine_enabled
+            and requested_engine_side is not None
+        )
         if engine_unavailable:
             self.result_text = (
                 f"Game started - {time_control.name}; no engine loaded, "
@@ -639,6 +679,20 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             self.result_text, self._declared_result = ending.reason, ending.result
             self.play_game_sound(self.sound_game_end)
 
+    def abort(self):
+        if self.game_started and not self.game_over:
+            self.game_started = False
+            self.game_over = True
+            self.premove = None
+            self.awaiting_clock_press = False
+            self.awaiting_clock_color = None
+            self.engine_manager.search_generation += 1
+            if self.engine_manager.thinking:
+                self.engine_manager.stop_search()
+            self.pending_engine_move = self.pending_engine_position = None
+            self.result_text, self._declared_result = "Game aborted", "*"
+            self.play_game_sound(self.sound_game_end)
+
     def offer_draw(self):
         if self.game_started and not self.game_over:
             self.result_text = "Draw offered"
@@ -668,6 +722,11 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
 
     def set_engine_enabled(self, enabled):
         if self.online_session is not None and self.online_session.active and enabled:
+            return
+        if not enabled and getattr(self, "ranked_play", False) and not (
+            self.online_session is not None and self.online_session.active
+        ):
+            self.result_text = "Engine cannot be disabled in Ranked Play."
             return
         enabled = bool(enabled)
         if enabled == self.engine_enabled:

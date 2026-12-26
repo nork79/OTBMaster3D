@@ -504,10 +504,12 @@ class GameHistoryDialog(QDialog):
             )
             return
         if self.owner.import_notation(rec.pgn, "pgn"):
-            self.owner.game._lichess_loaded_game = (rec.source == "lichess")
+            self.owner.game._lichess_loaded_game = (rec.source == "lichess" or bool(rec.lichess_url))
             if hasattr(self.owner, "white_clock") and hasattr(self.owner, "black_clock"):
                 self.owner.white_clock.refresh(self.owner.game)
                 self.owner.black_clock.refresh(self.owner.game)
+            if hasattr(self.owner, "local_elo_hud"):
+                self.owner.local_elo_hud.refresh(self.owner.game)
             if open_review and hasattr(self.owner, "open_game_review"):
                 self.owner.open_game_review()
             self.accept()

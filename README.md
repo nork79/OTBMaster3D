@@ -1,21 +1,21 @@
 # OTBMaster3D
 
-**A Windows 3D & 2D Desktop Chess Studio** — built with **Python 3.13**, **PySide6 (Qt 6)**, **OpenGL 2.1**, **Stockfish 19 / Fairy-Stockfish 14 / Rodent IV**, **SQLite**, and a **clean-room, zero-`python-chess` rules engine** compiled to **73 native x64 `.pyd` binaries via Cython & MSVC `/LTCG`**.
+**A Windows 3D & 2D Desktop Chess Studio** — built with **Python 3.13**, **PySide6 (Qt 6)**, **OpenGL 2.1**, **Stockfish 19 / Fairy-Stockfish 14 / Rodent IV**, **SQLite**, and a **clean-room, zero-`python-chess` rules engine** compiled to **75 native x64 `.pyd` binaries via Cython & MSVC `/LTCG`**.
 
-[![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=flat-square&logo=windows)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4)
-[![Release v2.4.4](https://img.shields.io/badge/Release-v2.4.4-2ea44f?style=flat-square)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4)
+[![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=flat-square&logo=windows)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.5)
+[![Release v2.4.5](https://img.shields.io/badge/Release-v2.4.5-2ea44f?style=flat-square)](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.5)
 [![Windows CI](https://img.shields.io/badge/Windows%20CI-passing-2ea44f?style=flat-square)](https://github.com/nork79/OTBMaster3D/actions/workflows/windows-ci.yml)
 [![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)](#developer-quick-start)
 [![PySide6 Qt6](https://img.shields.io/badge/UI-PySide6%20%2F%20Qt%206.11-41CD52?style=flat-square&logo=qt&logoColor=white)](#architecture--engineering-highlights)
-[![Cython Native](https://img.shields.io/badge/Native-73%20Cython%20%2B%20MSVC%20LTCG%20.pyd-f59e0b?style=flat-square)](#architecture--engineering-highlights)
+[![Cython Native](https://img.shields.io/badge/Native-75%20Cython%20%2B%20MSVC%20LTCG%20.pyd-f59e0b?style=flat-square)](#architecture--engineering-highlights)
 
 [Feature Tour](#feature-tour) ·
-[Download & Install (v2.4.4)](#download--install) ·
+[Download & Install (v2.4.5)](#download--install) ·
 [Architecture & Engineering](#architecture--engineering-highlights) ·
 [Developer Quick Start](#developer-quick-start) ·
 [Licensing & Docs](#licensing--documentation)
 
-![OTBMaster3D v2.4.4 3D Studio Workspace with DGT Clocks, Evaluation Bar, and Move List](docs/images/01-hero-3d-studio.png)
+![OTBMaster3D v2.4.5 3D Studio Workspace with DGT Clocks, Evaluation Bar, and Move List](docs/images/01-hero-3d-studio.png)
 
 ---
 
@@ -103,7 +103,7 @@ Whether you want an over-the-board 3D feel, focused 2D analysis, post-game coach
 | Production codebase (`main.py`, `otb_chess/`, `otb_chess_core/`) | **83 modules · 28,119 LOC** |
 | Automated test suite (`tests/`) | **45 test modules · 14,085 LOC** |
 | Build, compilation, audit & verification tooling (`tools/`) | **33 scripts · 3,618 LOC** |
-| Compiled native x64 `.pyd` extensions (`v2.4.4`) | **73 native binaries** (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) |
+| Compiled native x64 `.pyd` extensions (`v2.4.5`) | **75 native binaries** (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) |
 | `python-chess` runtime dependency | **0** (100% replaced by clean-room owned backend) |
 | Bundled engines (standalone GPLv3 aggregate binaries) | **Stockfish 19**, **Fairy-Stockfish 14**, **Rodent IV 0.33** |
 | CI Pipeline (`GitHub Actions windows-latest`) | Headless Core/Security (110 tests) + Offscreen Qt/Hustler UI (47 tests) + Live UCI Engines |
@@ -118,7 +118,7 @@ flowchart TD
     Svc["otb_chess/services — Persistence, UCI & Network Workers<br/>(EngineManager, GameReviewEvaluator, SQLite GameHistory & Puzzles, Bookmarks, Lichess PKCE + DPAPI)"]
     Backend["otb_chess/chess_backend — Owned Clean-Room Chess Layer<br/>(rules, SAN/PGN notation + [%clk], Polyglot .bin books, standalone UCI transport)"]
     MitCore["otb_chess_core — MIT Bitboard Rules Adapter<br/>(cozy-chess-py)"]
-    Native["Cython 3.3.2 + MSVC 2022 (/O2 /GL /LTCG)<br/>73 Compiled x64 .pyd Modules -> PyInstaller onedir + Inno Setup"]
+    Native["Cython 3.3.2 + MSVC 2022 (/O2 /GL /LTCG)<br/>75 Compiled x64 .pyd Modules -> PyInstaller onedir + Inno Setup"]
 
     UI --> Core
     UI --> Gfx
@@ -150,9 +150,9 @@ flowchart TD
    - **HTTP & stream safety:** OAuth2 PKCE loopback listener survives stray browser probes (`/favicon.ico`) and validates `state` with `secrets.compare_digest()`; `_SafeRedirectHandler` strips `Authorization` headers across cross-origin redirects, blocks HTTPS-to-HTTP downgrades, enforces trusted hosts / non-`.svg` checks; stream readers cap NDJSON line size (`256 KiB`), `.zst` decompression (`128 MiB`), HuggingFace API reads (`8 MiB`), PGN imports, and background images (`32 MP`).
    - **UI & build hygiene:** `Qt.TextFormat.PlainText` enforced on dynamic labels populated by external strings; Zip-Slip path traversal guards in build scripts; 15s stall watchdog timer in `UciTransport._wait_ready()`.
 
-4. **Native Compilation, Performance & Commercial Packaging (`v2.4.4`, `tools/compile_native_modules.py`)**
+4. **Native Compilation, Performance & Commercial Packaging (`v2.4.5`, `tools/compile_native_modules.py`)**
    - Pre-compilation AST pipeline strips docstrings, `assert` statements, and dead `__debug__`/`False` branches in an isolated staging area (`build/native-modules-temp/`) without altering source files.
-   - Compiles all 73 modules via Cython 3.3.2 into opaque `mNNN.c` units with `__pyx_f[]` and `.py` literal path scrubbing, plus fast-call/dict-version/GIL macros and strict compiler optimizations (`nonecheck=False`, `initializedcheck=False`, `embedsignature=False`, `auto_pickle=False`, method-call unpacking, switch-table generation).
+   - Compiles all 75 modules via Cython 3.3.2 into opaque `mNNN.c` units with `__pyx_f[]` and `.py` literal path scrubbing, plus fast-call/dict-version/GIL macros and strict compiler optimizations (`nonecheck=False`, `initializedcheck=False`, `embedsignature=False`, `auto_pickle=False`, method-call unpacking, switch-table generation).
    - Links native `.pyd` extensions and GLFW 3.4 with MSVC 2022 `/O2 /Ob3 /Oi /Ot /GL /Zc:inline /guard:cf` + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`, bundles PyInstaller with `optimize=2` (`-OO` runtime), and verifies every binary via `_check_pyd_hardening` (host paths, debug directories, export tables), `tools/audit_dist.py`, and `tools/run_frozen_smoke.py`.
 
 ---
@@ -160,8 +160,8 @@ flowchart TD
 ## Download & Install
 
 ### Windows x64 Installer (Recommended for Players)
-- **Download:** [`OTBMaster3D-2.4.4-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.4) (`192.14 MB`)
-- **SHA-256:** `B605CE478FAD7FD7DBBA806D3C1B629FC7D592D8DD201E1A0AD9DA42975F22B8`
+- **Download:** [`OTBMaster3D-2.4.5-Setup.exe`](https://github.com/nork79/OTBMaster3D/releases/tag/v2.4.5) (`192.35 MB`)
+- **SHA-256:** `52932875964EDDBBE47E27595E03013E5F1A8AEC820E49D152B9859C2D80846F`
 - **Requirements:** Windows 10 or later (x64), GPU driver supporting OpenGL 2.1+, and Microsoft Visual C++ x64 Redistributable `14.44.35211.0+` (the installer checks automatically).
 - Includes an optional **Standalone GPLv3 Chess Engines** component (Stockfish 19, Fairy-Stockfish 14, Rodent IV 0.33).
 
@@ -201,7 +201,7 @@ powershell -NoProfile -File tools/setup_test_env.ps1 -Python C:\path\to\Python31
 ### Build Native Commercial Installer
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.4
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.5
 ```
 
 ---

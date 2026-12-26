@@ -36,8 +36,8 @@ class AnalysisController:
     """MainWindow mixin handling move history display, Stockfish review, and analysis UI."""
 
     def open_game_review(self):
-        if self.game.online_session is not None and self.game.online_session.active:
-            self.game.result_text = "Game review is disabled during an active Lichess game."
+        if self.is_fair_play_locked():
+            self.game.result_text = f"Game review is disabled during {self._fair_play_block_reason()}."
             return
         if hasattr(self, "sidebar_action") and not self.sidebar_action.isChecked():
             self.sidebar_action.setChecked(True)
@@ -54,8 +54,8 @@ class AnalysisController:
         self.refresh_game_review()
 
     def start_manual_game_review(self):
-        if self.game.online_session is not None and self.game.online_session.active:
-            self.game.result_text = "Game review is disabled during an active Lichess game."
+        if self.is_fair_play_locked():
+            self.game.result_text = f"Game review is disabled during {self._fair_play_block_reason()}."
             return
         history_board = self.game.history_board()
         sig = self._history_signature(history_board)
@@ -79,8 +79,8 @@ class AnalysisController:
             self.board_widget.update()
 
     def open_evaluation_graph(self):
-        if self.game.online_session is not None and self.game.online_session.active:
-            self.game.result_text = "Evaluation graph is disabled during an active Lichess game."
+        if self.is_fair_play_locked():
+            self.game.result_text = f"Evaluation graph is disabled during {self._fair_play_block_reason()}."
             return
         from otb_chess.ui.evaluation_graph import EvaluationGraph
         if not hasattr(self, "evaluation_graph"):
@@ -125,8 +125,8 @@ class AnalysisController:
         if ply is None:
             return
         g = self.game
-        if g.online_session is not None and g.online_session.active:
-            g.result_text = "Engine analysis is disabled during live Lichess play."
+        if self.is_fair_play_locked():
+            g.result_text = f"Engine analysis is disabled during {self._fair_play_block_reason()}."
             return
         target_ply = max(0, ply - 1)
         if not g.navigate_to_ply(target_ply):
@@ -198,6 +198,7 @@ class AnalysisController:
                 g.engine_loading, self.new_game_pending,
                 g.game_started, g.game_over, g.clock_paused,
                 g._review_live is not None,
+                bool(getattr(g, "ranked_play", False)),
             )
             if getattr(self, "_last_navigation_fast_key", None) == fast_key:
                 return
@@ -209,7 +210,7 @@ class AnalysisController:
         )
         current = len(cur_moves)
         end = len(hist_moves)
-        setup_enabled = not (g.engine_loading or self.new_game_pending)
+        setup_enabled = not (g.engine_loading or self.new_game_pending or getattr(g, "ranked_play", False))
         allowed = not (g.game_started and not g.game_over and not g.clock_paused and current)
         back_enabled = allowed and (current > 0 or diverged)
         fwd_enabled = allowed and (current < end or diverged)
@@ -282,7 +283,7 @@ class AnalysisController:
         return True
 
     def request_game_evaluation(self, *, force_multipv: bool = False):
-        if self.game.online_session is not None and self.game.online_session.active:
+        if self.is_fair_play_locked():
             return
         history_board = self.game.history_board()
         root_fen, move_ucis = self._history_signature(history_board)
@@ -346,13 +347,14 @@ class AnalysisController:
             )
 
     def refresh_position_evaluation(self):
-        if self.game.online_session is not None and self.game.online_session.active:
+        if self.is_fair_play_locked():
+            reason = f"Engine evaluation is disabled during {self._fair_play_block_reason()}."
             self.static_evaluation.setText("")
             self.move_list_evaluation.setText("")
-            self.static_evaluation.setToolTip("Engine evaluation is disabled during live Lichess games.")
-            self.move_list_evaluation.setToolTip("Engine evaluation is disabled during live Lichess games.")
+            self.static_evaluation.setToolTip(reason)
+            self.move_list_evaluation.setToolTip(reason)
             if hasattr(self, "eval_bar"):
-                self.eval_bar.set_evaluation("", "Engine evaluation is disabled during live Lichess games.", facing=self.game.board_facing)
+                self.eval_bar.set_evaluation("", reason, facing=self.game.board_facing)
                 self.eval_bar.setVisible(False)
             return
         history = self.game.position.history()
@@ -400,7 +402,7 @@ class AnalysisController:
                 self.eval_bar.setVisible(self.eval_bar_action.isChecked())
 
     def poll_position_evaluation(self):
-        if self.game.online_session is not None and self.game.online_session.active:
+        if self.is_fair_play_locked():
             return
         graph_visible = hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible()
         review_visible = hasattr(self, "review_panel") and self.review_panel.isVisible()
@@ -741,8 +743,8 @@ class AnalysisController:
         )
         active_ply = None if diverged else len(cur_moves)
         palette = THEMES.get(self.interface_theme, THEMES["Blue"])
-        online_active = self.game.online_session is not None and self.game.online_session.active
-        annotate = bool(self.game.game_over and not online_active)
+        fair_play_locked = self.is_fair_play_locked()
+        annotate = bool(self.game.game_over and not fair_play_locked)
         fallback = bool(self._game_review_error)
         is_hustler = bool(getattr(history, "hustler_mode", False))
         rendered_key = (
@@ -987,11 +989,11 @@ class AnalysisController:
     def refresh_game_review(self):
         if not hasattr(self, "review_panel"):
             return
-        online_active = self.game.online_session is not None and self.game.online_session.active
+        fair_play_locked = self.is_fair_play_locked()
         history = self.game.history_board()
         moves = history.moves_tuple if hasattr(history, "moves_tuple") else history.move_stack
         has_moves = bool(moves)
-        if online_active:
+        if fair_play_locked:
             self.review_panel.set_summary(None, evaluating=False, has_moves=has_moves, online_active=True)
             return
         current_sig = self._history_signature(history)
@@ -1023,10 +1025,10 @@ class AnalysisController:
         self.review_panel.set_summary(None, evaluating=False, has_moves=has_moves, online_active=False)
 
     def trigger_engine_analysis(self, checked):
-        if self.game.online_session is not None and self.game.online_session.active:
+        if self.is_fair_play_locked():
             self.analysis_action.setChecked(False)
             self.analysis_button.setChecked(False)
-            self.game.result_text = "Engine analysis is disabled during live Lichess play."
+            self.game.result_text = f"Engine analysis is disabled during {self._fair_play_block_reason()}."
             return
         if hasattr(self, "engine_panel") and not self.engine_panel.isVisible():
             self.toggle_analysis(True, open_window=True)
@@ -1034,10 +1036,10 @@ class AnalysisController:
         self.toggle_analysis(bool(checked), open_window=bool(checked))
 
     def toggle_analysis(self, enabled, *, open_window=True):
-        if enabled and self.game.online_session is not None and self.game.online_session.active:
+        if enabled and self.is_fair_play_locked():
             self.analysis_action.setChecked(False)
             self.analysis_button.setChecked(False)
-            self.game.result_text = "Engine analysis is disabled during live Lichess play."
+            self.game.result_text = f"Engine analysis is disabled during {self._fair_play_block_reason()}."
             return
         self.game.analysis_enabled = enabled
         self.game.analysis_revision += 1
@@ -1064,9 +1066,9 @@ class AnalysisController:
             self.engine_metrics.setText("Analysis paused")
 
     def open_engine_analysis(self, *, exit_focus=True):
-        if self.game.online_session is not None and self.game.online_session.active:
+        if self.is_fair_play_locked():
             self.engine_toggle.setChecked(False)
-            self.game.result_text = "Engine analysis is disabled during live Lichess play."
+            self.game.result_text = f"Engine analysis is disabled during {self._fair_play_block_reason()}."
             return
         if hasattr(self, "sidebar_action") and not self.sidebar_action.isChecked():
             self.sidebar_action.setChecked(True)
@@ -1085,9 +1087,9 @@ class AnalysisController:
             self.engine_panel.activateWindow()
 
     def set_analysis_window_visible(self, visible):
-        if visible and self.game.online_session is not None and self.game.online_session.active:
+        if visible and self.is_fair_play_locked():
             self.engine_toggle.setChecked(False)
-            self.game.result_text = "Engine analysis is disabled during live Lichess play."
+            self.game.result_text = f"Engine analysis is disabled during {self._fair_play_block_reason()}."
             return
         if visible:
             self.open_engine_analysis(exit_focus=False)

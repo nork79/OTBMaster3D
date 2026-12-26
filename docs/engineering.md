@@ -1,6 +1,6 @@
 # Engineering Overview
 
-This overview describes the **`2.4.4`** commercial source tree (`commercial/2.0-dev`; see [CHANGELOG.md](../CHANGELOG.md)).
+This overview describes the **`2.4.5`** commercial source tree (`commercial/2.0-dev`; see [CHANGELOG.md](../CHANGELOG.md)).
 OTBMaster3D is a Windows desktop chess studio built with **Python 3.13**, **PySide6 (Qt 6.11.2)**, **OpenGL 2.1**, **SQLite**, standalone GPLv3 UCI engines, and a clean-room chess backend backed by MIT-licensed `otb_chess_core` (`cozy-chess-py`).
 The standard launch path is the single-window Qt desktop application (`main.py` / `python -m otb_chess`), packaged into native x64 `.pyd` extensions via Cython 3.3.2 and MSVC 2022 `/LTCG`.
 

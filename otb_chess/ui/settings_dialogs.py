@@ -65,6 +65,8 @@ class SettingsActions:
             self.refresh_moves()
         if hasattr(self, "review_panel"):
             self.review_panel.refresh_theme()
+        if hasattr(self, "local_elo_hud"):
+            self.local_elo_hud.adjustSize()
 
     def set_mode(self, mode):
         self.game.board_mode_var.set(mode)
@@ -107,9 +109,16 @@ class SettingsActions:
         always_static = self.static_evaluation_action.isChecked()
         self.move_list_evaluation.setVisible(always_static)
         self.static_evaluation.setVisible(not always_static)
-        online_active = self.game.online_session is not None and self.game.online_session.active
+        fair_play_locked = self.is_fair_play_locked() if hasattr(self, "is_fair_play_locked") else (
+            self.game.online_session is not None and self.game.online_session.active
+        )
         if hasattr(self, "eval_bar") and hasattr(self, "eval_bar_action"):
-            self.eval_bar.setVisible(self.eval_bar_action.isChecked() and not online_active)
+            self.eval_bar.setVisible(self.eval_bar_action.isChecked() and not fair_play_locked)
+        if hasattr(self, "local_elo_hud") and hasattr(self, "local_elo_action"):
+            show_hud = self.local_elo_action.isChecked()
+            self.local_elo_hud.setVisible(show_hud)
+            if show_hud:
+                self.local_elo_hud.raise_()
         self.focus_spacer.setVisible(focus)
         if hasattr(self, "refresh_header_controls"):
             self.refresh_header_controls()
@@ -124,6 +133,11 @@ class SettingsActions:
         self.game.cfg["show_evaluation_bar"] = bool(enabled)
         self.apply_visibility()
         self.refresh_position_evaluation()
+        self.game.persist()
+
+    def toggle_local_elo_hud(self, enabled):
+        self.game.cfg["show_local_elo"] = bool(enabled)
+        self.apply_visibility()
         self.game.persist()
 
     def set_fullscreen(self, enabled):

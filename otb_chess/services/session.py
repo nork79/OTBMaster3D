@@ -62,6 +62,7 @@ class SessionStore:
                 state_key = (
                     pgn_key,
                     bool(game.clocks_disabled),
+                    bool(getattr(game, '_ranked_game_active', False)),
                     review_ply,
                     tuple(
                         tuple(tuple(row) for row in clock_hist)
@@ -81,6 +82,7 @@ class SessionStore:
                     self._cached_pgn = pgn_text
             data = {'version':1,'pgn':pgn_text,
                     'clocks_disabled': game.clocks_disabled,
+                    'ranked_game_active': bool(getattr(game, '_ranked_game_active', False)),
                     'review_ply':review_ply,
                     'state':state_values}
             payload = json.dumps(data,allow_nan=False)
@@ -169,6 +171,7 @@ class SessionStore:
                 continue
             game.load_document(board,document)
             game.clocks_disabled = data.get('clocks_disabled', False)
+            game._ranked_game_active = bool(data.get('ranked_game_active', False))
             for key in FIELDS:
                 setattr(game,key,data['state'][key])
             ending = ChessPosition.from_board(game.board).termination()
@@ -182,6 +185,7 @@ class SessionStore:
                 game.awaiting_clock_color = None
                 game.result_text = reason
             game.clock_paused = True
+            game._local_elo_recorded = bool(game.game_over)
             game.last_clock_tick = time.perf_counter()
             game.clock_mode_var.set(game.clock_mode)
             game.clock_binding_var.set(game.clock_binding)

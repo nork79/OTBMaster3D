@@ -74,7 +74,7 @@ specific test run.
 
 For an installed copy, use the [GitHub Releases page](https://github.com/nork79/OTBMaster3D/releases)
 and choose the latest Windows x64 installer. Check the version in **Help > About**
-against the download. The current commercial release is version **2.4.4**; clean
+against the download. The current commercial release is version **2.4.5**; clean
 installation, upgrade, and uninstall results belong to each release's own validation
 record. The app opens one window.
 The optional Stockfish setup downloads the official Windows x64 release,

@@ -100,6 +100,10 @@ class GameDocuments:
             board = ChessPosition.from_board(board, copy=True).legacy_board
             if hasattr(board, "hustler_mode"):
                 board.hustler_mode = bool(active_hustler)
+        self.online_session = None
+        headers = getattr(document, "headers", None) if document is not None else None
+        site = str(headers.get("Site") or "").strip().lower() if isinstance(headers, dict) else ""
+        self._lichess_loaded_game = "lichess.org" in site
         self._review_live = None
         self._pgn_document = document
         self._pgn_imported = document is not None
@@ -109,6 +113,7 @@ class GameDocuments:
             self._declared_result = None
         self.board = board
         self.game_started = self.game_over = False
+        self._ranked_game_active = False
         self.clock_paused = True
         self.awaiting_clock_press = False
         self.awaiting_clock_color = None
@@ -130,6 +135,7 @@ class GameDocuments:
         elif self._declared_result is not None:
             self.game_over = True
             self.result_text = 'Imported result - ' + self._declared_result
+        self._local_elo_recorded = bool(self.game_over)
         self.refresh_move_list()
 
     def export_pgn(self):

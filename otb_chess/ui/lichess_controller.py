@@ -87,6 +87,8 @@ class LichessController:
                 self.game.white_time, self.game.black_time = self.game.ply_clocks[-1]
             self.white_clock.refresh(self.game)
             self.black_clock.refresh(self.game)
+            if hasattr(self, "local_elo_hud"):
+                self.local_elo_hud.refresh(self.game)
             msg = f"Loaded Lichess game: {summary.white_name} vs {summary.black_name} ({summary.result_label})"
             self.game.result_text = msg
             self.statusBar().showMessage(msg)
@@ -199,6 +201,8 @@ class LichessController:
         g.sync_hustler_mode()
         if hasattr(self, "hustler_mode_action"):
             self.hustler_mode_action.setEnabled(False)
+        if hasattr(self, "ranked_play_action"):
+            self.ranked_play_action.setEnabled(False)
         g.engine_manager.search_generation += 1
         if g.engine_manager.thinking:
             g.engine_manager.stop_search()
@@ -323,6 +327,9 @@ class LichessController:
         self.close_lichess_chat()
         if self.game.online_session is not None:
             self.game.online_session = None
+        self.game._lichess_loaded_game = False
+        if hasattr(self, "local_elo_hud"):
+            self.local_elo_hud.refresh(self.game)
         self._release_lichess_fair_play_lock()
         if hasattr(self, "refresh_header_controls"):
             self.refresh_header_controls()
@@ -336,6 +343,11 @@ class LichessController:
             self.hustler_mode_action.blockSignals(True)
             self.hustler_mode_action.setChecked(self.game.hustler_mode)
             self.hustler_mode_action.blockSignals(False)
+        if hasattr(self, "ranked_play_action"):
+            self.ranked_play_action.setEnabled(True)
+            self.ranked_play_action.blockSignals(True)
+            self.ranked_play_action.setChecked(bool(getattr(self.game, "ranked_play", False)))
+            self.ranked_play_action.blockSignals(False)
         self.analysis_action.setEnabled(True)
         self.analysis_button.setEnabled(True)
         self.analysis_button.setText("Stop analysis" if self.game.analysis_enabled else "Start analysis")
@@ -349,6 +361,8 @@ class LichessController:
             self.game.engine_enabled = bool(saved.get("engine_enabled", True))
             if saved.get("analysis_enabled"):
                 self.toggle_analysis(True, open_window=False)
+        if hasattr(self, "_sync_ranked_fair_play_lock"):
+            self._sync_ranked_fair_play_lock()
         self.refresh_position_evaluation()
 
     def refresh_lichess_post_game_ratings(self, game_id: str):
@@ -375,6 +389,8 @@ class LichessController:
             if kind == "account_refreshed":
                 if payload is not None and getattr(self, "game", None) is not None:
                     self.game.cfg["lichess_username"] = payload.username
+                if hasattr(self, "local_elo_hud") and getattr(self, "game", None) is not None:
+                    self.local_elo_hud.refresh(self.game)
                 if hasattr(self, "lichess_menu"):
                     self.lichess_menu.refresh()
                 elif hasattr(self, "refresh_header_controls"):
@@ -410,6 +426,8 @@ class LichessController:
                         g._pgn_document = replace(g._pgn_document, headers=extra_headers)
                     self.white_clock.refresh(g)
                     self.black_clock.refresh(g)
+                    if hasattr(self, "local_elo_hud"):
+                        self.local_elo_hud.refresh(g)
                 if self.lichess.account is not None:
                     self._lichess_account_refresh_stamp = time.monotonic()
                 if hasattr(self, "lichess_menu"):
@@ -487,6 +505,7 @@ class LichessController:
             )
             session = LichessGameSession.from_game_full(event, my_username=my_user)
             g.online_session = session
+            g._lichess_loaded_game = False
             self._enforce_lichess_fair_play_lock()
 
             g.end_variation(resume=False)
@@ -550,6 +569,8 @@ class LichessController:
             g.refresh_move_list()
             self.white_clock.refresh(g)
             self.black_clock.refresh(g)
+            if hasattr(self, "local_elo_hud"):
+                self.local_elo_hud.refresh(g)
             self.refresh_game_actions()
             if hasattr(self, "refresh_header_controls"):
                 self.refresh_header_controls()
@@ -674,6 +695,8 @@ class LichessController:
         if message:
             self.game.result_text = message
             self.statusBar().showMessage(message)
+        if hasattr(self, "local_elo_hud") and getattr(self, "game", None) is not None:
+            self.local_elo_hud.refresh(self.game)
         if hasattr(self, "lichess_menu"):
             self.lichess_menu.refresh()
 
@@ -720,6 +743,8 @@ class LichessController:
             save_stored_auth(self.lichess.token, None, url, cid)
             self.verify_lichess_session(expected_username=params.username.strip())
         self.game.persist()
+        if hasattr(self, "local_elo_hud") and getattr(self, "game", None) is not None:
+            self.local_elo_hud.refresh(self.game)
         if hasattr(self, "lichess_menu"):
             self.lichess_menu.refresh()
         return True

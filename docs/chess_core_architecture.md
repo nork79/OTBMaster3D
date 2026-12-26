@@ -1,4 +1,4 @@
-# Chess Core Architecture (`v2.4.4`)
+# Chess Core Architecture (`v2.4.5`)
 
 ## Production Boundary
 

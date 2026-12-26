@@ -21,8 +21,8 @@ from otb_chess.services.settings import APP_DIR, BOOK_DIR, ENGINE_DIR
 from otb_chess.ui.analysis_controller import AnalysisController
 from otb_chess.ui.chess_symbols import chat_icon, engine_icon, lock_icon, reset_icon
 from otb_chess.ui.desktop_widgets import (
-    BoardWidget, ClockCard, DesktopGame, FullWidthTabWidget, STYLE, Value,
-    configure_graphics, install_no_etch_style,
+    BoardWidget, ClockCard, DesktopGame, FullWidthTabWidget, LocalEloHud,
+    STYLE, Value, configure_graphics, install_no_etch_style,
 )
 from otb_chess.ui.document_actions import DocumentActions
 from otb_chess.ui.engine_analysis import EngineAnalysisWindow
@@ -41,6 +41,7 @@ __all__ = [
     "ClockCard",
     "DesktopGame",
     "ENGINE_DIR",
+    "LocalEloHud",
     "MainWindow",
     "PositionEvaluator",
     "QMessageBox",
@@ -126,6 +127,10 @@ class MainWindow(
         board_pane_layout.setSpacing(0)
         board_pane_layout.addWidget(self.board_widget, 1)
         board_pane_layout.addWidget(self.eval_bar, 0)
+        self.local_elo_hud = LocalEloHud(self.board_pane)
+        self.local_elo_hud.refresh(self.game)
+        self.local_elo_hud.move(12, 10)
+        self.local_elo_hud.raise_()
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.addWidget(self.board_pane)
@@ -157,7 +162,10 @@ class MainWindow(
         self.focus_action.setChecked(bool(cfg.get("focus_mode", False)))
         self.sidebar_action.setChecked(bool(cfg.get("sidebar_visible", True)))
         self.engine_toggle.setChecked(bool(cfg.get("engine_panel_open", False)))
+        self._pre_ranked_state = None
+        self._ranked_lock_applied = False
         self.apply_visibility()
+        self._sync_ranked_fair_play_lock()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.timer.start(16)
@@ -424,8 +432,15 @@ class MainWindow(
         g = self.game
         self.build_file_menu()
         game = self.menuBar().addMenu("Game")
-        self.action(game, "New game…", self.new_game, "Ctrl+N")
+        self.new_game_action = self.action(game, "New game…", self.open_new_game_dialog, "Ctrl+N")
         self.setup_position_action = self.action(game, "Setup Position…", self.setup_position)
+        self.ranked_play_action = self.action(
+            game,
+            "Ranked Play",
+            self.toggle_ranked_play,
+            checkable=True,
+            checked=g.ranked_play,
+        )
         self.hustler_mode_action = self.action(
             game,
             "Hustler Mode (Experimental)",
@@ -437,15 +452,15 @@ class MainWindow(
         self.action(game, "Press OTB clock", lambda: self.hit_clock(), "Space")
         self.action(game, "Time control and clock…", self.clock_settings)
         game.addSeparator()
-        self.action(game, "Take back", g.takeback, "U")
+        self.takeback_action = self.action(game, "Take back", g.takeback, "U")
         self.switch_sides_action = self.action(game, "Switch sides", lambda: self.human_game_action("switch_sides"))
         self.action(game, "Go to starting position", lambda: g.navigate_to_ply(0))
         self.action(game, "Return to latest move", g.return_to_live)
         self.action(game, "Resign…", self.resign)
         self.action(game, "Offer draw", g.offer_draw)
         self.action(game, "Edit Game Details", self.edit_game_details)
-        self.action(game, "Reset board…", self.reset_board)
-        self.action(game, "Reset clock…", self.reset_clock)
+        self.reset_board_action = self.action(game, "Reset board…", self.reset_board)
+        self.reset_clock_action = self.action(game, "Reset clock…", self.reset_clock)
         game.addSeparator()
         self.action(game, "Quit", self.close, "Ctrl+Q")
         view = self.menuBar().addMenu("View")
@@ -509,6 +524,9 @@ class MainWindow(
         self.eval_bar_action = self.action(
             view, "Show evaluation bar", self.toggle_evaluation_bar,
             checkable=True, checked=bool(g.cfg.get("show_evaluation_bar", True)))
+        self.local_elo_action = self.action(
+            view, "Show local Elo", self.toggle_local_elo_hud,
+            checkable=True, checked=bool(g.cfg.get("show_local_elo", True)))
         self.sidebar_action = self.action(view, "Show sidebar", lambda _: self.apply_visibility(), "Ctrl+B", True, True)
         self.focus_action = self.action(view, "Focus mode (board and clocks)", lambda _: self.apply_visibility(), "Ctrl+Shift+F", True)
         self.fullscreen_action = self.action(view, "Fullscreen", self.set_fullscreen, "F11", True)
@@ -703,6 +721,145 @@ class MainWindow(
         self._header_chat_state = None
         self.refresh_header_controls()
 
+    def is_ranked_lock_active(self) -> bool:
+        g = self.game
+        online = g.online_session
+        if online is not None and online.active:
+            return False
+        return bool(getattr(g, "ranked_play", False) and not g.game_over)
+
+    def is_fair_play_locked(self) -> bool:
+        online = self.game.online_session
+        return bool(online is not None and online.active) or self.is_ranked_lock_active()
+
+    def _fair_play_block_reason(self) -> str:
+        online = self.game.online_session
+        if online is not None and online.active:
+            return "live Lichess play"
+        return "Ranked Play"
+
+    def toggle_ranked_play(self, checked):
+        g = self.game
+        online_active = g.online_session is not None and g.online_session.active
+        if online_active:
+            self.ranked_play_action.blockSignals(True)
+            self.ranked_play_action.setChecked(bool(g.ranked_play))
+            self.ranked_play_action.blockSignals(False)
+            self.statusBar().showMessage("Ranked Play cannot be changed during a live Lichess game.")
+            return
+        enabled = bool(checked)
+        g.ranked_play = enabled
+        g.cfg["ranked_play"] = enabled
+        if enabled:
+            if not g.engine_enabled:
+                g.engine_enabled = True
+                g.cfg["engine_enabled"] = True
+            if g.engine_side_var.get() == "None" and g.engine_manager.engine is not None:
+                g.engine_side_var.set("Black")
+                g.engine_side = chess.BLACK
+            if g.game_started and not g.game_over and g.history_board().move_stack:
+                g._ranked_game_active = False
+                g.result_text = "Ranked Play enabled — applies to your next new game vs an engine."
+                self.statusBar().showMessage(g.result_text)
+        else:
+            g._ranked_game_active = False
+        g.sync_hustler_mode()
+        g.persist()
+        self._sync_ranked_fair_play_lock()
+        self.refresh_game_actions()
+        self.refresh_navigation()
+        self.refresh_moves()
+        self.refresh_position_evaluation()
+        self.board_widget.update()
+
+    def _sync_ranked_fair_play_lock(self):
+        g = self.game
+        online_active = g.online_session is not None and g.online_session.active
+        if online_active:
+            return
+        ranked_on = bool(getattr(g, "ranked_play", False))
+        if hasattr(self, "hustler_mode_action"):
+            self.hustler_mode_action.setEnabled(not ranked_on)
+            self.hustler_mode_action.blockSignals(True)
+            self.hustler_mode_action.setChecked(False if ranked_on else g.hustler_mode)
+            self.hustler_mode_action.blockSignals(False)
+        should_lock = self.is_ranked_lock_active()
+        if should_lock == getattr(self, "_ranked_lock_applied", False):
+            return
+        if should_lock:
+            if getattr(self, "_pre_ranked_state", None) is None:
+                self._pre_ranked_state = {
+                    "analysis_enabled": bool(g.analysis_enabled),
+                    "engine_panel_open": bool(self.engine_toggle.isChecked()),
+                }
+            if g.analysis_enabled:
+                g.analysis_enabled = False
+                g.analysis_revision += 1
+            g.release_analysis_engine(async_close=True)
+            if self.move_variations_dialog is not None and self.move_variations_dialog.isVisible():
+                self.move_variations_dialog.close()
+            if self.engine_panel.isVisible():
+                self.engine_panel.close()
+            self.engine_toggle.setChecked(False)
+            if hasattr(self, "evaluation_graph") and self.evaluation_graph.isVisible():
+                self.evaluation_graph.close()
+            self.analysis_action.setChecked(False)
+            self.analysis_action.setEnabled(False)
+            self.analysis_button.setChecked(False)
+            self.analysis_button.setEnabled(False)
+            self.analysis_button.setText("Disabled (Ranked)")
+            if hasattr(self, "eval_bar_action"):
+                self.eval_bar_action.setEnabled(False)
+            if hasattr(self, "static_evaluation_action"):
+                self.static_evaluation_action.setEnabled(False)
+            self.engine_metrics.setText("Engine analysis is disabled during Ranked Play.")
+            self.engine_line.clear()
+            self._position_engine_score = None
+            self._last_position_score = ""
+            self.static_evaluation.setText("")
+            self.move_list_evaluation.setText("")
+            if hasattr(self, "eval_bar"):
+                self.eval_bar.set_evaluation(
+                    "",
+                    "Engine evaluation is disabled during Ranked Play.",
+                    facing=g.board_facing,
+                )
+                self.eval_bar.setVisible(False)
+            if hasattr(self, "sidebar_tabs"):
+                self.sidebar_tabs.setCurrentIndex(0)
+                locked_widgets = {
+                    getattr(self, name, None)
+                    for name in ("engine_panel", "evaluation_graph", "review_panel")
+                }
+                for idx in range(self.sidebar_tabs.count()):
+                    if self.sidebar_tabs.widget(idx) in locked_widgets:
+                        self.sidebar_tabs.setTabEnabled(idx, False)
+            self._manual_review_signature = None
+            self._ranked_lock_applied = True
+            if hasattr(self, "refresh_game_review"):
+                self.refresh_game_review()
+            self.apply_visibility()
+        else:
+            saved = getattr(self, "_pre_ranked_state", None)
+            self._pre_ranked_state = None
+            self._ranked_lock_applied = False
+            self.analysis_action.setEnabled(True)
+            self.analysis_button.setEnabled(True)
+            self.analysis_button.setText("Stop analysis" if g.analysis_enabled else "Start analysis")
+            if hasattr(self, "eval_bar_action"):
+                self.eval_bar_action.setEnabled(True)
+            if hasattr(self, "static_evaluation_action"):
+                self.static_evaluation_action.setEnabled(True)
+            if hasattr(self, "sidebar_tabs"):
+                for idx in range(1, self.sidebar_tabs.count()):
+                    self.sidebar_tabs.setTabEnabled(idx, True)
+            self.apply_visibility()
+            if saved is not None and saved.get("analysis_enabled") and not self.is_fair_play_locked():
+                self.toggle_analysis(True, open_window=False)
+            self.refresh_position_evaluation()
+            if hasattr(self, "refresh_game_review"):
+                self.refresh_game_review()
+
     def toggle_hustler_mode(self, checked):
         g = self.game
         if g.online_session is not None and g.online_session.active:
@@ -710,6 +867,12 @@ class MainWindow(
             self.hustler_mode_action.setChecked(False)
             self.hustler_mode_action.blockSignals(False)
             self.statusBar().showMessage("Hustler Mode is disabled during live Lichess games.")
+            return
+        if getattr(g, "ranked_play", False):
+            self.hustler_mode_action.blockSignals(True)
+            self.hustler_mode_action.setChecked(False)
+            self.hustler_mode_action.blockSignals(False)
+            self.statusBar().showMessage("Hustler Mode is disabled during Ranked Play.")
             return
         g.set_hustler_mode(bool(checked))
         self.last_fen = None
@@ -813,9 +976,11 @@ class MainWindow(
             return
         current = self.sidebar_tabs.currentWidget()
         online_active = self.game.online_session is not None and self.game.online_session.active
+        fair_play_locked = self.is_fair_play_locked()
         chat_dlg = getattr(self, "lichess_chat_dialog", None)
         chat_content = getattr(chat_dlg, "content_widget", None) if chat_dlg is not None else None
-        if online_active and current not in (self.moves_panel, chat_content):
+        allowed = (self.moves_panel, chat_content) if online_active else (self.moves_panel,)
+        if fair_play_locked and current not in allowed:
             self.sidebar_tabs.setCurrentWidget(self.moves_panel)
             return
         if chat_dlg is not None and current is chat_content:
@@ -865,6 +1030,55 @@ class MainWindow(
         self.game.result_text = msg
         self.statusBar().showMessage(msg)
         return record
+
+    def maybe_record_local_elo(self):
+        g = self.game
+        if not g.game_over or getattr(g, "_local_elo_recorded", False):
+            return None
+        if not getattr(g, "_ranked_game_active", False):
+            return None
+        if g.online_session is not None or getattr(g, "_lichess_loaded_game", False):
+            return None
+        if getattr(self, "puzzle_session", None) is not None:
+            return None
+        manager = getattr(g, "engine_manager", None)
+        if not (g.engine_enabled and g.engine_side is not None and manager is not None and manager.engine is not None):
+            return None
+        history_board = g.history_board()
+        moves = history_board.moves_tuple if hasattr(history_board, "moves_tuple") else history_board.move_stack
+        if len(moves) < 2:
+            return None
+        if history_board.root().fen().split()[:4] != chess.STARTING_FEN.split()[:4]:
+            return None
+        if self._history_signature(history_board) == getattr(self, "_loaded_history_sig", None):
+            return None
+        ending = g.history_position().termination()
+        pgn_result = ending.result if ending is not None else getattr(g, "_declared_result", None)
+        from otb_chess.services.local_elo import (
+            apply_local_elo_to_config,
+            calculate_local_elo_update,
+            human_score_from_result,
+            resolve_game_elo_category,
+            resolve_opponent_elo,
+        )
+        human_color = not g.engine_side
+        score = human_score_from_result(pgn_result, human_color)
+        if score is None:
+            return None
+        category = resolve_game_elo_category(g)
+        current_elo = g.local_elo_for(category)
+        opponent_elo, opponent_label = resolve_opponent_elo(g)
+        update = calculate_local_elo_update(
+            current_elo, opponent_elo, score, opponent_label=opponent_label, category=category
+        )
+        apply_local_elo_to_config(g.cfg, update)
+        g._local_elo_recorded = True
+        g.persist()
+        if hasattr(self, "local_elo_hud"):
+            self.local_elo_hud.refresh(g)
+            if self.local_elo_hud.isVisible():
+                self.local_elo_hud.raise_()
+        return update
 
     def maybe_auto_save_completed_game(self):
         g = self.game
@@ -965,6 +1179,8 @@ class MainWindow(
         self.refresh_game_actions()
         if online_active:
             play_text, play_enabled = "Online game active", False
+        elif getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over:
+            play_text, play_enabled = "Ranked game active", False
         else:
             has_moves = bool(g.history_board().move_stack)
             play_text = ("Starting game…" if self.new_game_pending
@@ -989,6 +1205,8 @@ class MainWindow(
             clock_summary_text = f"{g.time_control_var.get()}  ·  {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}"
         if g.effective_hustler_mode():
             clock_summary_text += "  ·  Hustler Mode"
+        elif getattr(g, "ranked_play", False) and not online_active:
+            clock_summary_text += "  ·  Ranked Play"
         if clock_summary_text != self._last_clock_summary:
             self._last_clock_summary = clock_summary_text
             self.clock_summary.setText(clock_summary_text)
@@ -1002,17 +1220,23 @@ class MainWindow(
             self.board_status.setText(board_status_text)
         if self.engine_name.text() != "Stockfish - Full strength":
             self.engine_name.setText("Stockfish - Full strength")
-        if self.analysis_button.isEnabled() == online_active:
-            self.analysis_button.setEnabled(not online_active)
+        fair_play_locked = self.is_fair_play_locked()
+        if self.analysis_button.isEnabled() == fair_play_locked:
+            self.analysis_button.setEnabled(not fair_play_locked)
         fen = g.board.fen()
         if fen != self.last_fen:
             self.refresh_moves()
             self.engine_line.clear()
-            self.engine_metrics.setText("Engine analysis is disabled during live Lichess play." if online_active else "Analysing…" if g.analysis_enabled else "Enable analysis from the Engine menu.")
+            if online_active:
+                self.engine_metrics.setText("Engine analysis is disabled during live Lichess play.")
+            elif fair_play_locked:
+                self.engine_metrics.setText("Engine analysis is disabled during Ranked Play.")
+            else:
+                self.engine_metrics.setText("Analysing…" if g.analysis_enabled else "Enable analysis from the Engine menu.")
             self.last_fen = fen
         analysis_token = g.analysis_position_token()
         analysis_key = (analysis_token, g.analysis_revision)
-        if (g.analysis_enabled and not online_active
+        if (g.analysis_enabled and not fair_play_locked
                 and g._analysis_completed_key != analysis_key
                 and time.perf_counter() - g.analysis_stamp > .75):
             g.request_analysis()
@@ -1031,14 +1255,18 @@ class MainWindow(
         if output is not None and output is not self.last_output:
             self.last_output = output
             source, info, error = output
-            if (source == fen and g.analysis_enabled and not online_active
+            if (source == fen and g.analysis_enabled and not fair_play_locked
                     and getattr(g, 'engine_output_token', analysis_token) == analysis_token):
                 if error:
                     self.engine_metrics.setText(error)
                 else:
                     self.show_engine_info(source, info)
         self.poll_position_evaluation()
+        self.maybe_record_local_elo()
+        self._sync_ranked_fair_play_lock()
         self.maybe_auto_save_completed_game()
+        if hasattr(self, "local_elo_hud"):
+            self.local_elo_hud.refresh(g)
         if hasattr(self, "eval_bar"):
             self.eval_bar.set_facing(g.board_facing)
         self.refresh_header_controls()
@@ -1130,6 +1358,7 @@ class MainWindow(
         g.cfg.update(window_size=[normal_size.width(), normal_size.height()], sidebar_width=self.sidebar_width,
                      sidebar_visible=self.sidebar_action.isChecked(), focus_mode=self.focus_action.isChecked(),
                      show_evaluation_bar=self.eval_bar_action.isChecked(),
+                     show_local_elo=self.local_elo_action.isChecked(),
                      engine_panel_open=self.engine_toggle.isChecked())
         g.persist()
         if g.analysis_engine is not None:

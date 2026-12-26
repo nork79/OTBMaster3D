@@ -3,14 +3,14 @@
 > Engineering handoff specification for transitioning OTBMaster3D from `GPL-3.0-only` (`v1.9.5`) to a closed-source, paid Windows product (`v2.x`).
 > This is an engineering and packaging specification, not legal advice. Review final EULA, LGPLv3 compliance, and bundled engine distribution with software licensing counsel prior to sale.
 
-### Current Readiness Snapshot (audited 2026-12-26, `v2.4.4` on `commercial/2.0-dev`)
+### Current Readiness Snapshot (audited 2026-12-26, `v2.4.5` on `commercial/2.0-dev`)
 
 | Area | Status | Notes |
 |---|---|---|
 | Repo isolation & branching | ✅ Done | Private repo `nork79/OTBMaster3D` (`commercial/2.0-dev` default); prior GPL `v1.0.0–v1.9.5` on `main` |
 | Remove `python-chess` (Milestone 1) | ✅ Done | Stages 1A–1D complete; zero `chess` dependency |
 | Licensing, EULA & notices (Milestone 2) | ✅ Done | Legal counsel review still required before sale; update stale `Evaluation / Unactivated` string in `licenses_dialog.py` |
-| Native compilation & audits (Milestone 3.1–3.3) | ✅ Done | **72** native x64 `.pyd` modules, `audit_dist.py`, `packaging_smoke.py` |
+| Native compilation & audits (Milestone 3.1–3.3) | ✅ Done | **75** native x64 `.pyd` modules, `audit_dist.py`, `packaging_smoke.py` |
 | Pre-release hardening & obfuscation (Milestone 3.4) | ✅ Done | Default ON in build scripts: AST strip, Cython `mNNN.c` + path scrub, MSVC `/LTCG` + `/Zc:inline` + CFG, PyInstaller `-OO`, PE export/debug audit |
 | UI overhaul (`feature/ui-overhaul` merged) | ✅ Implemented | DGT clocks + PGN/Lichess names, eval bar, `Moves \| Engine \| Graph \| Review` tabs, Option 1 slim header + Fix Orientation icon, right-drag arrows, Design 2 splash screen, Design 1 unified Game History, Master-Detail Bookmarks Studio |
 | Clean-VM / no-dev-tools installer QA | ⏳ Pending | Manual QA prior to public sale |
@@ -25,7 +25,7 @@
    - Prior open-source releases (`v1.0.0–v1.9.5`) remain permanently redistributable under `GPL-3.0-only` from their tagged commits.
 2. **Branch & remote hygiene — Implemented:**
    - Closed-source `v2.x` development lives exclusively in the private repo `nork79/OTBMaster3D` (`https://github.com/nork79/OTBMaster3D.git`, default branch **`commercial/2.0-dev`**).
-   - `feature/ui-overhaul` has been merged into `commercial/2.0-dev` (currently at version `2.4.4`).
+   - `feature/ui-overhaul` has been merged into `commercial/2.0-dev` (currently at version `2.4.5`).
    - Keep proprietary code, EULA changes, and closed-source features isolated to the private commercial repository/branches.
 3. **Contributor IP check:** Verify that `nork79` owns copyright (or holds contributor assignments) for every file in the codebase prior to commercial sale.
 
@@ -67,7 +67,7 @@ Production imports `chess` nowhere; `otb_chess/chess_backend/` is backed by `otb
 
 PyInstaller's default `PYZ` bundles easily reversible `.pyc` files. Before distributing a paid binary:
 1. **Native compilation with Cython + MSVC 2022 — Implemented (3.1 & 3.4):**
-   - `tools/compile_native_modules.py` compiles all **72** implementation modules under `otb_chess/` and `otb_chess_core/` into native x64 `.pyd` extension modules using Cython 3.3.2 (`Options.docstrings = False`, `Options.embed_pos_in_docstring = False`, `emit_code_comments = False`, `auto_pickle = False`, `nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) and MSVC 2022 (`/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF /Zc:inline /guard:cf` + Cython fast-call macros + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`), leaving only thin `__init__.py` / `__main__.py` package markers.
+   - `tools/compile_native_modules.py` compiles all **75** implementation modules under `otb_chess/` and `otb_chess_core/` into native x64 `.pyd` extension modules using Cython 3.3.2 (`Options.docstrings = False`, `Options.embed_pos_in_docstring = False`, `emit_code_comments = False`, `auto_pickle = False`, `nonecheck=False`, `initializedcheck=False`, `unraisable_tracebacks=False`, `embedsignature=False`, `optimize.use_switch=True`, `optimize.unpack_method_calls=True`, `optimize.inline_defnode_calls=True`) and MSVC 2022 (`/O2 /Ob3 /Oi /Ot /GL /Gy /Gw /GF /Zc:inline /guard:cf` + Cython fast-call macros + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`), leaving only thin `__init__.py` / `__main__.py` package markers.
    - `packaging/windows-folder.spec` runs with `optimize=2` (`-OO` bytecode & runtime), verifies `build/native-modules/native-manifest.json` (fail-closed when `OTB_REQUIRE_NATIVE=1`), removes all compiled module names from `a.pure` (`PYZ`), packages the `.pyd` files as `EXTENSION` entries, rejects `.pdb` debug symbols, and keeps `PySide6` / `shiboken6` / Qt 6.11.2 external for LGPLv3 dynamic replacement.
    - `tools/build_installer.ps1` runs `tools/compile_native_modules.py --clean --optimize --obfuscate` before PyInstaller with `OTB_REQUIRE_NATIVE=1`, `OTB_BUILD_OPTIMIZE=1`, and `OTB_BUILD_OBFUSCATE=1` enabled by default; build-only tools are pinned in `requirements-build.txt` and verified by `tests/test_native_compilation.py`.
 2. **Strip non-runtime files & audit `dist/` — Implemented (3.2):**
@@ -77,7 +77,7 @@ PyInstaller's default `PYZ` bundles easily reversible `.pyc` files. Before distr
 3. **Verify frozen execution — Implemented (3.3; clean-VM test deferred to manual release QA):**
    - Extended `otb_chess/packaging_smoke.py` (`--smoke-test`) to verify `%LOCALAPPDATA%\OTBMaster3D` isolation, 3D & 2D OpenGL framebuffers, commercial `EULA.txt` & `engines/GPL_ENGINES_NOTICE.md`, all 3 standalone GPLv3 engines (Stockfish 19, Fairy-Stockfish 14, Rodent IV), opening books, PGN roundtrip, puzzles DB + progress store, bookmarks persistence, offline Lichess PKCE + Windows DPAPI roundtrip, `waveOut` audio, native `.pyd` provenance, and external LGPLv3 `PySide6`/`shiboken6` module loading.
    - Added `tools/run_frozen_smoke.py` (wired into `tools/build_installer.ps1` before Inno Setup) and `tests/test_frozen_smoke.py`. Clean-VM / no-dev-tools installer QA remains manual prior to public release.
-4. **Final pre-release hardening & obfuscation pass — Implemented (`v2.4.3`–`v2.4.4`, Milestone 3.4):**
+4. **Final pre-release hardening & obfuscation pass — Implemented (`v2.4.3`–`v2.4.5`, Milestone 3.4):**
    - Staging-only `_StripAndOptimizeAST` pass in `tools/compile_native_modules.py` strips docstrings, `assert` checks, and dead `__debug__`/`False` branches inside `build/native-modules-temp/src/` without mutating repository source files.
    - Cython opaque `mNNN.c` compilation units + `_scrub_c_source_paths` erase build-host filenames, `__pyx_f[]` path tables, and remaining `.py` path literals before compilation.
    - MSVC whole-program optimization & binary hardening (`/GL /Zc:inline /guard:cf` + `/LTCG /OPT:REF /OPT:ICF=5 /DEBUG:NONE /PDBALTPATH:none /Brepro /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF`) plus PyInstaller `-OO` runtime/bytecode optimization, verified post-build by `_check_pyd_hardening` (host paths, PDB debug directories, `PyInit_*`-only export tables), `tests/test_native_compilation.py`, `tests/test_dist_audit.py`, and `tests/test_frozen_smoke.py`.
@@ -94,7 +94,7 @@ Commercial model: **One-time purchase, perpetual installer (`OTBMaster3D-<ver>-S
 2. **Windows Authenticode Code Signing:**
    - Sign both `OTBMaster3D.exe` and `OTBMaster3D-<ver>-Setup.exe` (e.g., via Azure Trusted Signing or an EV/OV Authenticode certificate + timestamp server) inside `tools/build_installer.ps1` so Windows SmartScreen does not block paid downloads.
 3. **Final Release Build & QA:**
-   - Latest installer built: `installer-output/OTBMaster3D-2.4.4-Setup.exe` (`201,476,972` bytes, SHA-256 `B605CE478FAD7FD7DBBA806D3C1B629FC7D592D8DD201E1A0AD9DA42975F22B8`, published as GitHub Release `v2.4.4`). Fix the minor `Help > About` `status_text` string in a subsequent release if desired.
+   - Latest installer built: `installer-output/OTBMaster3D-2.4.5-Setup.exe` (`201,696,372` bytes, SHA-256 `52932875964EDDBBE47E27595E03013E5F1A8AEC820E49D152B9859C2D80846F`). Fix the minor `Help > About` `status_text` string in a subsequent release if desired.
    - Run a clean-VM Windows 10/11 test (no Python, no VS Build Tools) covering install, first launch, splash screen, 3D/2D rendering, Stockfish/Fairy-Stockfish/Rodent IV, PGN/bookmarks/puzzles, Lichess login, and uninstall.
 4. **Legal & Ops Checklist:**
    - Complete legal counsel review of `EULA.txt`, LGPLv3 compliance, and bundled GPLv3 engine aggregate distribution.

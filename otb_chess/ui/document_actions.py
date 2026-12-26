@@ -114,6 +114,8 @@ class DocumentActions:
             elif hasattr(self, "white_clock") and hasattr(self, "black_clock"):
                 self.white_clock.refresh(self.game)
                 self.black_clock.refresh(self.game)
+            if hasattr(self, "local_elo_hud"):
+                self.local_elo_hud.refresh(self.game)
             self.board_widget.update()
             return True
         except (ValueError,IndexError) as exc:
