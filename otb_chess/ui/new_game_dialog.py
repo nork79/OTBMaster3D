@@ -4,7 +4,8 @@ from pathlib import Path
 import random
 import threading
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
     QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
@@ -30,6 +31,105 @@ _DEFAULT_RANGES = {
     "fairy-stockfish": (500, 2850),
     "rodent": (800, 2800),
 }
+
+
+class ThemedCheckBox(QCheckBox):
+    """Custom-painted checkbox ensuring a crisp high-contrast tick across all Qt styles and themes."""
+
+    _BOX_SIZE = 16.0
+    _LABEL_GAP = 9.0
+
+    def __init__(self, text: str = "", palette: dict[str, str] | None = None, parent=None):
+        super().__init__(text, parent)
+        self._palette = dict(palette or THEMES["Blue"])
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def set_palette(self, palette: dict[str, str]):
+        self._palette = dict(palette)
+        self.update()
+
+    def hitButton(self, pos) -> bool:
+        return self.rect().contains(pos)
+
+    def sizeHint(self) -> QSize:
+        fm = self.fontMetrics()
+        width = int(self._BOX_SIZE + self._LABEL_GAP + fm.horizontalAdvance(self.text()) + 6)
+        height = max(22, fm.height() + 4)
+        return QSize(width, height)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def paintEvent(self, event):
+        p = self._palette
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        checked = self.isChecked()
+        enabled = self.isEnabled()
+        hovered = self.underMouse()
+
+        y = (self.height() - self._BOX_SIZE) / 2.0
+        box = QRectF(1.5, y, self._BOX_SIZE - 1.0, self._BOX_SIZE - 1.0)
+
+        if not enabled:
+            fill = QColor(p["alternate"])
+            border = QColor(p["divider"])
+            tick_color = QColor(p["disabled"])
+            text_color = QColor(p["disabled"])
+        elif checked:
+            fill = QColor(p["accent"])
+            border = QColor(p["accent_hover"] if hovered else p["accent"])
+            tick_color = QColor(p["accent_text"])
+            text_color = QColor(p["text"])
+        else:
+            fill = QColor(p["input"])
+            border = QColor(p["accent"] if hovered else p["border"])
+            tick_color = QColor(p["accent_text"])
+            text_color = QColor(p["text"])
+
+        if self.hasFocus() and enabled:
+            painter.setPen(QPen(QColor(p["accent_hover"]), 1.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(box.adjusted(-1.5, -1.5, 1.5, 1.5), 4.0, 4.0)
+
+        painter.setBrush(fill)
+        painter.setPen(QPen(border, 1.5))
+        painter.drawRoundedRect(box, 3.0, 3.0)
+
+        if checked:
+            tick_pen = QPen(
+                tick_color,
+                2.2,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
+            painter.setPen(tick_pen)
+            bx, by, bw, bh = box.x(), box.y(), box.width(), box.height()
+            painter.drawLine(
+                QPointF(bx + bw * 0.22, by + bh * 0.52),
+                QPointF(bx + bw * 0.43, by + bh * 0.74),
+            )
+            painter.drawLine(
+                QPointF(bx + bw * 0.43, by + bh * 0.74),
+                QPointF(bx + bw * 0.80, by + bh * 0.28),
+            )
+
+        painter.setFont(self.font())
+        painter.setPen(text_color)
+        text_rect = QRectF(
+            box.right() + self._LABEL_GAP,
+            0.0,
+            max(0.0, self.width() - box.right() - self._LABEL_GAP),
+            float(self.height()),
+        )
+        painter.drawText(
+            text_rect,
+            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+            self.text(),
+        )
+        painter.end()
 
 
 class EloSpinBox(QSpinBox):
@@ -117,8 +217,16 @@ class NewGameDialog(QDialog):
 
         self.setObjectName("newGameDialog")
         self.setWindowTitle("New Game")
+        self.setWindowFlags(
+            self.windowFlags()
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
+        self.setSizeGripEnabled(True)
         self.setMinimumWidth(840)
-        self.setMinimumHeight(660)
+        self.setMinimumHeight(600)
+        self.resize(880, 680)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -187,6 +295,10 @@ class NewGameDialog(QDialog):
 
     def _apply_theme_styles(self):
         p = self._theme_palette()
+        if hasattr(self, "ranked_checkbox") and hasattr(self.ranked_checkbox, "set_palette"):
+            self.ranked_checkbox.set_palette(p)
+        if hasattr(self, "lichess_rated_checkbox") and hasattr(self.lichess_rated_checkbox, "set_palette"):
+            self.lichess_rated_checkbox.set_palette(p)
         self.setStyleSheet(f"""
             QDialog#newGameDialog {{
                 background: {p['window']};
@@ -456,12 +568,14 @@ class NewGameDialog(QDialog):
         ranked_layout.setContentsMargins(14, 10, 14, 10)
         ranked_layout.setSpacing(4)
 
-        self.ranked_checkbox = QCheckBox("Ranked Game (counts toward Local Elo)")
+        self.ranked_checkbox = ThemedCheckBox(
+            "Rated Game (counts toward Local Elo)", palette=self._theme_palette()
+        )
         self.ranked_checkbox.setObjectName("ngRankedCheckbox")
         self.ranked_checkbox.setChecked(bool(getattr(self.game, "ranked_play", False)))
 
         self.ranked_hint = QLabel(
-            "Unchecked = Unranked (casual). Ranked Play enforces fair play: disables engine analysis, "
+            "Unchecked = Unrated (casual). Rated Play enforces fair play: disables engine analysis, "
             "takebacks, and Hustler Mode during the game."
         )
         self.ranked_hint.setObjectName("hint")
@@ -696,7 +810,9 @@ class NewGameDialog(QDialog):
         if c_idx >= 0:
             self.lichess_color_combo.setCurrentIndex(c_idx)
 
-        self.lichess_rated_checkbox = QCheckBox("Rated Game (affects Lichess rating)")
+        self.lichess_rated_checkbox = ThemedCheckBox(
+            "Rated Game (affects Lichess rating)", palette=self._theme_palette()
+        )
         self.lichess_rated_checkbox.setObjectName("ngLichessRatedCheckbox")
         self.lichess_rated_checkbox.setChecked(bool(self.game.cfg.get("lichess_rated", False)))
 
@@ -719,6 +835,7 @@ class NewGameDialog(QDialog):
         self.lichess_status_label.setObjectName("ngLichessStatus")
         self.lichess_status_label.setWordWrap(True)
         play_layout.addWidget(self.lichess_status_label)
+        play_layout.addStretch(1)
 
         from otb_chess.ui.lichess_dialog import LichessBotDetailsPane
 
@@ -987,7 +1104,7 @@ class NewGameDialog(QDialog):
                 strength = "Full" if self._is_full_strength() else f"{self.rating_spin.value()} Elo"
                 opp_part = f"{eng_name} · {strength} · Engine: {side}"
             tc_part = self.time_control_combo.currentText()
-            ranked_part = "Ranked" if self.ranked_checkbox.isChecked() else "Unranked"
+            ranked_part = "Rated" if self.ranked_checkbox.isChecked() else "Unrated"
             self.summary_label.setText(f"{opp_part}  ·  {tc_part}  ·  {ranked_part}")
         else:
             if not self._is_lichess_signed_in():

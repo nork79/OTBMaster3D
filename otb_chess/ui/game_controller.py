@@ -23,7 +23,7 @@ class GameActions:
     def setup_position(self):
         g = self.game
         if getattr(g, "ranked_play", False):
-            g.result_text = "Setup Position is disabled in Ranked Play."
+            g.result_text = "Setup Position is disabled in Rated Play."
             return
         if g.engine_loading or self.new_game_pending:
             g.result_text = "Wait for the engine operation to finish before setting up a position."
@@ -277,13 +277,13 @@ class GameActions:
         takeback_label = (
             "Accept takeback request" if online_active and online.opponent_proposed_takeback
             else "Request takeback on Lichess" if online_active
-            else "Takebacks are disabled in Ranked Play" if ranked_play
+            else "Takebacks are disabled in Rated Play" if ranked_play
             else "Take back one move"
         )
         history_len = len(g.history_board().move_stack)
         resign_label = (
             f"Abort or resign Lichess game ({side})" if online_active and history_len < 2
-            else f"Abort ranked game ({side}) — no Elo change" if ranked_live and history_len < 2
+            else f"Abort rated game ({side}) — no Elo change" if ranked_live and history_len < 2
             else f"Resign {side}"
         )
         switch_label = "Switch sides and pause" if has_engine_player else "Flip board"
@@ -329,7 +329,7 @@ class GameActions:
         elif online_active:
             status = 'Lichess Live'
         elif ranked_live:
-            status = 'Ranked Live'
+            status = 'Rated Live'
         elif g.game_started:
             status = 'Paused' if g.clock_paused else 'Playing'
         else:
@@ -386,7 +386,7 @@ class GameActions:
         if self.game.game_started:
             history_len = len(g.history_board().move_stack)
             if getattr(g, "_ranked_game_active", False) and history_len < 2:
-                if self.confirm("Abort Game", "Abort the current ranked game on move 1? Your Local Elo will not change."):
+                if self.confirm("Abort Game", "Abort the current rated game on move 1? Your Local Elo will not change."):
                     g.abort()
                 return
             if self.confirm("Resign", "Resign the current game?"):
@@ -399,7 +399,7 @@ class GameActions:
             self.game.result_text = "Cannot reset the board during an active Lichess game."
             return
         if getattr(self.game, "_ranked_game_active", False) and self.game.game_started and not self.game.game_over:
-            self.game.result_text = "Cannot reset the board during an active Ranked Play game."
+            self.game.result_text = "Cannot reset the board during an active Rated Play game."
             return
         if self.game.engine_manager.thinking or self.game.engine_loading:
             self.game.result_text = "Wait for the current engine operation to finish."
@@ -413,7 +413,7 @@ class GameActions:
 
     def reset_clock(self):
         if getattr(self.game, "_ranked_game_active", False) and self.game.game_started and not self.game.game_over:
-            self.game.result_text = "Cannot reset clocks during an active Ranked Play game."
+            self.game.result_text = "Cannot reset clocks during an active Rated Play game."
             return
         if self.confirm("Reset clock", "Reset both clocks to the selected time control?"):
             self.game.reset_clock()

@@ -37,8 +37,12 @@ def install():
     source = verified_file(cache / 'sources' / SOURCE_NAME, SOURCE_URL, SOURCE_SHA256)
     target = ROOT / 'engines/fairy-stockfish-14'
     target.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(executable, target / EXE_NAME)
-    shutil.copy2(source, target / SOURCE_NAME)
+    dst_exe = target / EXE_NAME
+    if not (dst_exe.is_file() and hashlib.sha256(dst_exe.read_bytes()).hexdigest() == EXE_SHA256):
+        shutil.copy2(executable, dst_exe)
+    dst_src = target / SOURCE_NAME
+    if not (dst_src.is_file() and hashlib.sha256(dst_src.read_bytes()).hexdigest() == SOURCE_SHA256):
+        shutil.copy2(source, dst_src)
     notices = ROOT / 'licenses/Fairy-Stockfish'
     notices.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(source) as archive:

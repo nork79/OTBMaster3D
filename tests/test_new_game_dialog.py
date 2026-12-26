@@ -68,12 +68,16 @@ class NewGameDialogTests(unittest.TestCase):
     def test_ranked_checkbox_switches_none_side_to_black(self):
         dlg = NewGameDialog(self.win)
         try:
+            self.assertEqual(dlg.ranked_checkbox.text(), "Rated Game (counts toward Local Elo)")
             none_idx = dlg.side_combo.findData("None")
             dlg.side_combo.setCurrentIndex(none_idx)
             self.assertFalse(dlg.ranked_checkbox.isChecked())
+            self.assertIn("Unrated", dlg.summary_label.text())
 
             dlg.ranked_checkbox.setChecked(True)
             self.assertEqual(dlg.side_combo.currentData(), "Black")
+            self.assertIn("Rated", dlg.summary_label.text())
+            self.assertNotIn("Unrated", dlg.summary_label.text())
         finally:
             dlg.deleteLater()
 
@@ -388,6 +392,92 @@ class NewGameDialogTests(unittest.TestCase):
             self.assertFalse(dlg.lichess_bot_details_pane.isVisible())
         finally:
             dlg.deleteLater()
+
+    def test_dialog_is_resizable_and_maximizable(self):
+        from PySide6.QtCore import Qt
+        dlg = NewGameDialog(self.win)
+        try:
+            flags = dlg.windowFlags()
+            self.assertTrue(bool(flags & Qt.WindowType.WindowMaximizeButtonHint))
+            self.assertTrue(bool(flags & Qt.WindowType.WindowMinimizeButtonHint))
+            self.assertTrue(dlg.isSizeGripEnabled())
+            self.assertGreaterEqual(dlg.maximumWidth(), 16777215)
+            self.assertGreaterEqual(dlg.maximumHeight(), 16777215)
+            dlg.show()
+            dlg.resize(1400, 900)
+            _app().processEvents()
+            self.assertGreaterEqual(dlg.width(), 1400)
+            self.assertGreaterEqual(dlg.height(), 900)
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
+    def test_ranked_and_lichess_checkboxes_render_visible_tick_across_styles_and_themes(self):
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QStyleFactory
+        from otb_chess.ui.interface_themes import THEMES
+
+        app = _app()
+        prev_style = app.style().objectName()
+        prev_theme = self.win.interface_theme
+        self.win.lichess.token = "lip_tick_test"
+        try:
+            available = {name.lower(): name for name in QStyleFactory.keys()}
+            styles = [available[k] for k in ("windows", "windowsvista", "fusion") if k in available]
+            self.assertTrue(styles)
+            for style_name in styles:
+                app.setStyle(style_name)
+                for theme_name in ("Blue", "Light"):
+                    self.win.interface_theme = theme_name
+                    p = THEMES[theme_name]
+                    accent = QColor(p["accent"])
+                    tick = QColor(p["accent_text"])
+                    dlg = NewGameDialog(self.win)
+                    try:
+                        dlg.show()
+                        for tab_idx, cb in ((0, dlg.ranked_checkbox), (1, dlg.lichess_rated_checkbox)):
+                            dlg.tabs.setCurrentIndex(tab_idx)
+                            cb.setChecked(False)
+                            app.processEvents()
+                            img_off = cb.grab().toImage()
+
+                            cb.setChecked(True)
+                            app.processEvents()
+                            img_on = cb.grab().toImage()
+
+                            diff_px = 0
+                            accent_px = 0
+                            tick_px = 0
+                            scan_w = min(22, img_on.width())
+                            for y in range(img_on.height()):
+                                for x in range(scan_w):
+                                    c_off = img_off.pixelColor(x, y)
+                                    c_on = img_on.pixelColor(x, y)
+                                    if c_off != c_on:
+                                        diff_px += 1
+                                    if (
+                                        abs(c_on.red() - accent.red()) <= 20
+                                        and abs(c_on.green() - accent.green()) <= 20
+                                        and abs(c_on.blue() - accent.blue()) <= 20
+                                    ):
+                                        accent_px += 1
+                                    if (
+                                        abs(c_on.red() - tick.red()) <= 35
+                                        and abs(c_on.green() - tick.green()) <= 35
+                                        and abs(c_on.blue() - tick.blue()) <= 35
+                                    ):
+                                        tick_px += 1
+
+                            self.assertGreater(diff_px, 20, f"{style_name}/{theme_name}/{cb.objectName()} diff={diff_px}")
+                            self.assertGreater(accent_px, 20, f"{style_name}/{theme_name}/{cb.objectName()} accent={accent_px}")
+                            self.assertGreater(tick_px, 4, f"{style_name}/{theme_name}/{cb.objectName()} tick={tick_px}")
+                    finally:
+                        dlg.close()
+                        dlg.deleteLater()
+        finally:
+            self.win.interface_theme = prev_theme
+            if prev_style:
+                app.setStyle(prev_style)
 
 
 if __name__ == "__main__":

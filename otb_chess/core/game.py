@@ -507,7 +507,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         if self.game_over:
             return
         if getattr(self, "_ranked_game_active", False) and self.game_started and not self.game_over:
-            self.result_text = "Switching sides is disabled during Ranked Play."
+            self.result_text = "Switching sides is disabled during Rated Play."
             return
         self.return_to_live()
         self.update_clock()
@@ -539,7 +539,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
 
     def takeback(self):
         if getattr(self, "ranked_play", False) or getattr(self, "_ranked_game_active", False):
-            self.result_text = "Takebacks are disabled in Ranked Play."
+            self.result_text = "Takebacks are disabled in Rated Play."
             return
         self.return_to_live()
         if not self.board.move_stack:
@@ -726,7 +726,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         if not enabled and getattr(self, "ranked_play", False) and not (
             self.online_session is not None and self.online_session.active
         ):
-            self.result_text = "Engine cannot be disabled in Ranked Play."
+            self.result_text = "Engine cannot be disabled in Rated Play."
             return
         enabled = bool(enabled)
         if enabled == self.engine_enabled:

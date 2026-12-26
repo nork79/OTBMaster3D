@@ -3,16 +3,16 @@
 ## 2.4.5 - 2026-12-26
 
 - **Unified New Game Dialog (`ui/new_game_dialog.py`, `ui/game_controller.py`, `ui/lichess_dialog.py`)**:
-  - Replaced the old New Game prompt (`Ctrl+N`) with a two-tab **Engine** and **Lichess** launcher featuring per-engine Elo sliders (full-strength cap plus remembered ratings per engine family), Rodent IV personality & opening book controls, time control/clock mode setup, and a ranked-game toggle.
+  - Replaced the old New Game prompt (`Ctrl+N`) with a resizable/maximizable two-tab **Engine** and **Lichess** launcher featuring per-engine Elo sliders (full-strength cap plus remembered ratings per engine family), Rodent IV personality & opening book controls, time control/clock mode setup, a rated-game toggle, and a custom-painted `ThemedCheckBox` ensuring a crisp high-contrast tick across all Qt styles (`Windows`, `windowsvista`, `windows11`, `Fusion`) and themes.
   - Extracted the bot profile & Lichess assets panel from `LichessChallengeDialog` into a reusable theme-aware `LichessBotDetailsPane` and integrated it side-by-side into the **New Game -> Lichess** tab, displaying sorted online bots, speed-icon ratings, total games W/D/L, bio, external links, and downloaded avatar/flair/flag assets when selecting or typing a bot username.
-- **Volatile Local Elo & Ranked Play (`services/local_elo.py`, `core/game.py`, `ui/desktop_ui.py`, `ui/desktop_widgets.py`, `ui/analysis_controller.py`, `ui/settings_dialogs.py`)**:
+- **Volatile Local Elo & Rated Play (`services/local_elo.py`, `core/game.py`, `ui/desktop_ui.py`, `ui/desktop_widgets.py`, `ui/analysis_controller.py`, `ui/settings_dialogs.py`)**:
   - Added a per-category (`Bullet`, `Blitz`, `Rapid`, `Classical`) volatile local Elo rating system (`K = 50` scaling linearly past a 200 Elo gap) persisted in `config.json`.
-  - Added **`Game > Ranked Play`** enforcing a fair-play lock (disables engine analysis, eval bar, Hustler Mode, takebacks, position setup, and free analysis) with move-1 abort protection (resigning before Black replies aborts with no Elo change).
+  - Added **`Game > Rated Play`** enforcing a fair-play lock (disables engine analysis, eval bar, Hustler Mode, takebacks, position setup, and free analysis) with move-1 abort protection (resigning before Black replies aborts with no Elo change).
   - Added the non-clickable top-left Elo HUD (`View > Show local Elo`) showing category ratings and latest deltas across all 12 themes.
 - **Lichess Elo HUD Switching (`services/local_elo.py`, `ui/desktop_widgets.py`, `core/documents.py`, `ui/lichess_controller.py`, `ui/game_history_dialog.py`, `ui/document_actions.py`)**:
   - Automatically switches the top-left HUD to the player's Lichess Elo numbers (with `"Lichess Elo"` header, `"—"` for unplayed pools, and post-game rating deltas) whenever playing a live/finished Lichess game or observing a historical Lichess game (including direct Lichess PGN imports via the `Site` header), and reverts cleanly to Local Elo for local/engine/non-Lichess games.
 - **Native Build**:
-  - Compiled **75** native x64 `.pyd` extensions (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) into `OTBMaster3D-2.4.5-Setup.exe` (`201,696,372` bytes / `192.35 MB`, SHA-256 `52932875964EDDBBE47E27595E03013E5F1A8AEC820E49D152B9859C2D80846F`).
+  - Compiled **75** native x64 `.pyd` extensions (Cython 3.3.2 + MSVC 2022 `/LTCG` + CFG) into `OTBMaster3D-2.4.5-Setup.exe` (`201,711,218` bytes / `192.37 MB`, SHA-256 `40A765E88693481F7C969DC4591C3EFF5FB0D4ED57C49D7F188D42A99E336FE9`).
 
 ## 2.4.4 - 2026-12-26
 

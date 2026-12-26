@@ -436,7 +436,7 @@ class MainWindow(
         self.setup_position_action = self.action(game, "Setup Position…", self.setup_position)
         self.ranked_play_action = self.action(
             game,
-            "Ranked Play",
+            "Rated Play",
             self.toggle_ranked_play,
             checkable=True,
             checked=g.ranked_play,
@@ -736,7 +736,7 @@ class MainWindow(
         online = self.game.online_session
         if online is not None and online.active:
             return "live Lichess play"
-        return "Ranked Play"
+        return "Rated Play"
 
     def toggle_ranked_play(self, checked):
         g = self.game
@@ -745,7 +745,7 @@ class MainWindow(
             self.ranked_play_action.blockSignals(True)
             self.ranked_play_action.setChecked(bool(g.ranked_play))
             self.ranked_play_action.blockSignals(False)
-            self.statusBar().showMessage("Ranked Play cannot be changed during a live Lichess game.")
+            self.statusBar().showMessage("Rated Play cannot be changed during a live Lichess game.")
             return
         enabled = bool(checked)
         g.ranked_play = enabled
@@ -759,7 +759,7 @@ class MainWindow(
                 g.engine_side = chess.BLACK
             if g.game_started and not g.game_over and g.history_board().move_stack:
                 g._ranked_game_active = False
-                g.result_text = "Ranked Play enabled — applies to your next new game vs an engine."
+                g.result_text = "Rated Play enabled — applies to your next new game vs an engine."
                 self.statusBar().showMessage(g.result_text)
         else:
             g._ranked_game_active = False
@@ -807,12 +807,12 @@ class MainWindow(
             self.analysis_action.setEnabled(False)
             self.analysis_button.setChecked(False)
             self.analysis_button.setEnabled(False)
-            self.analysis_button.setText("Disabled (Ranked)")
+            self.analysis_button.setText("Disabled (Rated)")
             if hasattr(self, "eval_bar_action"):
                 self.eval_bar_action.setEnabled(False)
             if hasattr(self, "static_evaluation_action"):
                 self.static_evaluation_action.setEnabled(False)
-            self.engine_metrics.setText("Engine analysis is disabled during Ranked Play.")
+            self.engine_metrics.setText("Engine analysis is disabled during Rated Play.")
             self.engine_line.clear()
             self._position_engine_score = None
             self._last_position_score = ""
@@ -821,7 +821,7 @@ class MainWindow(
             if hasattr(self, "eval_bar"):
                 self.eval_bar.set_evaluation(
                     "",
-                    "Engine evaluation is disabled during Ranked Play.",
+                    "Engine evaluation is disabled during Rated Play.",
                     facing=g.board_facing,
                 )
                 self.eval_bar.setVisible(False)
@@ -872,7 +872,7 @@ class MainWindow(
             self.hustler_mode_action.blockSignals(True)
             self.hustler_mode_action.setChecked(False)
             self.hustler_mode_action.blockSignals(False)
-            self.statusBar().showMessage("Hustler Mode is disabled during Ranked Play.")
+            self.statusBar().showMessage("Hustler Mode is disabled during Rated Play.")
             return
         g.set_hustler_mode(bool(checked))
         self.last_fen = None
@@ -1180,7 +1180,7 @@ class MainWindow(
         if online_active:
             play_text, play_enabled = "Online game active", False
         elif getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over:
-            play_text, play_enabled = "Ranked game active", False
+            play_text, play_enabled = "Rated game active", False
         else:
             has_moves = bool(g.history_board().move_stack)
             play_text = ("Starting game…" if self.new_game_pending
@@ -1206,7 +1206,7 @@ class MainWindow(
         if g.effective_hustler_mode():
             clock_summary_text += "  ·  Hustler Mode"
         elif getattr(g, "ranked_play", False) and not online_active:
-            clock_summary_text += "  ·  Ranked Play"
+            clock_summary_text += "  ·  Rated Play"
         if clock_summary_text != self._last_clock_summary:
             self._last_clock_summary = clock_summary_text
             self.clock_summary.setText(clock_summary_text)
@@ -1230,7 +1230,7 @@ class MainWindow(
             if online_active:
                 self.engine_metrics.setText("Engine analysis is disabled during live Lichess play.")
             elif fair_play_locked:
-                self.engine_metrics.setText("Engine analysis is disabled during Ranked Play.")
+                self.engine_metrics.setText("Engine analysis is disabled during Rated Play.")
             else:
                 self.engine_metrics.setText("Analysing…" if g.analysis_enabled else "Enable analysis from the Engine menu.")
             self.last_fen = fen

@@ -641,7 +641,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         ranked_idx = actions.index(w.ranked_play_action)
         hustler_idx = actions.index(w.hustler_mode_action)
         self.assertEqual(ranked_idx + 1, hustler_idx)
-        self.assertEqual(w.ranked_play_action.text(), "Ranked Play")
+        self.assertEqual(w.ranked_play_action.text(), "Rated Play")
         self.assertFalse(w.ranked_play_action.isChecked())
 
         # Casual game vs engine (Ranked Play OFF) does NOT update Elo
@@ -678,7 +678,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertFalse(w.static_evaluation_action.isEnabled())
         self.assertFalse(w.analysis_action.isEnabled())
         self.assertFalse(w.analysis_button.isEnabled())
-        self.assertEqual(w.analysis_button.text(), "Disabled (Ranked)")
+        self.assertEqual(w.analysis_button.text(), "Disabled (Rated)")
         self.assertFalse(w.hustler_mode_action.isEnabled())
         self.assertFalse(g.effective_hustler_mode())
         self.assertFalse(w.setup_position_action.isEnabled())
@@ -690,9 +690,9 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertFalse(w.reset_clock_action.isEnabled())
         self.assertFalse(w.can_switch_sides())
         self.assertFalse(w.play_button.isEnabled())
-        self.assertEqual(w.play_button.text(), "Ranked game active")
-        self.assertEqual(w.game_status.text(), "Ranked Live")
-        self.assertIn("Ranked Play", w.clock_summary.text())
+        self.assertEqual(w.play_button.text(), "Rated game active")
+        self.assertEqual(w.game_status.text(), "Rated Live")
+        self.assertIn("Rated Play", w.clock_summary.text())
         for idx in range(1, w.sidebar_tabs.count()):
             self.assertFalse(w.sidebar_tabs.isTabEnabled(idx))
 
@@ -761,7 +761,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         w.tick()
 
         # Before any move (0 plies): resign aborts without changing Elo
-        self.assertIn("Abort ranked game", w.clock_actions["resign"].toolTip())
+        self.assertIn("Abort rated game", w.clock_actions["resign"].toolTip())
         w.human_game_action("resign")
         self.assertTrue(g.game_over)
         self.assertEqual(g.result_text, "Game aborted")
@@ -774,7 +774,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         w.tick()
         self._play_uci(["e2e4"])
         w.tick()
-        self.assertIn("Abort ranked game", w.clock_actions["resign"].toolTip())
+        self.assertIn("Abort rated game", w.clock_actions["resign"].toolTip())
         w.human_game_action("resign")
         self.assertTrue(g.game_over)
         self.assertEqual(g.result_text, "Game aborted")
@@ -795,6 +795,11 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertEqual(hud.value_labels["blitz"].text(), "1525")
         self.assertEqual(hud.delta_labels["blitz"].text(), "+25")
         self.assertTrue(hud.delta_labels["blitz"].isVisible())
+
+        # Clear any local token and drain queued account_refreshed events so tests are deterministic
+        w.lichess.token = ""
+        while not w.lichess_events.empty():
+            w.lichess_events.get_nowait()
 
         # Sign in to Lichess with known perfs (classical has 0 games -> "—")
         w.lichess.account = LichessAccount(
