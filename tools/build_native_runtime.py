@@ -3,6 +3,7 @@
 No source patches. The source list follows upstream src/CMakeLists.txt for
 Win32 + null backends. /MD selects the shared release CRT.
 """
+import argparse
 import hashlib
 import json
 import os
@@ -113,5 +114,34 @@ def build():
     print(json.dumps(evidence, indent=2))
 
 
+def is_verified_runtime() -> bool:
+    """Return True if an existing x64 GLFW 3.4 DLL matches build.json and CRT policy."""
+    dll_path = OUT / 'glfw3.dll'
+    meta_path = OUT / 'build.json'
+    if not dll_path.is_file() or not meta_path.is_file():
+        return False
+    try:
+        meta = json.loads(meta_path.read_text(encoding='utf-8'))
+        if digest(dll_path) != meta.get('sha256'):
+            return False
+        import pefile
+        pe = pefile.PE(str(dll_path), fast_load=False)
+        try:
+            if pe.FILE_HEADER.Machine != 0x8664:
+                return False
+            imports = [x.dll.decode().lower() for x in getattr(pe, 'DIRECTORY_ENTRY_IMPORT', ())]
+            return 'msvcr120.dll' not in imports and 'vcruntime140.dll' in imports
+        finally:
+            pe.close()
+    except Exception:
+        return False
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--ensure', action='store_true', help='Reuse verified build/native-runtime/glfw3.dll if present')
+    args = parser.parse_args()
+    if args.ensure and is_verified_runtime():
+        print('GLFW 3.4 native runtime verified (reusing existing build/native-runtime/glfw3.dll)')
+        raise SystemExit(0)
     build()

@@ -144,7 +144,8 @@ def audit_dist_folder(
     dist_dir: Path,
     repo_root: Path = ROOT,
     *,
-    require_native_modules: bool = True,
+    profile: str | None = None,
+    require_native_modules: bool | None = None,
     require_pyz: bool = True,
     verify_external_runtime: bool = True,
     verify_engines: bool = True,
@@ -160,19 +161,44 @@ def audit_dist_folder(
         if not (dist_dir / rel).is_file():
             violations.append(f"Missing required release file: {rel}")
 
+    build_info: dict | None = None
     build_info_path = dist_dir / "build-info.json"
     if build_info_path.is_file():
         try:
             build_info = json.loads(build_info_path.read_text(encoding="utf-8"))
         except Exception as exc:
             violations.append(f"Unreadable build-info.json: {exc}")
+
+    if profile in ("standard", "commercial"):
+        effective_profile = profile
+    elif profile == "auto":
+        if build_info and build_info.get("build_profile") in ("standard", "commercial"):
+            effective_profile = build_info["build_profile"]
+        elif build_info and build_info.get("distribution_mode") == "standard-fast":
+            effective_profile = "standard"
         else:
-            if build_info.get("distribution_mode") != "commercial-closed-source":
-                violations.append(
-                    f"Unexpected distribution_mode in build-info.json: {build_info.get('distribution_mode')!r}"
-                )
-            if "working_tree_status" in build_info:
-                violations.append("build-info.json leaks raw local working_tree_status file paths")
+            effective_profile = "commercial"
+    elif profile is None:
+        effective_profile = "standard" if require_native_modules is False else "commercial"
+    else:
+        raise ValueError(f"Unsupported profile: {profile!r} (expected 'auto', 'standard', or 'commercial')")
+
+    if build_info is not None:
+        expected_mode = "commercial-closed-source" if effective_profile == "commercial" else "standard-fast"
+        if build_info.get("distribution_mode") != expected_mode:
+            violations.append(
+                f"Unexpected distribution_mode in build-info.json for {effective_profile} profile: "
+                f"{build_info.get('distribution_mode')!r} (expected {expected_mode!r})"
+            )
+        declared_profile = build_info.get("build_profile")
+        if declared_profile is not None and declared_profile != effective_profile:
+            violations.append(
+                f"Unexpected build_profile in build-info.json: {declared_profile!r} (expected {effective_profile!r})"
+            )
+        if "working_tree_status" in build_info:
+            violations.append("build-info.json leaks raw local working_tree_status file paths")
+
+    check_native = (effective_profile == "commercial") if require_native_modules is None else require_native_modules
 
     files_scanned = 0
     for entry in sorted(dist_dir.rglob("*")):
@@ -225,7 +251,7 @@ def audit_dist_folder(
     ext_suffix = cnm._ext_suffix()
     native_pyd_count = 0
 
-    if require_native_modules:
+    if check_native:
         for mod_name in sorted(compiled_mod_names):
             parts = mod_name.split(".")
             pyd_rel = Path(*parts[:-1], parts[-1] + ext_suffix)
@@ -248,11 +274,16 @@ def audit_dist_folder(
                 violations.append(f"Failed to inspect embedded PYZ archive: {exc}")
             else:
                 pyz_module_count = len(pyz_mods)
-                leaked_app = sorted(pyz_mods & compiled_mod_names)
-                if leaked_app:
+                if check_native:
+                    leaked_app = sorted(pyz_mods & compiled_mod_names)
+                    if leaked_app:
+                        violations.append(
+                            f"Proprietary compiled modules leaked into PYZ bytecode ({len(leaked_app)}): "
+                            + ", ".join(leaked_app[:10])
+                        )
+                elif not (pyz_mods & compiled_mod_names):
                     violations.append(
-                        f"Proprietary compiled modules leaked into PYZ bytecode ({len(leaked_app)}): "
-                        + ", ".join(leaked_app[:10])
+                        "Standard profile build is missing application modules in PYZ archive"
                     )
                 for forbidden_root in sorted(FORBIDDEN_PYZ_ROOT_MODULES):
                     leaked_dev = sorted(
@@ -283,6 +314,7 @@ def audit_dist_folder(
 
     return {
         "dist_dir": str(dist_dir),
+        "build_profile": effective_profile,
         "files_scanned": files_scanned,
         "native_pyd_count": native_pyd_count,
         "pyz_module_count": pyz_module_count,
@@ -292,11 +324,13 @@ def audit_dist_folder(
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path, nargs="?", default=ROOT / "dist" / "OTBMaster3D")
+    parser.add_argument("--profile", choices=("auto", "standard", "commercial"), default="auto")
     parser.add_argument("--no-engines", action="store_true", help="Skip bundled engine verification")
     args = parser.parse_args(argv)
-    summary = audit_dist_folder(args.folder, ROOT, verify_engines=not args.no_engines)
+    summary = audit_dist_folder(args.folder, ROOT, profile=args.profile, verify_engines=not args.no_engines)
     print(
         f"PASS: Audited {summary['files_scanned']} files in {summary['dist_dir']} "
+        f"[{summary['build_profile']}] "
         f"({summary['native_pyd_count']} native x64 .pyd modules, {summary['pyz_module_count']} PYZ entries, "
         "0 non-runtime/debug/source leaks)."
     )

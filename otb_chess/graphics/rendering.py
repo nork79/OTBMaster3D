@@ -291,6 +291,7 @@ class BoardRendering:
         self.draw_legal_markers()
         self.draw_best_move_arrow()
         self.draw_user_arrows()
+        self.draw_move_annotation()
         glPopMatrix()
 
     def draw_legal_markers(self):
@@ -352,6 +353,52 @@ class BoardRendering:
                     color=(1.0, 0.84, 0.08), alpha=0.62, y=0.070,
                     shaft_half_w=0.10, head_half_w=0.20, head_len=0.39,
                 )
+
+    def draw_move_annotation(self):
+        annotation = getattr(self, "move_annotation", None)
+        if not annotation:
+            return
+        if len(annotation) == 3:
+            sq, cls, expected_fen = annotation
+        elif len(annotation) == 2:
+            sq, cls = annotation
+            expected_fen = None
+        else:
+            return
+        if sq is None or cls is None:
+            return
+        if getattr(self, "move_animation", None) is not None:
+            return
+        if getattr(self, "drag_piece", None) == sq and getattr(self, "was_drag", False):
+            return
+        board = getattr(self, "display_board", self.board)
+        if expected_fen is not None:
+            if board.fen() != expected_fen:
+                return
+        elif getattr(self, "preview_board", None) is not None:
+            return
+        renderer = getattr(self, "annotation_badge_renderer", None)
+        if renderer is None:
+            return
+        x = 3.5 - chess.square_file(sq)
+        z = chess.square_rank(sq) - 3.5
+        if self.board_mode == "2D":
+            renderer.draw_2d(cls.symbol, cls.color, x, z, self.view_yaw())
+            return
+        piece = self.rendered_piece_map(board).get(sq)
+        if piece is None:
+            piece = board.piece_at(sq)
+        lifted = sq == getattr(self, "selected", None) or sq in (getattr(self, "hint_squares", ()) or ())
+        if piece is None or piece_hidden_by_blindfold(getattr(self, "blindfold_mode", "off"), piece):
+            h = 0.30
+        else:
+            piece_renderer = getattr(self, "piece_renderer", None)
+            if piece_renderer is not None and hasattr(piece_renderer, "piece_height"):
+                h = piece_renderer.piece_height(self.colored_piece_set(), piece.piece_type)
+            else:
+                h = 1.0
+        y = 0.045 + (0.20 if lifted else 0.0) + h * 0.88
+        renderer.draw_3d(cls.symbol, cls.color, x, y, z, self.yaw, self.pitch)
 
     def draw_game_piece(self, piece, x, z, lifted=False):
         if piece_hidden_by_blindfold(getattr(self, "blindfold_mode", "off"), piece):

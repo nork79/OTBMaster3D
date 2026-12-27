@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from otb_chess.chess_backend.position import ChessPosition
 from otb_chess.engine_state import EngineEvaluation, EngineScore
 from otb_chess.services.position_evaluation import (
+    AnalysisMoveEvaluator,
     GameReviewEvaluator,
     PositionEvaluator,
     REVIEW_PASS1_DEPTH,
@@ -362,3 +363,100 @@ class GameReviewEvaluatorTests(unittest.TestCase):
         self.assertIn(items[2][0], cand_keys)
         self.assertNotIn(items[5][0], cand_keys)
         self.assertNotIn(items[6][0], cand_keys)
+
+    def test_refinement_skips_elementary_kp_vs_k_endgame_gap_positions(self):
+        kp_pos = ChessPosition("5k2/8/5PK1/8/8/8/8/8 b - - 0 105")
+        kp_hist = kp_pos.history()
+        kp_key = (kp_hist.root_fen, kp_hist.moves)
+
+        mid_pos = ChessPosition()
+        mid_hist = mid_pos.history()
+        mid_key = (mid_hist.root_fen, mid_hist.moves)
+
+        items = [(mid_key, mid_hist), (kp_key, kp_hist)]
+        pass1 = {
+            mid_key: EngineEvaluation(
+                mid_hist.final_fen,
+                EngineScore(centipawns=180),
+                16,
+                second_best_score=EngineScore(centipawns=0),
+            ),
+            kp_key: EngineEvaluation(
+                kp_hist.final_fen,
+                EngineScore(centipawns=0),
+                16,
+                second_best_score=EngineScore(centipawns=9000),
+            ),
+        }
+        candidates = GameReviewEvaluator._select_refinement_candidates(items, pass1)
+        cand_keys = {k for k, _ in candidates}
+        self.assertIn(mid_key, cand_keys)
+        self.assertNotIn(kp_key, cand_keys)
+
+
+class AnalysisMoveEvaluatorTests(unittest.TestCase):
+    def setUp(self):
+        self.evaluator = AnalysisMoveEvaluator()
+        self.engine = Mock()
+        self.evaluator._engine = self.engine
+        self.addCleanup(self.evaluator.close)
+
+    def test_evaluates_before_and_after_with_multipv2_and_cancels_superseded(self):
+        pos0 = ChessPosition()
+        h0 = pos0.history()
+        pos1 = pos0.copy()
+        pos1.apply(next(m for m in pos1.legal_moves() if pos1.uci(m) == 'e2e4'))
+        h1 = pos1.history()
+        pos2 = pos1.copy()
+        pos2.apply(next(m for m in pos2.legal_moves() if pos2.uci(m) == 'e7e5'))
+        h2 = pos2.history()
+
+        top0 = EngineEvaluation(h0.final_fen, EngineScore(centipawns=30), 16)
+        sec0 = EngineEvaluation(h0.final_fen, EngineScore(centipawns=10), 16)
+        # h1 is Black to move, so -25cp is better for Black than +5cp
+        top1 = EngineEvaluation(h1.final_fen, EngineScore(centipawns=-25), 16)
+        sec1 = EngineEvaluation(h1.final_fen, EngineScore(centipawns=5), 16)
+        top2 = EngineEvaluation(h2.final_fen, EngineScore(centipawns=40), 16)
+
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def analyse(history, **kwargs):
+            if history.final_fen == h0.final_fen:
+                entered.set()
+                release.wait(2)
+                return (sec0, top0)
+            if history.final_fen == h1.final_fen:
+                return (sec1, top1)
+            return (top2,)
+
+        self.engine.analyse_variations.side_effect = analyse
+        items1 = [((h0.root_fen, h0.moves), h0), ((h1.root_fen, h1.moves), h1)]
+        items2 = [((h1.root_fen, h1.moves), h1), ((h2.root_fen, h2.moves), h2)]
+        self.evaluator.request(('sig1',), items1)
+        self.assertTrue(entered.wait(2))
+        self.evaluator.request(('sig2',), items2)
+        release.set()
+
+        collected = []
+        deadline = time.monotonic() + 3
+        while len(collected) < 2 and time.monotonic() < deadline:
+            collected.extend(self.evaluator.poll_all())
+            time.sleep(.01)
+
+        self.assertEqual([c[0] for c in collected], [('sig2',), ('sig2',)])
+        self.assertEqual(collected[0][2].score, EngineScore(centipawns=-25))
+        self.assertEqual(collected[0][2].second_best_score, EngineScore(centipawns=5))
+        self.assertEqual(collected[1][2].score, EngineScore(centipawns=40))
+        self.engine.analyse_variations.assert_called_with(
+            h2,
+            seconds=REVIEW_PASS1_SECONDS,
+            depth=REVIEW_PASS1_DEPTH,
+            multipv=2,
+            threads=_review_threads(),
+            hash_mb=REVIEW_PASS1_HASH_MB,
+        )
+        self.evaluator.close()
+        self.engine.quit.assert_called_once()
+        self.assertFalse(self.evaluator._thread.is_alive())

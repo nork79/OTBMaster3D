@@ -101,6 +101,76 @@ class BoardHighlightTests(unittest.TestCase):
             rendering.BoardRendering.draw_best_move_arrow(state)
             arrow_mock.assert_not_called()
 
+    def test_badge_image_renders_all_classification_symbols(self):
+        from otb_chess.core.move_classification import (
+            BEST, BLUNDER, BOOK, BRILLIANT, GREAT, INACCURACY, MISS, MISTAKE,
+        )
+        from otb_chess.graphics.annotation_badges import badge_image
+
+        for cls in (BRILLIANT, GREAT, BEST, BOOK, INACCURACY, MISTAKE, MISS, BLUNDER):
+            with self.subTest(symbol=cls.symbol):
+                img = badge_image(cls.symbol, cls.color)
+                self.assertEqual(img.mode, "RGBA")
+                self.assertEqual(img.size, (128, 128))
+                alpha_min, alpha_max = img.getchannel("A").getextrema()
+                self.assertEqual(alpha_min, 0)
+                self.assertGreater(alpha_max, 200)
+
+    def test_draw_move_annotation_2d_3d_and_hide_conditions(self):
+        from unittest.mock import Mock
+        from otb_chess.core.move_classification import BLUNDER, BRILLIANT
+
+        state = self.state()
+        state.annotation_badge_renderer = Mock()
+        state.piece_renderer = Mock()
+        state.piece_renderer.piece_height.return_value = 1.25
+        state.colored_piece_set = lambda: object()
+        state.rendered_piece_map = lambda board: dict(board.piece_map())
+        state.yaw = 0.25
+        state.pitch = 0.65
+
+        state.board.push_uci("e2e4")
+        fen = state.board.fen()
+
+        # 2D mode renders badge at destination square coords and yaw
+        state.move_annotation = (chess.E4, BRILLIANT, fen)
+        rendering.BoardRendering.draw_move_annotation(state)
+        state.annotation_badge_renderer.draw_2d.assert_called_once_with(
+            BRILLIANT.symbol, BRILLIANT.color, -0.5, -0.5, 0,
+        )
+        state.annotation_badge_renderer.draw_3d.assert_not_called()
+
+        # 3D mode renders billboard using piece height and camera angles
+        state.annotation_badge_renderer.reset_mock()
+        state.board_mode = "3D"
+        state.move_annotation = (chess.E4, BLUNDER, fen)
+        rendering.BoardRendering.draw_move_annotation(state)
+        expected_y = 0.045 + 1.25 * 0.88
+        state.annotation_badge_renderer.draw_3d.assert_called_once_with(
+            BLUNDER.symbol, BLUNDER.color, -0.5, expected_y, -0.5, 0.25, 0.65,
+        )
+        state.annotation_badge_renderer.draw_2d.assert_not_called()
+
+        # Hidden while animating
+        state.annotation_badge_renderer.reset_mock()
+        state.move_animation = object()
+        rendering.BoardRendering.draw_move_annotation(state)
+        state.annotation_badge_renderer.draw_3d.assert_not_called()
+        state.move_animation = None
+
+        # Hidden while dragging the annotated piece
+        state.drag_piece = chess.E4
+        state.was_drag = True
+        rendering.BoardRendering.draw_move_annotation(state)
+        state.annotation_badge_renderer.draw_3d.assert_not_called()
+        state.drag_piece = None
+        state.was_drag = False
+
+        # Hidden when expected_fen mismatches displayed board (e.g. VariationPreview)
+        state.display_board = Board()
+        rendering.BoardRendering.draw_move_annotation(state)
+        state.annotation_badge_renderer.draw_3d.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

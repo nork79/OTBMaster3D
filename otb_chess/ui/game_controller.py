@@ -22,8 +22,11 @@ class GameActions:
 
     def setup_position(self):
         g = self.game
-        if getattr(g, "ranked_play", False):
-            g.result_text = "Setup Position is disabled in Rated Play."
+        if g.online_session is not None and g.online_session.active:
+            g.result_text = "Setup Position is disabled during a live Lichess game."
+            return
+        if getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over:
+            g.result_text = "Setup Position is disabled during an active Rated Play game."
             return
         if g.engine_loading or self.new_game_pending:
             g.result_text = "Wait for the engine operation to finish before setting up a position."
@@ -45,6 +48,8 @@ class GameActions:
                     g.engine_manager.stop_search()
                 g.pending_engine_error = None
                 g.load_document(dialog.board)
+                if hasattr(self, "disable_ranked_play"):
+                    self.disable_ranked_play()
                 from otb_chess.bookmarks import capture_position
                 self.last_selected_bookmark = {
                     "type": "bookmark", "name": "Setup position",
@@ -213,6 +218,8 @@ class GameActions:
             g.set_board_facing("black" if g.engine_side == chess.WHITE else "white")
         if hasattr(self, "_sync_ranked_fair_play_lock"):
             self._sync_ranked_fair_play_lock()
+        if hasattr(self, "refresh_clock_summary"):
+            self.refresh_clock_summary()
         self.board_widget.update()
 
     def play_pause(self):
@@ -471,6 +478,8 @@ class GameActions:
         self.game.hint_squares = ()
         board = read_fen(puzzle.fen)
         self.game.load_document(board, None)
+        if hasattr(self, "disable_ranked_play"):
+            self.disable_ranked_play()
         self.game.paused = True
         self.puzzle_session = PuzzleSession(puzzle)
         self.game.sync_hustler_mode()
@@ -580,14 +589,16 @@ class GameActions:
                 node = self.bookmark_panel.actions.collection.get(node["id"])
             except KeyError:
                 node = None
+        is_initial_reset = node is None
         if node is None:
             from otb_chess.bookmarks import capture_position
             node = {"type": "bookmark", "name": "Initial position",
                     "position": capture_position(chess.Board()), "facing": self.game.board_facing}
         self.open_bookmark(node, reset_clocks=True,
-                           facing_override=self.game.board_facing)
+                           facing_override=self.game.board_facing,
+                           preserve_ranked=is_initial_reset)
 
-    def open_bookmark(self, node, *, reset_clocks=False, facing_override=None):
+    def open_bookmark(self, node, *, reset_clocks=False, facing_override=None, preserve_ranked=False):
         from otb_chess.services.bookmark_actions import validate_restore
         try:
             validate_restore(node)
@@ -603,7 +614,8 @@ class GameActions:
         self.pending_difficulty = None
         self.bookmark_pending = {"node": deepcopy(node), "analysis": g.analysis_enabled,
                                  "stage": "waiting", "reset_clocks": reset_clocks,
-                                 "facing_override": facing_override}
+                                 "facing_override": facing_override,
+                                 "preserve_ranked": bool(preserve_ranked)}
         g.analysis_enabled = False
         g.result_text = "Opening bookmark — clocks paused"
         self.board_widget.setEnabled(False)
@@ -630,7 +642,10 @@ class GameActions:
             restore_node = deepcopy(pending["node"])
             if pending["facing_override"] is not None:
                 restore_node["facing"] = pending["facing_override"]
-            restore_bookmark(g, restore_node)
+            restore_bookmark(g, restore_node, preserve_ranked=pending.get("preserve_ranked", False))
+            if not pending.get("preserve_ranked", False) and hasattr(self, "disable_ranked_play"):
+                if self.disable_ranked_play():
+                    pending["analysis"] = g.analysis_enabled
             if pending.get("reset_clocks"):
                 g.reset_clock()
                 g.active_clock_color = g.board.turn
@@ -649,7 +664,10 @@ class GameActions:
                 else ("Resume clock" if has_moves else "Start clock")
             )
             self._last_play_button_state = None
-            self.clock_summary.setText(f"{g.time_control_var.get()} · {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}")
+            if hasattr(self, "refresh_clock_summary"):
+                self.refresh_clock_summary()
+            else:
+                self.clock_summary.setText(f"{g.time_control_var.get()} · {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}")
             self.statusBar().showMessage(g.result_text)
             self.session.save(g, force=True)
         except Exception as exc:

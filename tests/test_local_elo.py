@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame
 
 from otb_chess.chess_backend import rules as chess
+from otb_chess.core.documents import read_pgn
 from otb_chess.services import settings
 from otb_chess.services.lichess import LichessAccount, LichessGameSession, LichessGameSummary
 from otb_chess.services.local_elo import (
@@ -649,6 +650,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         g.time_control_var.set("Blitz 3+2")
         g.start_game()
         self.assertFalse(g._ranked_game_active)
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Casual Game")
         self._play_uci(["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"])
         self.assertTrue(g.game_over)
         self.assertEqual(g.local_elo_for("blitz"), 1500)
@@ -661,6 +663,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertTrue(g.ranked_play)
         self.assertTrue(settings.load_config()["ranked_play"])
         self.assertFalse(g._ranked_game_active)
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Casual Game")
         self._play_uci(["g2g4", "d8h4"])
         self.assertTrue(g.game_over)
         self.assertEqual(g.local_elo_for("blitz"), 1500)
@@ -671,6 +674,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         g.start_game()
         w.tick()
         self.assertTrue(g._ranked_game_active)
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Rated Game")
         self.assertTrue(w.is_ranked_lock_active())
         self.assertTrue(w.is_fair_play_locked())
         self.assertFalse(w.eval_bar.isVisible())
@@ -742,6 +746,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         w.ranked_play_action.trigger()
         self.assertFalse(g.ranked_play)
         self.assertFalse(g._ranked_game_active)
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Casual Game")
         self.assertFalse(w.is_ranked_lock_active())
         self.assertTrue(w.eval_bar_action.isEnabled())
         self.assertTrue(w.hustler_mode_action.isEnabled())
@@ -948,3 +953,179 @@ class LocalEloDesktopTests(unittest.TestCase):
             self.assertFalse(hud.source_label.isVisible())
             self.assertEqual(hud.value_labels["blitz"].text(), "1525")
             self.assertEqual(hud.delta_labels["blitz"].text(), "+25")
+
+    def _enable_rated_play(self, *, start_live=False):
+        w, g = self.window, self.game
+        self._attach_engine(side="Black", elo=1500)
+        if not g.ranked_play:
+            w.ranked_play_action.trigger()
+        w.tick()
+        if start_live:
+            g.start_game()
+            w.tick()
+            self.assertTrue(g._ranked_game_active)
+        self.assertTrue(g.ranked_play)
+        self.assertTrue(w.ranked_play_action.isChecked())
+        self.assertTrue(w.is_ranked_lock_active())
+        self.assertIn("Rated Play", w.clock_summary.text())
+
+    def _assert_rated_disabled_and_unlocked(self):
+        w, g = self.window, self.game
+        self.assertFalse(g.ranked_play)
+        self.assertFalse(g._ranked_game_active)
+        self.assertFalse(settings.load_config()["ranked_play"])
+        self.assertFalse(w.ranked_play_action.isChecked())
+        self.assertFalse(w.is_ranked_lock_active())
+        self.assertTrue(w.eval_bar_action.isEnabled())
+        self.assertTrue(w.analysis_action.isEnabled())
+        self.assertTrue(w.analysis_button.isEnabled())
+        self.assertTrue(w.hustler_mode_action.isEnabled())
+        for idx in range(1, w.sidebar_tabs.count()):
+            self.assertTrue(w.sidebar_tabs.isTabEnabled(idx))
+        self.assertNotIn("Rated Play", w.clock_summary.text())
+
+    def test_import_fen_disables_rated_play_immediately_and_cancel_or_invalid_keeps_it(self):
+        w, g = self.window, self.game
+        custom_fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+
+        # Pre-game: valid FEN immediately disables Rated Play
+        self._enable_rated_play(start_live=False)
+        self.assertTrue(w.import_notation(custom_fen, "fen"))
+        self._assert_rated_disabled_and_unlocked()
+
+        # Invalid FEN leaves Rated Play enabled
+        self._enable_rated_play(start_live=False)
+        with patch("otb_chess.ui.document_actions.QMessageBox.warning") as warn:
+            self.assertFalse(w.import_notation("not a valid fen", "fen"))
+            warn.assert_called_once()
+        self.assertTrue(g.ranked_play)
+        self.assertTrue(w.ranked_play_action.isChecked())
+        self.assertTrue(w.is_ranked_lock_active())
+
+        # Mid-live game: declining confirmation leaves Rated Play intact
+        self._enable_rated_play(start_live=True)
+        self._play_uci(["e2e4", "e7e5"])
+        with patch.object(w, "confirm", return_value=False):
+            self.assertFalse(w.import_notation(custom_fen, "fen"))
+        self.assertTrue(g.ranked_play)
+        self.assertTrue(g._ranked_game_active)
+        self.assertTrue(w.is_ranked_lock_active())
+
+        # Mid-live game: confirming immediately disables Rated Play
+        with patch.object(w, "confirm", return_value=True):
+            self.assertTrue(w.import_notation(custom_fen, "fen"))
+        self._assert_rated_disabled_and_unlocked()
+
+        # paste_fen path also disables Rated Play
+        from PySide6.QtWidgets import QApplication
+        self._enable_rated_play(start_live=False)
+        QApplication.clipboard().setText(custom_fen)
+        with patch("otb_chess.ui.document_actions.QInputDialog.getText", return_value=(custom_fen, True)):
+            w.paste_fen()
+        self._assert_rated_disabled_and_unlocked()
+
+    def test_import_pgn_disables_rated_play_immediately(self):
+        w, g = self.window, self.game
+        unfinished_pgn = (
+            '[Event "Study"]\n'
+            '[White "Alice"]\n'
+            '[Black "Bob"]\n'
+            '[Result "*"]\n\n'
+            '1. e4 e5 2. Nf3 Nc6 *\n'
+        )
+        finished_pgn = (
+            '[Event "Club Game"]\n'
+            '[White "Alice"]\n'
+            '[Black "Bob"]\n'
+            '[Result "1-0"]\n\n'
+            '1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0\n'
+        )
+
+        # Unfinished PGN while Rated Play is ON (pre-game)
+        self._enable_rated_play(start_live=False)
+        self.assertTrue(w.import_notation(unfinished_pgn, "pgn"))
+        self._assert_rated_disabled_and_unlocked()
+
+        # Finished PGN while Rated Play is ON (mid-live game, confirmed)
+        self._enable_rated_play(start_live=True)
+        with patch.object(w, "confirm", return_value=True):
+            self.assertTrue(w.import_notation(finished_pgn, "pgn"))
+        self._assert_rated_disabled_and_unlocked()
+
+    def test_setup_position_locks_only_during_live_rated_game_and_disables_rated_on_accept(self):
+        from PySide6.QtWidgets import QDialog
+        from otb_chess.ui.position_setup import PositionSetup
+
+        w, g = self.window, self.game
+        custom_fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
+
+        # Pre-game with Rated Play ON: Setup Position is enabled
+        self._enable_rated_play(start_live=False)
+        w.refresh_navigation()
+        self.assertTrue(w.setup_position_action.isEnabled())
+
+        # Cancelling Setup Position keeps Rated Play ON
+        with patch.object(PositionSetup, "exec", return_value=QDialog.DialogCode.Rejected):
+            w.setup_position()
+        self.assertTrue(g.ranked_play)
+        self.assertTrue(w.ranked_play_action.isChecked())
+        self.assertTrue(w.is_ranked_lock_active())
+
+        # Accepting Setup Position immediately disables Rated Play and unlocks fair-play locks
+        def accept_with_custom_fen(dlg):
+            dlg.board = chess.Board(custom_fen)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(PositionSetup, "exec", new=accept_with_custom_fen):
+            w.setup_position()
+        self._assert_rated_disabled_and_unlocked()
+
+        # Live rated game: Setup Position is disabled and does not open dialog
+        self._enable_rated_play(start_live=True)
+        w.refresh_navigation()
+        self.assertFalse(w.setup_position_action.isEnabled())
+        with patch.object(PositionSetup, "exec") as mock_exec:
+            w.setup_position()
+            mock_exec.assert_not_called()
+        self.assertTrue(g.ranked_play)
+        self.assertTrue(g._ranked_game_active)
+
+        # Post-game with Rated Play still ON: Setup Position is enabled again and disables Rated Play on accept
+        self._play_uci(["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"])
+        w.tick()
+        self.assertTrue(g.game_over)
+        self.assertTrue(g.ranked_play)
+        w.refresh_navigation()
+        self.assertTrue(w.setup_position_action.isEnabled())
+        with (
+            patch.object(w, "confirm", return_value=True),
+            patch.object(PositionSetup, "exec", new=accept_with_custom_fen),
+        ):
+            w.setup_position()
+        self._assert_rated_disabled_and_unlocked()
+
+    def test_open_bookmark_disables_rated_play_while_initial_reset_preserves_it(self):
+        from otb_chess.bookmarks import capture_position
+
+        w, g = self.window, self.game
+        custom_board = chess.Board("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")
+        node = {
+            "type": "bookmark",
+            "name": "Endgame study",
+            "position": capture_position(custom_board),
+            "facing": "white",
+        }
+
+        # Opening a bookmark while Rated Play is ON disables Rated Play and unlocks fair-play locks
+        self._enable_rated_play(start_live=False)
+        w.open_bookmark(node)
+        self._assert_rated_disabled_and_unlocked()
+
+        # Resetting to initial position when no bookmark is selected preserves Rated Play
+        w.last_selected_bookmark = None
+        self._enable_rated_play(start_live=False)
+        w.reset_board_and_clocks()
+        self.assertTrue(g.ranked_play)
+        self.assertTrue(w.ranked_play_action.isChecked())
+        self.assertTrue(w.is_ranked_lock_active())
+        self.assertIn("Rated Play", w.clock_summary.text())

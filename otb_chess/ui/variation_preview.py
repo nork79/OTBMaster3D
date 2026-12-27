@@ -8,6 +8,7 @@ from otb_chess_core import Move
 
 class VariationPreview:
     variation_preview = None
+    _analysis_context_epoch = 0
 
     def _variations_dialog_active(self):
         owner = getattr(self, "owner", None)
@@ -41,14 +42,26 @@ class VariationPreview:
             self._analysis_token_cached = token
         return token
 
-    def begin_variation(self, source, moves, token, number=1):
+    def begin_variation(self, source, moves, token, number=1, *, allow_followed_anchor=False):
         self.validate_variation()
-        if token != self.analysis_position_token() or source != self.board.fen():
-            return False
-        try:
-            positions = [position.legacy_board for position in self.position.variation_positions(moves)]
-        except ValueError:
-            return False
+        if allow_followed_anchor:
+            hustler = bool(getattr(self, 'effective_hustler_mode', lambda: False)())
+            try:
+                positions = [
+                    position.legacy_board
+                    for position in ChessPosition(source, hustler_mode=hustler).variation_positions(moves)
+                ]
+            except ValueError:
+                return False
+            bound_token = self.analysis_position_token()
+        else:
+            if token != self.analysis_position_token() or source != self.board.fen():
+                return False
+            try:
+                positions = [position.legacy_board for position in self.position.variation_positions(moves)]
+            except ValueError:
+                return False
+            bound_token = token
         if len(positions) == 1:
             return False
         if self.variation_preview is None:
@@ -56,7 +69,7 @@ class VariationPreview:
                       ('white_time', 'black_time', 'active_clock_color', 'clock_paused')}
         else:
             clocks = self.variation_preview['clocks']
-        self.variation_preview = dict(token=token, clocks=clocks, positions=positions,
+        self.variation_preview = dict(token=bound_token, clocks=clocks, positions=positions,
                                       index=0, number=number,
                                       experiment=None, experiment_index=0)
         self.clock_paused = True
@@ -273,14 +286,17 @@ class VariationPreview:
         return super().offer_draw()
 
     def load_document(self, *args, **kwargs):
+        self._analysis_context_epoch = getattr(self, '_analysis_context_epoch', 0) + 1
         self.end_variation(resume=False)
         return super().load_document(*args, **kwargs)
 
     def start_game(self, *args, **kwargs):
+        self._analysis_context_epoch = getattr(self, '_analysis_context_epoch', 0) + 1
         self.end_variation(resume=False)
         return super().start_game(*args, **kwargs)
 
     def reset_board(self):
+        self._analysis_context_epoch = getattr(self, '_analysis_context_epoch', 0) + 1
         self.end_variation(resume=False)
         return super().reset_board()
 

@@ -28,6 +28,7 @@ if ((Test-Path fail.txt) -and ($args -contains 'tools/install_stockfish.py')) { 
 exit 0
 ''')
         (self.root / 'compiler.ps1').write_text('''
+Add-Content compiler_calls.txt ($args -join ' ')
 $text = Get-Content packaging/windows-installer.iss -Raw
 $version = [regex]::Match($text, '#define AppVersion "([^"]+)"').Groups[1].Value
 New-Item -ItemType Directory -Force installer-output | Out-Null
@@ -91,3 +92,45 @@ exit 0
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(original, [(self.root / name).read_bytes() for name in VERSION_FILES])
         self.assertFalse((self.root / 'calls.txt').exists())
+
+    def test_default_profile_is_standard_fast_build(self):
+        result = self.run_build('-Version', '2.5.4')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Build profile: standard', result.stdout)
+        calls = (self.root / 'calls.txt').read_text(encoding='utf-8')
+        self.assertIn('tools/build_native_runtime.py --ensure', calls)
+        self.assertIn('tools/build_icon.py --ensure', calls)
+        self.assertNotIn('tools/compile_native_modules.py', calls)
+        self.assertIn('tools/prepare_installer_payload.py --profile standard', calls)
+        self.assertIn('tools/audit_dist.py --profile standard dist/OTBMaster3D', calls)
+        compiler_calls = (self.root / 'compiler_calls.txt').read_text(encoding='utf-8')
+        self.assertIn('/DBuildProfile=standard packaging/windows-installer.iss', compiler_calls)
+
+    def test_commercial_profile_flags_run_full_hardened_pipeline(self):
+        for args in (
+            ('-Version', '2.5.4', '-Commercial'),
+            ('-Version', '2.5.4', '-Profile', 'commercial'),
+            ('--version', '2.5.4', '--commercial'),
+        ):
+            with self.subTest(args=args):
+                for log_file in ('calls.txt', 'compiler_calls.txt'):
+                    p = self.root / log_file
+                    if p.exists():
+                        p.unlink()
+                result = self.run_build(*args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('Build profile: commercial', result.stdout)
+                calls = (self.root / 'calls.txt').read_text(encoding='utf-8')
+                self.assertIn('tools/compile_native_modules.py --clean --optimize --obfuscate', calls)
+                self.assertIn('-m PyInstaller --noconfirm --clean packaging/windows-folder.spec', calls)
+                self.assertIn('tools/prepare_installer_payload.py --profile commercial', calls)
+                self.assertIn('tools/audit_dist.py --profile commercial dist/OTBMaster3D', calls)
+                self.assertNotIn('tools/build_native_runtime.py --ensure', calls)
+                self.assertNotIn('tools/build_icon.py --ensure', calls)
+                compiler_calls = (self.root / 'compiler_calls.txt').read_text(encoding='utf-8')
+                self.assertIn('/DBuildProfile=commercial packaging/windows-installer.iss', compiler_calls)
+
+    def test_conflicting_profile_flags_fail(self):
+        result = self.run_build('-Version', '2.5.4', '-Standard', '-Commercial')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('either -Standard or -Commercial', result.stderr)

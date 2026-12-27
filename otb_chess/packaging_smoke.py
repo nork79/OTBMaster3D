@@ -58,11 +58,27 @@ def run(report_path):
         window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         window.show()
         started = time.monotonic()
+        build_profile = "commercial"
+        if frozen:
+            build_info_path = settings.APP_DIR / "build-info.json"
+            if build_info_path.is_file():
+                try:
+                    build_info = json.loads(build_info_path.read_text(encoding="utf-8"))
+                except Exception:
+                    build_info = {}
+                declared = build_info.get("build_profile")
+                if declared in ("standard", "commercial"):
+                    build_profile = declared
+                elif build_info.get("distribution_mode") == "standard-fast":
+                    build_profile = "standard"
+        require_native_pyd = frozen and (build_profile == "commercial")
+
         report = {
             "version": __version__,
             "python": sys.version,
             "qt": qVersion(),
             "frozen": frozen,
+            "build_profile": build_profile,
             "default_user_data_dir": str(default_user_data_dir),
             "ok": False,
         }
@@ -193,10 +209,12 @@ def run(report_path):
                     fname = Path(mod_file).name
                     if fname in ("__init__.py", "__main__.py") or fname.startswith(("__init__.py", "__main__.py")):
                         continue
-                    if frozen:
+                    if require_native_pyd:
                         assert Path(mod_file).suffix.lower() == ".pyd", (
                             f"Frozen module {mod_name} did not load from .pyd: {mod_file}"
                         )
+                        native_modules.append(mod_name)
+                    elif frozen and Path(mod_file).suffix.lower() == ".pyd":
                         native_modules.append(mod_name)
 
                 # Loaded Windows DLL/PYD modules (including external LGPLv3 PySide6/shiboken6).

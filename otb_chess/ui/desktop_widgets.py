@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from otb_chess.chess_backend import rules as chess
 from otb_chess.core.game import Chess3D
 from otb_chess.graphics.gl_primitives import setup_gl
-from otb_chess.services.position_evaluation import GameReviewEvaluator, PositionEvaluator
+from otb_chess.services.position_evaluation import AnalysisMoveEvaluator, GameReviewEvaluator, PositionEvaluator
 from otb_chess.services.settings import ENGINE_DIR, TIME_CONTROLS, TimeControl
 from otb_chess.ui.chess_symbols import clock_engine_display, clock_engine_label, flag_icon, promotion_icon
 from otb_chess.ui.variation_preview import VariationPreview
@@ -143,6 +143,7 @@ QTreeWidget { background: #1b212b; border: none; selection-background-color: #36
 QTreeWidget::item { padding: 4px 0px; }
 QTreeWidget::item:selected { background: #364253; color: #e8eaf0; }
 QTableWidget::item { padding: 3px 5px; }
+QTableWidget#moveList::item { padding: 2px 2px; }
 QHeaderView::section { background: #1b212b; color: #a3afc1; border: none;
     padding: 6px 4px; font-size: 11px; font-weight: 600; }
 QSplitter::handle { background: #303a49; width: 4px; }
@@ -204,6 +205,8 @@ class DesktopGame(VariationPreview, Chess3D):
         }.items():
             setattr(self, name + "_var", Value(value))
         self.engine_output = None
+        self.engine_output_once = False
+        self._pending_one_shot_analysis = False
         self.engine_loading = False
         self.engine_load_result = None
         self.analysis_engine = None
@@ -220,6 +223,7 @@ class DesktopGame(VariationPreview, Chess3D):
         self.closed = False
         self.position_evaluator = (position_evaluator_cls or PositionEvaluator)()
         self.game_review_evaluator = GameReviewEvaluator()
+        self.analysis_move_evaluator = AnalysisMoveEvaluator()
 
     def choose_promotion(self, color, square):
         dialog = QDialog(self.owner)
@@ -294,8 +298,8 @@ class DesktopGame(VariationPreview, Chess3D):
         self.piece_set = key
         self.persist()
 
-    def request_analysis(self):
-        if (self.closed or not self.analysis_enabled or self.analysis_busy
+    def request_analysis(self, *, force_once=False):
+        if (self.closed or (not self.analysis_enabled and not force_once) or self.analysis_busy
                 or (self.online_session is not None and self.online_session.active)
                 or (hasattr(self.owner, "is_fair_play_locked") and self.owner.is_fair_play_locked())
                 or self.owner.new_game_pending or self.owner.pending_difficulty is not None):
@@ -314,7 +318,7 @@ class DesktopGame(VariationPreview, Chess3D):
         def worker():
             try:
                 with self.analysis_lock:
-                    if self.closed or not self.analysis_enabled or revision != self.analysis_revision:
+                    if self.closed or (not self.analysis_enabled and not force_once) or revision != self.analysis_revision:
                         return
                     if self.analysis_engine is None:
                         from otb_chess.chess_backend import uci
@@ -322,17 +326,19 @@ class DesktopGame(VariationPreview, Chess3D):
                         if path is None:
                             raise RuntimeError("Stockfish is unavailable in the engines folder.")
                         self.analysis_engine = uci.Engine.open(str(path))
-                    if self.closed or not self.analysis_enabled or revision != self.analysis_revision:
+                    if self.closed or (not self.analysis_enabled and not force_once) or revision != self.analysis_revision:
                         return
                     info = self.analysis_engine.analyse_variations(board, **options)
-                    if (not self.closed and self.analysis_enabled and revision == self.analysis_revision
+                    if (not self.closed and (self.analysis_enabled or force_once) and revision == self.analysis_revision
                             and token == self.analysis_position_token()):
                         self.engine_output_token = token
+                        self.engine_output_once = bool(force_once)
                         self.engine_output = (board.final_fen, info, None)
                         self._analysis_completed_key = completed_key
             except Exception as exc:
                 if not self.closed and revision == self.analysis_revision and token == self.analysis_position_token():
                     self.engine_output_token = token
+                    self.engine_output_once = bool(force_once)
                     self.engine_output = (board.final_fen, None, str(exc))
                     self._analysis_completed_key = completed_key
             finally:
@@ -583,6 +589,7 @@ class BoardWidget(QOpenGLWidget):
         self.game.board_surface_renderer.close()
         self.game.piece_renderer.close()
         self.game.flat_piece_renderer.close()
+        self.game.annotation_badge_renderer.close()
         self.doneCurrent()
         self.cleaned = True
 

@@ -1,7 +1,9 @@
 """Stage commercial EULA, third-party notices, engine verification, and build metadata into dist/."""
+import argparse
 import hashlib
 import importlib.metadata as metadata
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -53,7 +55,12 @@ def _git_revision() -> tuple[str, list[str]]:
     return revision, status
 
 
-def prepare() -> None:
+def prepare(profile: str | None = None) -> None:
+    resolved_profile = (profile or os.environ.get("OTB_BUILD_PROFILE") or "commercial").strip().lower()
+    if resolved_profile not in ("standard", "commercial"):
+        raise ValueError(f"Unsupported build profile: {resolved_profile!r} (expected 'standard' or 'commercial')")
+    is_commercial = resolved_profile == "commercial"
+
     target = ROOT / "dist" / "OTBMaster3D"
     if not (target / "OTBMaster3D.exe").is_file():
         raise RuntimeError("Build the application with PyInstaller first")
@@ -108,21 +115,23 @@ def prepare() -> None:
     version_scope = {}
     exec((ROOT / "otb_chess" / "version.py").read_text(encoding="utf-8"), version_scope)
     revision, status = _git_revision()
-    native_manifest_path = ROOT / "build" / "native-modules" / "native-manifest.json"
     native_build = None
-    if native_manifest_path.is_file():
-        native_meta = json.loads(native_manifest_path.read_text(encoding="utf-8"))
-        native_build = {
-            "optimize": native_meta.get("optimize", True),
-            "obfuscate": native_meta.get("obfuscate", True),
-            "optimization": native_meta.get("optimization"),
-            "cython": native_meta.get("cython"),
-            "vc_toolset": native_meta.get("vc_toolset"),
-            "module_count": native_meta.get("module_count"),
-        }
+    if is_commercial:
+        native_manifest_path = ROOT / "build" / "native-modules" / "native-manifest.json"
+        if native_manifest_path.is_file():
+            native_meta = json.loads(native_manifest_path.read_text(encoding="utf-8"))
+            native_build = {
+                "optimize": native_meta.get("optimize", True),
+                "obfuscate": native_meta.get("obfuscate", True),
+                "optimization": native_meta.get("optimization"),
+                "cython": native_meta.get("cython"),
+                "vc_toolset": native_meta.get("vc_toolset"),
+                "module_count": native_meta.get("module_count"),
+            }
     manifest = {
         "version": version_scope["__version__"],
-        "distribution_mode": "commercial-closed-source",
+        "build_profile": resolved_profile,
+        "distribution_mode": "commercial-closed-source" if is_commercial else "standard-fast",
         "eula": "EULA.txt",
         "python": sys.version,
         "packages": versions,
@@ -135,4 +144,7 @@ def prepare() -> None:
 
 
 if __name__ == "__main__":
-    prepare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("standard", "commercial"), default=None)
+    args = parser.parse_args()
+    prepare(profile=args.profile)

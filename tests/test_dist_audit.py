@@ -161,12 +161,65 @@ class DistAuditTests(unittest.TestCase):
         self.assertIn('"working_tree_clean"', payload)
         self.assertNotIn('"working_tree_status"', payload)
 
+    def test_standard_profile_synthetic_dist_passes_without_pyd_and_rejects_commercial_audit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_repo, dist_dir = _make_clean_synthetic_dist(Path(tmp))
+            # Remove compiled .pyd files to simulate a standard pure-Python PYZ bundle.
+            shutil.rmtree(dist_dir / "otb_chess")
+            (dist_dir / "build-info.json").write_text(
+                json.dumps(
+                    {
+                        "build_profile": "standard",
+                        "distribution_mode": "standard-fast",
+                        "working_tree_clean": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            summary = audit_dist.audit_dist_folder(
+                dist_dir,
+                fake_repo,
+                profile="standard",
+                require_pyz=False,
+                verify_external_runtime=False,
+                verify_engines=False,
+            )
+            self.assertEqual(summary["build_profile"], "standard")
+            self.assertEqual(summary["native_pyd_count"], 0)
+
+            # Still rejects forbidden dirs / debug symbols / working_tree_status.
+            leak = dist_dir / "tests" / "leak.py"
+            leak.parent.mkdir(parents=True, exist_ok=True)
+            leak.write_bytes(b"leak")
+            with self.assertRaises(RuntimeError):
+                audit_dist.audit_dist_folder(
+                    dist_dir,
+                    fake_repo,
+                    profile="standard",
+                    require_pyz=False,
+                    verify_external_runtime=False,
+                    verify_engines=False,
+                )
+            shutil.rmtree(dist_dir / "tests")
+
+            # Commercial profile audit must fail closed on a standard build.
+            with self.assertRaises(RuntimeError):
+                audit_dist.audit_dist_folder(
+                    dist_dir,
+                    fake_repo,
+                    profile="commercial",
+                    require_pyz=False,
+                    verify_external_runtime=False,
+                    verify_engines=False,
+                )
+
     def test_real_dist_folder_passes_full_audit_when_present(self):
         dist_dir = ROOT / "dist" / "OTBMaster3D"
         if not (dist_dir / "OTBMaster3D.exe").is_file():
             self.skipTest("Built dist/OTBMaster3D not present")
-        summary = audit_dist.audit_dist_folder(dist_dir, ROOT)
-        self.assertGreaterEqual(summary["native_pyd_count"], 60)
+        summary = audit_dist.audit_dist_folder(dist_dir, ROOT, profile="auto")
+        if summary["build_profile"] == "commercial":
+            self.assertGreaterEqual(summary["native_pyd_count"], 60)
         self.assertGreater(summary["pyz_module_count"], 0)
 
 

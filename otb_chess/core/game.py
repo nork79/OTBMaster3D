@@ -6,6 +6,7 @@ from otb_chess.chess_backend.position import ChessPosition
 from otb_chess_core import Move
 
 from otb_chess.graphics.blindfold import BLINDFOLD_MODES, LEGACY_BLINDFOLD_PIECE_SETS
+from otb_chess.graphics.annotation_badges import AnnotationBadgeRenderer
 from otb_chess.graphics.board_2d import FlatPieceRenderer, FLAT_SETS
 from pathlib import Path
 from otb_chess.graphics.piece_sets import PieceRenderer
@@ -76,6 +77,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.two_d_pan_x = float(self.cfg.get("two_d_pan_x", 0.0))
         self.two_d_pan_z = float(self.cfg.get("two_d_pan_z", 0.0))
         self.flat_piece_renderer = FlatPieceRenderer()
+        self.annotation_badge_renderer = AnnotationBadgeRenderer()
         self.blindfold_mode = self.cfg.get("blindfold_mode", "off")
         if self.blindfold_mode not in BLINDFOLD_MODES:
             self.blindfold_mode = "off"
@@ -141,6 +143,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.selected = self.drag_piece = self.drag_world = self.left_down_pos = None
         self.hint_squares = ()
         self.best_move_arrow = None
+        self.move_annotation = None
         self.user_arrows = []
         self.arrow_drag = None
         self.was_drag = False
@@ -593,6 +596,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.selected = None
         self.premove = None
         self.clear_arrows()
+        self.move_annotation = None
         self.game_started = False
         self.game_over = False
         self._local_elo_recorded = False
@@ -608,6 +612,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self._lichess_loaded_game = False
         self.premove = None
         self.clear_arrows()
+        self.move_annotation = None
         setup_details = (self.game_details() if self._pgn_document is not None
                          and not self.game_started and not self.game_over and not self.board.move_stack else None)
         was_user_edited = bool(setup_details is not None and getattr(self, "_pgn_user_edited", False))
@@ -618,6 +623,14 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         )
         if not starting_position.is_valid():
             raise ValueError("The starting position is not valid")
+        is_custom_fen = (
+            starting_fen is not None
+            and starting_position.fen().split()[:4] != chess.STARTING_FEN.split()[:4]
+        )
+        if is_custom_fen and getattr(self, "ranked_play", False):
+            self.ranked_play = False
+            self.cfg["ranked_play"] = False
+            self.sync_hustler_mode()
         self._review_live = self._pgn_document = None
         self.clear_analysis_variations()
         time_control = self.selected_time_control()
@@ -670,6 +683,9 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.engine_side = requested_engine_side
         self.initialize_game_details()
         if setup_details is not None:
+            from otb_chess.services.pgn_details import DEFAULT_EVENT_NAMES
+            if not was_user_edited and setup_details.get("Event") in DEFAULT_EVENT_NAMES:
+                setup_details = {**setup_details, "Event": self.game_details()["Event"]}
             self.set_game_details(setup_details)
         self._pgn_user_edited = was_user_edited
         self._pgn_imported = False
@@ -688,6 +704,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             ending = self.position.loss_outcome(color)
             self.result_text, self._declared_result = ending.reason, ending.result
             self.play_game_sound(self.sound_game_end)
+            self.refresh_move_list()
 
     def abort(self):
         if self.game_started and not self.game_over:
@@ -702,6 +719,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             self.pending_engine_move = self.pending_engine_position = None
             self.result_text, self._declared_result = "Game aborted", "*"
             self.play_game_sound(self.sound_game_end)
+            self.refresh_move_list()
 
     def offer_draw(self):
         if self.game_started and not self.game_over:

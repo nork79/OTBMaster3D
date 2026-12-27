@@ -557,6 +557,7 @@ class LegacyUI:
             self.delete_background_texture()
             self.piece_renderer.close()
             self.flat_piece_renderer.close()
+            self.annotation_badge_renderer.close()
             try:
                 glfw.destroy_window(self.window)
             except Exception:

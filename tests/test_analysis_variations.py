@@ -478,6 +478,196 @@ class AnalysisVariationsUITests(unittest.TestCase):
                 for r in range(w.moves.rowCount()):
                     self.assertIsNone(w.moves.cellWidget(r, 0))
 
+    def test_post_game_navigation_sets_board_annotation_badges_and_clears_on_preview(self):
+        from otb_chess.core.move_classification import (
+            BEST, BLUNDER, BOOK, INACCURACY, MISTAKE,
+        )
+        w, g = self.window, self.game
+        self._load_finished_game(
+            '[Event "Badge Test"]\n[Result "1-0"]\n\n'
+            '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0\n'
+        )
+        hist = g.history_position().history()
+        root = hist.root_fen
+        moves = hist.moves
+
+        def key_at(ply):
+            return (root, moves[:ply])
+
+        # Record scores producing:
+        # ply 1 (e4): Book
+        # ply 2 (e5): Book
+        # ply 3 (Nf3): Best (confirmed_best, non-book forced off via mock below)
+        # ply 4 (Nc6): Inaccuracy
+        # ply 5 (Bb5): Mistake
+        # ply 6 (a6): Blunder
+        scores = {
+            0: (EngineScore(centipawns=20), moves[0], EngineScore(centipawns=10)),
+            1: (EngineScore(centipawns=20), moves[1], EngineScore(centipawns=10)),
+            2: (EngineScore(centipawns=30), moves[2], EngineScore(centipawns=20)),
+            3: (EngineScore(centipawns=30), moves[0], EngineScore(centipawns=10)),
+            4: (EngineScore(centipawns=110), moves[0], EngineScore(centipawns=20)),
+            5: (EngineScore(centipawns=-30), moves[0], EngineScore(centipawns=-80)),
+            6: (EngineScore(centipawns=420), None, None),
+        }
+        for ply, (score, best_mv, sec) in scores.items():
+            w._record_stockfish_score(
+                key_at(ply), score, 16, best_move=best_mv, second_best_score=sec, has_multipv=True,
+            )
+
+        with patch("otb_chess.ui.analysis_controller.openings.is_book_move", side_effect=lambda *args, **kwargs: kwargs.get("ply", 99) <= 2):
+            w._move_list_static_cache = None
+            w._move_list_rendered_key = None
+            w.refresh_moves()
+
+        expected = {
+            1: (chess.E4, BOOK),
+            2: (chess.E5, BOOK),
+            3: (chess.F3, BEST),
+            4: (chess.C6, INACCURACY),
+            5: (chess.B5, MISTAKE),
+            6: (chess.A6, BLUNDER),
+        }
+        for ply, (sq, cls) in expected.items():
+            g.navigate_to_ply(ply)
+            w.refresh_moves()
+            self.assertEqual(g.move_annotation, (sq, cls, g.board.fen()), f"Mismatch at ply {ply}")
+
+        # Ply 0 clears badge
+        g.navigate_to_ply(0)
+        w.refresh_moves()
+        self.assertIsNone(g.move_annotation)
+
+        # VariationPreview PV stepping clears badge
+        g.navigate_to_ply(6)
+        w.refresh_moves()
+        self.assertIsNotNone(g.move_annotation)
+        source = g.board.fen()
+        token = g.analysis_position_token()
+        ev = EngineEvaluation(
+            source, EngineScore(centipawns=420), 16,
+            pv=(_make_move("b5a4"), _make_move("g8f6")),
+        )
+        w.engine_panel.present(source, (ev,), token)
+        w.engine_panel.select_line(0)
+        w.refresh_move_annotation()
+        self.assertIsNone(g.move_annotation)
+        g.end_variation(resume=False)
+
+    def test_analysis_variation_moves_request_eval_and_update_badges(self):
+        from otb_chess.core.move_classification import BLUNDER, BRILLIANT
+        w, g = self.window, self.game
+        self._load_finished_game()
+
+        with patch.object(g.analysis_move_evaluator, "request") as req_mock, \
+                patch.object(g.analysis_move_evaluator, "poll_all") as poll_mock:
+            poll_mock.return_value = []
+            # Branch after 1. e4 (ply 1) with 1... c5
+            w.navigate_move(0, 1)
+            self._play_moves(((chess.C7, chess.C5),))
+            self.assertIsNone(g.move_annotation)
+            self.assertTrue(req_mock.called)
+
+            sig, items = req_mock.call_args.args
+            self.assertGreaterEqual(len(items), 1)
+            # Supply scores making 1... c5 a blunder for Black
+            before_key = (chess.STARTING_FEN, (_make_move("e2e4"),))
+            after_key = (chess.STARTING_FEN, (_make_move("e2e4"), _make_move("c7c5")))
+            # Pre-seed before_key as non-book best move so c5 triggers BLUNDER
+            w._record_stockfish_score(
+                before_key, EngineScore(centipawns=20), 16,
+                best_move=_make_move("e7e5"), second_best_score=EngineScore(centipawns=50),
+                has_multipv=True,
+            )
+            poll_mock.return_value = [
+                (
+                    sig,
+                    after_key,
+                    EngineEvaluation(g.board.fen(), EngineScore(centipawns=400), 16),
+                    None,
+                ),
+            ]
+            with patch("otb_chess.ui.analysis_controller.openings.is_book_move", return_value=False):
+                w._analysis_move_static_cache = {}
+                w.poll_position_evaluation()
+            self.assertEqual(g.move_annotation, (chess.C5, BLUNDER, g.board.fen()))
+
+            # Play second variation move 2. Nf3 and step back/forward to verify persistence
+            self._play_moves(((chess.G1, chess.F3),))
+            nf3_fen = g.board.fen()
+            nf3_key = (chess.STARTING_FEN, (_make_move("e2e4"), _make_move("c7c5"), _make_move("g1f3")))
+            w._record_stockfish_score(
+                after_key, EngineScore(centipawns=400), 16,
+                best_move=_make_move("g1f3"), second_best_score=EngineScore(centipawns=100),
+                has_multipv=True,
+            )
+            w._record_stockfish_score(
+                nf3_key, EngineScore(centipawns=410), 16, has_multipv=True,
+            )
+            with patch("otb_chess.ui.analysis_controller.openings.is_book_move", return_value=False):
+                w.refresh_move_annotation()
+                self.assertIsNotNone(g.move_annotation)
+                self.assertEqual(g.move_annotation[0], chess.F3)
+                self.assertEqual(g.move_annotation[2], nf3_fen)
+
+                w.move_navigation["<"].click()
+                self.assertEqual(g.move_annotation[0], chess.C5)
+                self.assertEqual(g.move_annotation[1], BLUNDER)
+
+                w.move_navigation[">"].click()
+                self.assertEqual(g.move_annotation[0], chess.F3)
+                self.assertEqual(g.move_annotation[2], nf3_fen)
+
+        # Fair-play lock clears badge and does not request evaluator
+        with patch.object(w, "is_fair_play_locked", return_value=True), \
+                patch.object(g.analysis_move_evaluator, "request") as req_locked:
+            w.refresh_move_annotation()
+            self.assertIsNone(g.move_annotation)
+            req_locked.assert_not_called()
+
+    def test_variation_preview_experiment_updates_annotation_badge(self):
+        from otb_chess.core.move_classification import BLUNDER
+        w, g = self.window, self.game
+        self._load_finished_game(
+            '[Event "Preview Exp"]\n[Result "1-0"]\n\n'
+            '1. e4 e5 1-0\n'
+        )
+        source = g.board.fen()
+        token = g.analysis_position_token()
+        ev = EngineEvaluation(
+            source, EngineScore(centipawns=20), 16,
+            pv=(_make_move("g1f3"), _make_move("b8c6")),
+        )
+        w.engine_panel.present(source, (ev,), token)
+        w.engine_panel.select_line(0)
+        w.refresh_move_annotation()
+        self.assertIsNone(g.move_annotation)
+
+        with patch.object(g.analysis_move_evaluator, "request") as req_mock, \
+                patch.object(g, "play_game_sound"):
+            self.assertTrue(g.try_move(chess.D2, chess.D4))
+            exp_board = g.display_board
+            exp_fen = exp_board.fen()
+            root_fen = ChessPosition.from_board(exp_board).history().root_fen
+            before_key = (root_fen, (_make_move("e2e4"), _make_move("e7e5")))
+            after_key = (root_fen, (_make_move("e2e4"), _make_move("e7e5"), _make_move("d2d4")))
+            w._record_stockfish_score(
+                before_key, EngineScore(centipawns=25), 16,
+                best_move=_make_move("g1f3"), second_best_score=EngineScore(centipawns=10),
+                has_multipv=True,
+            )
+            w._record_stockfish_score(
+                after_key, EngineScore(centipawns=-380), 16,
+                has_multipv=True,
+            )
+            with patch("otb_chess.ui.analysis_controller.openings.is_book_move", return_value=False):
+                w._analysis_move_static_cache = {}
+                w.refresh_move_annotation()
+            self.assertEqual(g.move_annotation, (chess.D4, BLUNDER, exp_fen))
+            req_mock.assert_not_called()
+
+        g.end_variation(resume=False)
+
 
 if __name__ == "__main__":
     unittest.main()

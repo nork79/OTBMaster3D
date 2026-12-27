@@ -147,6 +147,28 @@ class NewGameDialogTests(unittest.TestCase):
         self.assertEqual(g.cfg.get("engine_difficulty"), "personality")
         self.assertEqual(g.cfg.get("engine_personality"), "tal")
         self.assertEqual(g.cfg.get("engine_elo"), 1700)
+        from otb_chess.core.documents import read_pgn
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Rated Game")
+
+        with patch.object(self.win.game, "load_engine_path"):
+            self.win.apply_new_game_config({
+                "engine_path": str(settings.ENGINE_DIR / "rodent-iv" / "rodent-iv.exe"),
+                "engine_family": "rodent",
+                "engine_side": "White",
+                "strength_mode": "elo",
+                "elo": 1700,
+                "rating": 1700,
+                "personality": "tal",
+                "book_mode": "personality",
+                "custom_book": "",
+                "time_control": "Rapid 10+5",
+                "custom_initial": 600.0,
+                "custom_increment": 5.0,
+                "clock_mode": "Online",
+                "ranked": False,
+            })
+        self.assertFalse(g.ranked_play)
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Casual Game")
 
     def test_slider_and_personality_persist_across_engines_and_reopen(self):
         dlg = NewGameDialog(self.win)

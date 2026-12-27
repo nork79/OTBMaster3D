@@ -165,3 +165,55 @@ class DetailsTests(unittest.TestCase):
             g.set_game_details({**fields, 'Event': 'bad\nheader'})
         self.assertEqual(g.game_details(), fields)
         self.assertEqual(validate({**fields, 'Date': ''})['Date'], '????.??.??')
+
+    def test_rated_and_casual_event_headers(self):
+        g = self.game
+        g.engine_enabled = True
+        g.engine_side_var.set('Black')
+        g.engine_manager.engine = Mock(id={'name': 'Stockfish'})
+
+        # Casual engine game
+        g.ranked_play = False
+        g.start_game()
+        self.assertEqual(g.game_details()['Event'], 'Casual Game')
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers['Event'], 'Casual Game')
+
+        # Rated engine game
+        g.ranked_play = True
+        g.start_game()
+        self.assertEqual(g.game_details()['Event'], 'Rated Game')
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers['Event'], 'Rated Game')
+
+        # Pre-game unedited default "Casual Game" document is updated when starting rated
+        g.reset_board()
+        g.ranked_play = False
+        g.initialize_game_details()
+        self.assertEqual(g.game_details()['Event'], 'Casual Game')
+        g.ranked_play = True
+        g.start_game()
+        self.assertEqual(g.game_details()['Event'], 'Rated Game')
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers['Event'], 'Rated Game')
+
+        # Custom pre-game Event name is preserved even when starting rated
+        g.reset_board()
+        g.initialize_game_details()
+        g.set_game_details({**g.game_details(), 'Event': 'Club Championship'})
+        g.ranked_play = True
+        g.start_game()
+        self.assertEqual(g.game_details()['Event'], 'Club Championship')
+
+        # Pass & Play stays Casual Game even if ranked_play is True
+        g.reset_board()
+        g.engine_side_var.set('None')
+        g.ranked_play = True
+        g.start_game()
+        self.assertEqual(g.game_details()['Event'], 'Casual Game')
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers['Event'], 'Casual Game')
+
+        # Custom-FEN start stays Casual Game even if ranked_play is True
+        g.reset_board()
+        g.engine_side_var.set('Black')
+        g.ranked_play = True
+        g.start_game(starting_fen='4k3/8/8/8/8/8/4P3/4K3 w - - 0 1')
+        self.assertEqual(g.game_details()['Event'], 'Casual Game')
+        self.assertEqual(read_pgn(g.export_pgn())[0].headers['Event'], 'Casual Game')

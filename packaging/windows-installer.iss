@@ -1,5 +1,8 @@
 #define AppName "OTBMaster3D"
-#define AppVersion "2.4.5"
+#define AppVersion "2.5.6"
+#ifndef BuildProfile
+  #define BuildProfile "commercial"
+#endif
 
 [Setup]
 AppId={{5E090E3F-4FD2-4E88-B0BE-81A3C7347D19}
@@ -19,13 +22,18 @@ UninstallDisplayIcon={app}\OTBMaster3D.exe
 SetupIconFile=..\assets\app-icon.ico
 OutputDir=..\installer-output
 OutputBaseFilename=OTBMaster3D-{#AppVersion}-Setup
+#if BuildProfile == "standard"
+Compression=zip/1
+SolidCompression=no
+#else
 Compression=lzma2
 SolidCompression=yes
+#endif
 WizardStyle=modern
 DisableProgramGroupPage=yes
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=2.4.5.0
+VersionInfoVersion=2.5.6.0
 
 [Types]
 Name: "full"; Description: "Full installation (OTBMaster3D + standalone GPLv3 chess engines)"

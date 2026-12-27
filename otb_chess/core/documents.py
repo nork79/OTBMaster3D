@@ -172,7 +172,7 @@ class GameDocuments:
             self.refresh_move_list()
         return True
 
-    def load_document(self, board, document=None):
+    def load_document(self, board, document=None, *, preserve_ranked=False):
         doc_is_hustler = (
             document is not None
             and str(document.headers.get("Variant") or "").strip().lower() == "hustler"
@@ -201,6 +201,14 @@ class GameDocuments:
         self.board = board
         self.game_started = self.game_over = False
         self._ranked_game_active = False
+        if not preserve_ranked and getattr(self, "ranked_play", False):
+            self.ranked_play = False
+            if isinstance(getattr(self, "cfg", None), dict):
+                self.cfg["ranked_play"] = False
+            if hasattr(self, "sync_hustler_mode"):
+                self.sync_hustler_mode()
+            if hasattr(self, "persist"):
+                self.persist()
         self.clock_paused = True
         self.awaiting_clock_press = False
         self.awaiting_clock_color = None

@@ -278,18 +278,143 @@ def is_piece_sacrifice(
     return False
 
 
+def is_drawn_score(score: EngineScore | None, *, max_cp: int = 50) -> bool:
+    """Return True when `score` is a non-mate dead-drawn evaluation within +-`max_cp`."""
+    if score is None:
+        return False
+    if score.mate is not None:
+        return score.mate == 0
+    return abs(int(score.centipawns or 0)) <= max_cp
+
+
+def is_elementary_endgame(board, mover: bool) -> bool:
+    """Return True for elementary <=3-piece endgames (e.g. K+P vs K) or bare-king movers."""
+    pieces = board.piece_map()
+    if len(pieces) <= 3:
+        return True
+    return not any(
+        piece.color == mover and piece.piece_type != chess.KING
+        for piece in pieces.values()
+    )
+
+
+def is_simplified_drawn_endgame_material(board) -> bool:
+    """Return True for standard theoretical/simplified endgame material (<=6-man or pure OCB)."""
+    pieces = board.piece_map()
+    total = len(pieces)
+    if total <= 5:
+        return True
+    w_non_pawn = 0
+    b_non_pawn = 0
+    w_bishops: list[int] = []
+    b_bishops: list[int] = []
+    has_other_piece = False
+    for sq, piece in pieces.items():
+        pt = piece.piece_type
+        if pt in (chess.KING, chess.PAWN):
+            continue
+        if piece.color == chess.WHITE:
+            w_non_pawn += 1
+            if pt == chess.BISHOP:
+                w_bishops.append(sq)
+            else:
+                has_other_piece = True
+        else:
+            b_non_pawn += 1
+            if pt == chess.BISHOP:
+                b_bishops.append(sq)
+            else:
+                has_other_piece = True
+    if total <= 6 and w_non_pawn <= 1 and b_non_pawn <= 1:
+        return True
+    if (
+        total <= 8
+        and not has_other_piece
+        and len(w_bishops) == 1
+        and len(b_bishops) == 1
+    ):
+        w_sq, b_sq = w_bishops[0], b_bishops[0]
+        w_color = (chess.square_rank(w_sq) + chess.square_file(w_sq)) & 1
+        b_color = (chess.square_rank(b_sq) + chess.square_file(b_sq)) & 1
+        if w_color != b_color:
+            return True
+    return False
+
+
+def is_drawn_endgame_holding_move(
+    board_before,
+    *,
+    prev_before_score: EngineScore | None,
+    before_score: EngineScore | None,
+    after_score: EngineScore | None,
+    is_simplified_endgame: bool | None = None,
+) -> bool:
+    """Return True for routine draw-holding moves in an already-drawn simplified endgame."""
+    if is_simplified_endgame is None:
+        is_simplified_endgame = is_simplified_drawn_endgame_material(board_before)
+    if not is_simplified_endgame:
+        return False
+    return (
+        is_drawn_score(prev_before_score)
+        and is_drawn_score(before_score)
+        and is_drawn_score(after_score)
+    )
+
+
 def trivial_great_move_threshold(board_before, board_after, move, mover: bool) -> float | None:
     """Return the minimum `before_win` threshold at which `move` is trivial, or None."""
+    if is_elementary_endgame(board_before, mover):
+        return 0.0
+
     is_cap = bool(board_before.is_capture(move))
     if is_cap:
         captured = board_before.piece_at(move.to_square)
         if captured is not None:
             cap_val = MATERIAL_VALUES.get(captured.piece_type, 0)
+            to_see_loss = _see_loss_on_square(board_after, move.to_square)
             if cap_val >= 300 and (
                 not board_after.is_attacked_by(not mover, move.to_square)
-                or (cap_val - _see_loss_on_square(board_after, move.to_square)) >= 150
+                or (cap_val - to_see_loss) >= 150
             ):
                 return 0.0
+            if (
+                captured.piece_type == chess.PAWN
+                and chess.square_rank(move.to_square) == (6 if captured.color == chess.WHITE else 1)
+                and to_see_loss == 0
+            ):
+                return 0.0
+            moved_cap = board_before.piece_at(move.from_square)
+            if (
+                moved_cap is not None
+                and MATERIAL_VALUES.get(moved_cap.piece_type, 0) >= 300
+                and cap_val >= 300
+                and (cap_val - to_see_loss) >= -50
+                and board_before.is_attacked_by(not mover, move.from_square)
+            ):
+                has_sane_alt = False
+                for alt in board_before.legal_moves:
+                    if alt == move:
+                        continue
+                    after_alt = board_before.copy(stack=False)
+                    after_alt.push(alt)
+                    alt_cap = board_before.piece_at(alt.to_square)
+                    if alt_cap is not None:
+                        alt_cap_val = MATERIAL_VALUES.get(alt_cap.piece_type, 0)
+                    elif board_before.is_en_passant(alt):
+                        alt_cap_val = MATERIAL_VALUES[chess.PAWN]
+                    else:
+                        alt_cap_val = 0
+                    if _see_loss_on_square(after_alt, alt.to_square) - alt_cap_val >= 300:
+                        continue
+                    if (
+                        alt.from_square != move.from_square
+                        and _see_loss_on_square(after_alt, move.from_square) >= 300
+                    ):
+                        continue
+                    has_sane_alt = True
+                    break
+                if not has_sane_alt:
+                    return 0.0
 
     promo = getattr(move, "promotion", None)
     if promo == chess.QUEEN and (
@@ -444,7 +569,23 @@ def classify_move(
             )
         ):
             return MISS
-        if win_drop >= 20.0:
+        before_is_mated = (
+            before_score.mate is not None
+            and before_score.mate != 0
+            and ((before_score.mate > 0) != mover_is_white)
+        )
+        after_is_mated = (
+            after_score.mate is not None
+            and after_score.mate != 0
+            and ((after_score.mate > 0) != mover_is_white)
+        )
+        walked_into_short_mate = (
+            not before_is_mated
+            and after_is_mated
+            and abs(after_score.mate) <= 5
+            and before_win >= 5.0
+        )
+        if win_drop >= 20.0 or walked_into_short_mate:
             return BLUNDER
         if win_drop >= 10.0:
             return MISTAKE

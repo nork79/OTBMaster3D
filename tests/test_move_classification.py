@@ -17,7 +17,11 @@ from otb_chess.core.move_classification import (
     classify_move,
     explain_move_classification,
     hanging_ally_squares,
+    is_drawn_endgame_holding_move,
+    is_drawn_score,
+    is_elementary_endgame,
     is_piece_sacrifice,
+    is_simplified_drawn_endgame_material,
     is_trivial_great_move,
     material_balance,
     score_to_mover_cp,
@@ -689,6 +693,227 @@ class MoveClassificationTests(unittest.TestCase):
         )
         self.assertEqual(tip, "Brilliant (!!) · Strong piece sacrifice (+8.04)")
         self.assertNotIn("2nd best", tip)
+
+    def test_drawn_endgame_and_elementary_great_move_guards(self):
+        # 1. Elementary K+P vs K (3 pieces) and bare-king defenses are always trivial for GREAT (!)
+        for fen, uci, mover in (
+            ("5k2/8/5PK1/8/8/8/8/8 b - - 0 105", "f8g8", chess.BLACK),       # 105... Kg8 opposition
+            ("5k2/8/4KP2/8/8/8/8/8 b - - 0 107", "f8e8", chess.BLACK),       # 107... Ke8 opposition
+            ("8/6K1/4k3/8/5P2/8/8/8 b - - 0 99", "e6f5", chess.BLACK),       # 99... Kf5 K+P vs K
+            ("4k3/8/8/4K3/4P3/8/8/8 w - - 0 60", "e5e6", chess.WHITE),       # Attacking K+P vs K
+            ("7k/8/5B2/7P/8/8/8/6K1 b - - 0 80", "h8g8", chess.BLACK),       # Bare king vs K+B+P wrong corner
+            ("8/5k2/5P2/5P2/6K1/8/8/8 b - - 0 80", "f7f8", chess.BLACK),     # Bare king vs K+2P doubled
+        ):
+            with self.subTest(fen=fen, uci=uci):
+                before = chess.Board(fen)
+                mv = chess.Move.from_uci(uci)
+                after = before.copy()
+                after.push(mv)
+                self.assertTrue(is_elementary_endgame(before, mover))
+                self.assertTrue(is_trivial_great_move(before, after, mv, mover, before_win=50.0))
+
+        # 2. Free capture of a promoting (penultimate-rank) pawn (96... Rxf7) is trivial;
+        #    normal mid-board/starting-rank pawn captures are NOT flagged as promoting-pawn captures
+        promo_cap = chess.Board("4R1K1/r4P2/5k2/8/5P2/8/8/8 b - - 0 96")
+        mv_rxf7 = chess.Move.from_uci("a7f7")
+        after_rxf7 = promo_cap.copy()
+        after_rxf7.push(mv_rxf7)
+        self.assertTrue(is_trivial_great_move(promo_cap, after_rxf7, mv_rxf7, chess.BLACK, before_win=50.0))
+
+        # Black pawn on rank 2 captured safely by White rook -> trivial
+        promo_cap_b = chess.Board("6k1/8/8/8/8/4K3/R4p2/7r w - - 0 90")
+        mv_rxf2 = chess.Move.from_uci("a2f2")
+        after_rxf2 = promo_cap_b.copy()
+        after_rxf2.push(mv_rxf2)
+        self.assertTrue(is_trivial_great_move(promo_cap_b, after_rxf2, mv_rxf2, chess.WHITE, before_win=50.0))
+
+        # Non-promoting pawn capture (White takes Black pawn on f7, which is Black's starting rank) -> NOT trivial
+        non_promo_cap = chess.Board("3rk3/5p2/8/8/8/8/5R2/4K3 w - - 0 30")
+        mv_rxf7_w = chess.Move.from_uci("f2f7")
+        after_rxf7_w = non_promo_cap.copy()
+        after_rxf7_w.push(mv_rxf7_w)
+        self.assertFalse(is_trivial_great_move(non_promo_cap, after_rxf7_w, mv_rxf7_w, chess.WHITE, before_win=50.0))
+
+        # 3. Forced trade of a pinned/attacked rook (97... Rxf8+) where every other move hangs >= 300cp -> trivial
+        pinned_trade = chess.Board("5RK1/5r2/5k2/8/5P2/8/8/8 b - - 0 97")
+        mv_rxf8 = chess.Move.from_uci("f7f8")
+        after_rxf8 = pinned_trade.copy()
+        after_rxf8.push(mv_rxf8)
+        self.assertTrue(is_trivial_great_move(pinned_trade, after_rxf8, mv_rxf8, chess.BLACK, before_win=50.0))
+
+        # 4. Simplified drawn endgame holding detection
+        self.assertTrue(is_drawn_score(EngineScore(centipawns=0)))
+        self.assertTrue(is_drawn_score(EngineScore(centipawns=25)))
+        self.assertTrue(is_drawn_score(EngineScore(mate=0)))
+        self.assertFalse(is_drawn_score(EngineScore(centipawns=120)))
+        self.assertFalse(is_drawn_score(EngineScore(mate=8)))
+        self.assertFalse(is_drawn_score(None))
+
+        philidor = chess.Board("4k3/R7/4PK2/8/8/8/8/1r6 b - - 0 55")
+        rook_6man = chess.Board("r3R3/3K1P2/8/5k2/5P2/8/8/8 b - - 0 92")
+        ocb_7man = chess.Board("8/4k3/3b4/4PP2/4K3/5p2/4B3/8 b - - 0 60")  # d6 light, e2 dark
+        scb_7man = chess.Board("8/4k3/3b4/4PP2/4K3/5p2/3B4/8 b - - 0 60")  # d6 light, d2 light
+        rook_7man = chess.Board("8/6R1/1r3p2/5P2/5P1k/5K2/8/8 b - - 0 76")
+
+        self.assertTrue(is_simplified_drawn_endgame_material(philidor))
+        self.assertTrue(is_simplified_drawn_endgame_material(rook_6man))
+        self.assertTrue(is_simplified_drawn_endgame_material(ocb_7man))
+        self.assertFalse(is_simplified_drawn_endgame_material(scb_7man))
+        self.assertFalse(is_simplified_drawn_endgame_material(rook_7man))
+
+        # Already-drawn 6-man rook endgame (0 -> 0 -> 0) -> drawn holding move (suppresses !)
+        self.assertTrue(is_drawn_endgame_holding_move(
+            rook_6man,
+            prev_before_score=EngineScore(centipawns=0),
+            before_score=EngineScore(centipawns=1),
+            after_score=EngineScore(centipawns=0),
+        ))
+        # Immediate turning-point save after opponent's miss (+836 -> +10 -> 0, 90... Rc8+!) -> NOT suppressed
+        self.assertFalse(is_drawn_endgame_holding_move(
+            rook_6man,
+            prev_before_score=EngineScore(centipawns=836),
+            before_score=EngineScore(centipawns=10),
+            after_score=EngineScore(centipawns=0),
+        ))
+        # Winning move in 6-man endgame (+460 -> +426, 82. Kf7!) -> NOT suppressed
+        self.assertFalse(is_drawn_endgame_holding_move(
+            rook_6man,
+            prev_before_score=EngineScore(centipawns=0),
+            before_score=EngineScore(centipawns=460),
+            after_score=EngineScore(centipawns=426),
+        ))
+        # 7-man rook endgame (76... Rb3+! avoiding M2) -> NOT suppressed
+        self.assertFalse(is_drawn_endgame_holding_move(
+            rook_7man,
+            prev_before_score=EngineScore(centipawns=0),
+            before_score=EngineScore(centipawns=0),
+            after_score=EngineScore(centipawns=0),
+        ))
+
+        # Blundering a drawn K+P vs K STILL flags BLUNDER (??), and a genuine sacrifice STILL flags BRILLIANT (!!)
+        best = Move(chess.F8, chess.G8)
+        blunder_mv = Move(chess.F8, chess.E8)
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=0),
+                EngineScore(centipawns=900),
+                mover_is_white=False,
+                ply=210,
+                played_move=blunder_mv,
+                best_move=best,
+                second_best_score=EngineScore(centipawns=900),
+                legal_move_count=2,
+                is_trivial_move=True,
+            ),
+            BLUNDER,
+        )
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=0),
+                EngineScore(centipawns=0),
+                mover_is_white=False,
+                ply=180,
+                played_move=best,
+                best_move=best,
+                second_best_score=EngineScore(centipawns=500),
+                legal_move_count=12,
+                is_sacrifice=True,
+                is_trivial_move=True,
+            ),
+            BRILLIANT,
+        )
+
+    def test_walking_into_short_forced_mate_is_blunder(self):
+        best = Move(chess.G6, chess.E5)
+        blunder_mv = Move(chess.G6, chess.F4)
+
+        # 24... Nf4?? from -4.23 into forced M2 (before_win=17.4% < 20%, still fightable) -> BLUNDER
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=423),
+                EngineScore(mate=2),
+                mover_is_white=False,
+                ply=48,
+                played_move=blunder_mv,
+                best_move=best,
+            ),
+            BLUNDER,
+        )
+
+        # Symmetric White blunder: -4.50 into Black's forced M2 -> BLUNDER
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=-450),
+                EngineScore(mate=-2),
+                mover_is_white=True,
+                ply=47,
+                played_move=blunder_mv,
+                best_move=best,
+            ),
+            BLUNDER,
+        )
+
+        # Short forced mate up to M5 from a fightable position (-5.50, before_win=11.7%) -> BLUNDER
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=550),
+                EngineScore(mate=5),
+                mover_is_white=False,
+                ply=48,
+                played_move=blunder_mv,
+                best_move=best,
+            ),
+            BLUNDER,
+        )
+
+        # Deeper forced mate (M6) from -5.50 stays MISTAKE (win_drop=11.7%), not short-mate BLUNDER
+        self.assertEqual(
+            classify_move(
+                EngineScore(centipawns=550),
+                EngineScore(mate=6),
+                mover_is_white=False,
+                ply=48,
+                played_move=blunder_mv,
+                best_move=best,
+            ),
+            MISTAKE,
+        )
+
+        # Already being mated before (M5 -> M2 against Black) is NOT flagged as BLUNDER
+        self.assertIsNone(
+            classify_move(
+                EngineScore(mate=5),
+                EngineScore(mate=2),
+                mover_is_white=False,
+                ply=48,
+                played_move=blunder_mv,
+                best_move=best,
+            )
+        )
+
+        # Already hopeless position (-10.00, before_win=2.5% < 5.0%) walking into M2 does not spam BLUNDER
+        self.assertIsNone(
+            classify_move(
+                EngineScore(centipawns=1000),
+                EngineScore(mate=2),
+                mover_is_white=False,
+                ply=48,
+                played_move=blunder_mv,
+                best_move=best,
+            )
+        )
+
+        # Confirmed best move is never flagged as BLUNDER
+        self.assertIsNone(
+            classify_move(
+                EngineScore(centipawns=423),
+                EngineScore(mate=2),
+                mover_is_white=False,
+                ply=48,
+                played_move=best,
+                best_move=best,
+            )
+        )
 
 
 if __name__ == "__main__":

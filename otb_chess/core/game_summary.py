@@ -2,9 +2,13 @@
 # SPDX-License-Identifier: LicenseRef-OTBMaster3D-Proprietary
 """Pure-logic post-game accuracy, phase breakdown, and performance rating summary.
 
-Estimated Game Rating is computed strictly from move accuracy, criticality-weighted
-centipawn loss (ACPL), sharp-position decision quality, and tactical/blunder counts —
-never from player or opponent Elo.
+Displayed ACPL is standard unweighted average centipawn loss across all moves
+(evaluations clamped to +-1000 cp, mates mapped to +-1000 cp, per-move loss in
+[0, 1000], 0 on confirmed best moves), matching Lichess conventions.
+
+Estimated Game Rating is computed strictly from pure-play board & evaluation
+features (accuracy, criticality-weighted error signals, sharp-position decision
+quality, and tactical/blunder counts) — never from player or opponent Elo.
 """
 
 from dataclasses import dataclass
@@ -158,6 +162,19 @@ def move_centipawn_loss(before_score: EngineScore, after_score: EngineScore, mov
     before_cp = max(-1000, min(1000, score_to_mover_cp(before_score, mover_is_white)))
     after_cp = max(-1000, min(1000, score_to_mover_cp(after_score, mover_is_white)))
     return max(0, min(1000, before_cp - after_cp))
+
+
+def average_centipawn_loss(moves: list[ReviewedMove]) -> float:
+    """Return standard unweighted ACPL across all moves (Lichess-style +-1000 cp clamp)."""
+    if not moves:
+        return 0.0
+    total_cpl = 0
+    for item in moves:
+        if not item.confirmed_best:
+            total_cpl += move_centipawn_loss(
+                item.before_score, item.after_score, item.mover_is_white
+            )
+    return round(total_cpl / len(moves), 1)
 
 
 def _single_move_accuracy(item: ReviewedMove) -> float:
@@ -736,10 +753,8 @@ def _summarize_side(moves: list[ReviewedMove]) -> PlayerSummary:
     }
     scored_moves: list[ReviewedMove] = []
     scored_accs: list[float] = []
-    scored_cpls: list[int] = []
     fallback_moves: list[ReviewedMove] = []
     fallback_accs: list[float] = []
-    fallback_cpls: list[int] = []
     phase_moves: dict[str, list[ReviewedMove]] = {
         PHASE_OPENING: [],
         PHASE_MIDDLEGAME: [],
@@ -753,13 +768,8 @@ def _summarize_side(moves: list[ReviewedMove]) -> PlayerSummary:
 
     for item in moves:
         acc = _single_move_accuracy(item)
-        raw_cpl = 0 if item.confirmed_best else move_centipawn_loss(
-            item.before_score, item.after_score, item.mover_is_white
-        )
-        capped_cpl = min(300, raw_cpl)
         fallback_moves.append(item)
         fallback_accs.append(acc)
-        fallback_cpls.append(capped_cpl)
 
         sound_book = item.is_book and item.classification is None
         if sound_book:
@@ -792,49 +802,21 @@ def _summarize_side(moves: list[ReviewedMove]) -> PlayerSummary:
         if not sound_book and not forced:
             scored_moves.append(item)
             scored_accs.append(acc)
-            scored_cpls.append(capped_cpl)
             if item.phase in phase_accs:
                 phase_moves[item.phase].append(item)
                 phase_accs[item.phase].append(acc)
 
     use_moves = scored_moves if scored_moves else fallback_moves
     use_accs = scored_accs if scored_accs else fallback_accs
-    use_cpls = scored_cpls if scored_cpls else fallback_cpls
     evaluated = len(use_accs)
     if evaluated:
-        weights, eff_dec, _ = compute_move_weights(use_moves)
-        (
-            c_weights,
-            baseline_acc,
-            sustained_acc,
-            eq_acpl,
-            sharp_acc,
-            sharp_moves,
-            complexity_score,
-        ) = _compute_rating_signals(use_moves)
-        scw = sum(c_weights)
+        weights, _, _ = compute_move_weights(use_moves)
         accuracy = aggregate_accuracy(use_accs, weights)
-        acpl = round(
-            (sum(w * c for w, c in zip(c_weights, use_cpls)) / scw)
-            if scw > 0.0
-            else (sum(use_cpls) / evaluated),
-            1,
-        )
-    else:
-        eff_dec = 0.0
-        baseline_acc = 0.0
-        sustained_acc = 0.0
-        eq_acpl = 0.0
-        sharp_acc = None
-        sharp_moves = 0
-        complexity_score = None
-        accuracy = 0.0
-        acpl = 0.0
-
-    if evaluated:
         rating = _predict_tier2_rating(moves)
     else:
+        accuracy = 0.0
         rating = 0
+    acpl = average_centipawn_loss(moves)
 
     def _phase_score(key: str) -> float | None:
         vals = phase_accs[key]

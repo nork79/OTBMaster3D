@@ -81,11 +81,11 @@ def validate_restore(node):
     return board
 
 
-def restore_bookmark(game, node):
+def restore_bookmark(game, node, *, preserve_ranked=False):
     """Apply after searches/loading drain, preserving current engine and clock settings."""
     board = validate_restore(node)
     game.clock_paused = True
-    game.load_document(board)
+    game.load_document(board, preserve_ranked=preserve_ranked)
     game.game_started = True  # Resume continues this board, including its history.
     game.move_animation = None
     game.pending_engine_error = None

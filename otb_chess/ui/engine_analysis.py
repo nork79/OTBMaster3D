@@ -35,6 +35,11 @@ class EngineAnalysisWindow(QWidget):
         self.best_lines = []
         self.candidates = {}
         self.candidate_position = None
+        self.anchor_state = None
+        self._following_active = False
+        self._following_moves = ()
+        self._returned_to_anchor = False
+        self._deviation_reload_pending = False
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(8, 8, 8, 8)
@@ -184,6 +189,101 @@ class EngineAnalysisWindow(QWidget):
         self._update_settings_badge()
         self.refresh_preview()
 
+    @staticmethod
+    def _move_key(move):
+        return (move.from_square, move.to_square, move.promotion)
+
+    @classmethod
+    def _matching_line_indices(cls, lines, followed_keys):
+        k = len(followed_keys)
+        return [
+            idx for idx, (_, moves, _) in enumerate(lines)
+            if len(moves) >= k
+            and tuple(cls._move_key(m) for m in moves[:k]) == followed_keys
+        ]
+
+    def clear_follow_state(self, *, clear_views=False):
+        self.anchor_state = None
+        self._following_active = False
+        self._following_moves = ()
+        self._returned_to_anchor = False
+        self._deviation_reload_pending = False
+        if clear_views:
+            self.candidates.clear()
+            self.candidate_position = None
+            self.best_lines = []
+            self.best_view.clear()
+            self.lines = []
+            self.line_view.clear()
+
+    def is_following_variation(self) -> bool:
+        return bool(self._following_active and self._following_moves)
+
+    def is_preserving_variations(self) -> bool:
+        return bool(self._following_active or self._returned_to_anchor)
+
+    def consume_deviation_reload(self) -> bool:
+        pending = bool(self._deviation_reload_pending)
+        self._deviation_reload_pending = False
+        return pending
+
+    def sync_board_follow(self) -> str:
+        anchor = self.anchor_state
+        if anchor is None or not (self.lines or self.best_lines):
+            self._following_active = False
+            self._following_moves = ()
+            self._returned_to_anchor = False
+            return 'none'
+        g = self.owner.game
+        fair_play_locked = hasattr(self.owner, 'is_fair_play_locked') and self.owner.is_fair_play_locked()
+        online_active = g.online_session is not None and g.online_session.active
+        if not self.isVisible() or fair_play_locked or online_active:
+            self.clear_follow_state()
+            return 'none'
+        same_context = (
+            g.game_started == anchor['game_started']
+            and g.game_over == anchor['game_over']
+            and getattr(g, '_analysis_context_epoch', 0) == anchor['context_epoch']
+        )
+        cur_history = g.position.history()
+        anchor_history = anchor['history']
+        anchor_len = len(anchor_history.moves)
+        if (
+            same_context
+            and cur_history.root_fen == anchor_history.root_fen
+            and len(cur_history.moves) >= anchor_len
+            and tuple(self._move_key(m) for m in cur_history.moves[:anchor_len])
+            == tuple(self._move_key(m) for m in anchor_history.moves)
+        ):
+            followed = cur_history.moves[anchor_len:]
+            if followed:
+                followed_keys = tuple(self._move_key(m) for m in followed)
+                if (
+                    self._matching_line_indices(self.lines, followed_keys)
+                    or self._matching_line_indices(self.best_lines, followed_keys)
+                ):
+                    self._following_active = True
+                    self._following_moves = followed
+                    self._returned_to_anchor = False
+                    if g.analysis_busy and g.analysis_engine is not None:
+                        g.analysis_engine.stop_search()
+                    return 'following'
+            else:
+                if self._following_active:
+                    self._following_active = False
+                    self._following_moves = ()
+                    self._returned_to_anchor = True
+                    return 'returned_to_anchor'
+                if self._returned_to_anchor:
+                    return 'returned_to_anchor'
+                return 'none'
+        was_following = self._following_active or self._returned_to_anchor
+        self.clear_follow_state(clear_views=True)
+        if was_following and same_context:
+            self._deviation_reload_pending = True
+            return 'deviated'
+        return 'none'
+
     def change_options(self):
         game = self.owner.game
         game.cfg['analysis_options'] = {key: control.value() for key, control in self.options.items()}
@@ -191,6 +291,7 @@ class EngineAnalysisWindow(QWidget):
         game._analysis_completed_key = None
         game.engine_output = None
         game.analysis_stamp = 0
+        self.clear_follow_state(clear_views=True)
         if game.analysis_engine is not None:
             game.analysis_engine.stop_search()
         self._update_settings_badge()
@@ -221,6 +322,20 @@ class EngineAnalysisWindow(QWidget):
             best = sorted(self.candidates.values(),
                           key=lambda info: self.rank_score(info, position.turn), reverse=True)[:3]
             self.best_lines = self.render_lines(self.best_view, source, best, token)
+            if self.lines or self.best_lines:
+                g = self.owner.game
+                self.anchor_state = {
+                    'token': token,
+                    'source': source,
+                    'history': g.position.history(),
+                    'game_started': g.game_started,
+                    'game_over': g.game_over,
+                    'context_epoch': getattr(g, '_analysis_context_epoch', 0),
+                }
+                self._following_active = False
+                self._following_moves = ()
+                self._returned_to_anchor = False
+                self._deviation_reload_pending = False
         self.refresh_preview()
 
     @staticmethod
@@ -285,7 +400,14 @@ class EngineAnalysisWindow(QWidget):
         lines = self.best_lines if best else self.lines
         if 0 <= index < len(lines):
             source, moves, token = lines[index]
-            if not self.owner.game.begin_variation(source, moves, token, index+1):
+            allow_anchor = bool(
+                self.is_preserving_variations()
+                and self.anchor_state is not None
+                and token == self.anchor_state['token']
+            )
+            if not self.owner.game.begin_variation(
+                source, moves, token, index + 1, allow_followed_anchor=allow_anchor
+            ):
                 self.context.setText('This variation is stale or unavailable. Wait for current analysis.')
                 return False
             self.selected_variation = lines[index]
@@ -304,15 +426,19 @@ class EngineAnalysisWindow(QWidget):
     def refresh_preview(self):
         g = self.owner.game
         g.validate_variation()
-        if self.candidate_position is not None and self.candidate_position[1] != g.analysis_position_token():
-            self.candidates.clear()
-            self.candidate_position = None
-            self.best_lines = []
-            self.best_view.clear()
-        if any(token is not None and token != g.analysis_position_token() for _, _, token in self.lines):
-            self.lines = []
-            self.line_view.clear()
+        follow_status = self.sync_board_follow()
+        if follow_status == 'none':
+            if self.candidate_position is not None and self.candidate_position[1] != g.analysis_position_token():
+                self.candidates.clear()
+                self.candidate_position = None
+                self.best_lines = []
+                self.best_view.clear()
+            if any(token is not None and token != g.analysis_position_token() for _, _, token in self.lines):
+                self.lines = []
+                self.line_view.clear()
         state = g.variation_preview
+        followed_keys = tuple(self._move_key(m) for m in self._following_moves) if self._following_moves else ()
+        k = len(followed_keys)
         for view, lines in ((self.line_view, self.lines), (self.best_view, self.best_lines)):
             selections = []
             if state is not None and self.selected_variation in lines:
@@ -327,8 +453,37 @@ class EngineAnalysisWindow(QWidget):
                     selection.format.setBackground(QColor('#d5944a'))
                     selection.format.setForeground(QColor('#161a20'))
                     selections.append(selection)
+            elif state is None and followed_keys:
+                for line in self._matching_line_indices(lines, followed_keys):
+                    for ply_idx in range(min(k, len(view.move_spans[line]))):
+                        start, end = view.move_spans[line][ply_idx]
+                        selection = QTextEdit.ExtraSelection()
+                        selection.cursor = QTextCursor(view.document())
+                        selection.cursor.setPosition(start)
+                        selection.cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+                        if ply_idx == k - 1:
+                            selection.format.setBackground(QColor('#d5944a'))
+                            selection.format.setForeground(QColor('#161a20'))
+                        else:
+                            selection.format.setBackground(QColor(213, 148, 74, 90))
+                        selections.append(selection)
             view.setExtraSelections(selections)
-        self.context.setText(g.preview_description or 'Click a variation move to preview its position on the board.')
+        if g.preview_description:
+            context_text = g.preview_description
+        elif self._following_moves:
+            match_lens = [
+                len(self.lines[i][1]) for i in self._matching_line_indices(self.lines, followed_keys)
+            ] + [
+                len(self.best_lines[i][1]) for i in self._matching_line_indices(self.best_lines, followed_keys)
+            ]
+            max_len = max(match_lens, default=k)
+            context_text = (
+                f'Following variation on board — Move {k}/{max_len} '
+                '(deviate to reload analysis)'
+            )
+        else:
+            context_text = 'Click a variation move to preview its position on the board.'
+        self.context.setText(context_text)
         exp = state.get('experiment') if state is not None else None
         can_prev = state is not None and (
             (state['experiment_index'] > 0 or state['index'] > 0) if exp else state['index'] > 0
@@ -349,6 +504,7 @@ class EngineAnalysisWindow(QWidget):
 
     def _on_panel_closed(self):
         import time as _time
+        self.clear_follow_state()
         self.return_to_current()
         self.remember_geometry()
         game = self.owner.game

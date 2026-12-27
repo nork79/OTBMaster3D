@@ -169,7 +169,7 @@ class SessionStore:
             except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError):
                 damaged = True
                 continue
-            game.load_document(board,document)
+            game.load_document(board,document,preserve_ranked=True)
             game.clocks_disabled = data.get('clocks_disabled', False)
             game._ranked_game_active = bool(data.get('ranked_game_active', False))
             for key in FIELDS:

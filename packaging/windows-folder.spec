@@ -9,8 +9,20 @@ sys.path.insert(0, str(root / 'tools'))
 from verify_bundled_engines import verify_all as verify_bundled_engines
 verify_bundled_engines(root)
 
-build_optimize = os.environ.get('OTB_BUILD_OPTIMIZE', '1').strip().lower() not in ('0', 'false', 'no')
-build_obfuscate = os.environ.get('OTB_BUILD_OBFUSCATE', '1').strip().lower() not in ('0', 'false', 'no')
+build_profile = os.environ.get('OTB_BUILD_PROFILE', 'commercial').strip().lower()
+if build_profile not in ('standard', 'commercial'):
+    raise RuntimeError(f"Unsupported OTB_BUILD_PROFILE: {build_profile!r} (expected 'standard' or 'commercial')")
+is_commercial = (build_profile == 'commercial')
+
+_use_native_env = os.environ.get('OTB_USE_NATIVE')
+if _use_native_env is None or not _use_native_env.strip():
+    use_native = is_commercial
+else:
+    use_native = _use_native_env.strip().lower() not in ('0', 'false', 'no')
+
+_default_flag = '1' if is_commercial else '0'
+build_optimize = os.environ.get('OTB_BUILD_OPTIMIZE', _default_flag).strip().lower() not in ('0', 'false', 'no')
+build_obfuscate = os.environ.get('OTB_BUILD_OBFUSCATE', _default_flag).strip().lower() not in ('0', 'false', 'no')
 py_optimize_level = 2 if (build_optimize and build_obfuscate) else (1 if build_optimize else 0)
 py_runtime_options = [('O', None, 'OPTION')] * py_optimize_level
 
@@ -64,12 +76,17 @@ from check_external_runtime import forbidden_name
 native_root = root / 'build' / 'native-modules'
 native_manifest_path = native_root / 'native-manifest.json'
 require_native = os.environ.get('OTB_REQUIRE_NATIVE', '').strip().lower() in ('1', 'true', 'yes')
+if require_native and not use_native:
+    raise RuntimeError(
+        'OTB_REQUIRE_NATIVE is set while OTB_USE_NATIVE is disabled. '
+        'Use the commercial profile or unset OTB_REQUIRE_NATIVE.'
+    )
 if require_native and not native_manifest_path.is_file():
     raise RuntimeError(
         f'OTB_REQUIRE_NATIVE is set but native modules are missing: {native_manifest_path}. '
         'Run tools/compile_native_modules.py first.'
     )
-if native_manifest_path.is_file():
+if use_native and native_manifest_path.is_file():
     from compile_native_modules import verify_native_tree
     native_manifest = verify_native_tree(native_root, root)
     compiled_modules = native_manifest['modules']

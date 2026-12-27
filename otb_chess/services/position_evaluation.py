@@ -37,6 +37,23 @@ def _valid_eval(info, expected_fen):
     return info
 
 
+def _is_elementary_endgame_fen(fen: str) -> bool:
+    parts = fen.split()
+    if len(parts) < 2:
+        return False
+    placement, turn = parts[0], parts[1]
+    white_cnt = 0
+    black_cnt = 0
+    for ch in placement:
+        if "A" <= ch <= "Z":
+            white_cnt += 1
+        elif "a" <= ch <= "z":
+            black_cnt += 1
+    if (white_cnt + black_cnt) <= 3:
+        return True
+    return (white_cnt <= 1) if turn == "w" else (black_cnt <= 1)
+
+
 def _rank_score(score, white_to_move: bool):
     if score.mate is not None:
         m = score.mate if white_to_move else -score.mate
@@ -273,6 +290,8 @@ class GameReviewEvaluator(_BaseEvaluator):
             info = pass1_by_key.get(key)
             if info is None:
                 continue
+            if _is_elementary_endgame_fen(history.final_fen):
+                continue
             mover_is_white = (history.final_fen.split()[1] == 'w')
             bw = score_to_win_chance(info.score, mover_is_white)
             if info.depth is not None and info.depth < 12 and 8.0 <= bw <= 92.0:
@@ -420,6 +439,92 @@ class GameReviewEvaluator(_BaseEvaluator):
                                 self._results.append((signature, key, info, None))
                     except Exception:
                         self._quit_engine()
+                        break
+        finally:
+            self._quit_engine()
+
+
+class AnalysisMoveEvaluator(_BaseEvaluator):
+    """Background MultiPV=2 evaluator for annotating analysis moves on the board."""
+
+    def __init__(self, idle_timeout: float | None = 5.0):
+        super().__init__(idle_timeout=idle_timeout)
+        self._signature = None
+        self._results = deque()
+
+    def request(self, signature, items):
+        items = tuple(items)
+        with self._condition:
+            if self._closed or not items or signature == self._signature:
+                return
+            self._signature = signature
+            self._results.clear()
+            self._pending = (signature, items)
+            self._stop()
+            self._ensure_thread_locked()
+            self._condition.notify()
+
+    def clear(self):
+        with self._condition:
+            self._signature = None
+            self._pending = None
+            self._results.clear()
+            self._stop()
+
+    def poll_all(self):
+        with self._condition:
+            items = list(self._results)
+            self._results.clear()
+            return items
+
+    def _run(self):
+        try:
+            while True:
+                if not self._wait_for_work():
+                    return
+                with self._condition:
+                    if self._closed:
+                        return
+                    if self._pending is None:
+                        continue
+                    signature, items = self._pending
+                    self._pending = None
+
+                threads = _review_threads()
+                for key, history in items:
+                    with self._condition:
+                        if self._closed or signature != self._signature:
+                            break
+                    try:
+                        handled, syn_evals, _ = uci.synthetic_hustler_evaluation(history)
+                        if handled:
+                            if not syn_evals:
+                                continue
+                            info = GameReviewEvaluator._rank_valid(syn_evals, history.final_fen)
+                        else:
+                            engine = self._ensure_engine()
+                            if engine is None:
+                                return
+                            with self._condition:
+                                if self._closed or signature != self._signature:
+                                    break
+                            results = engine.analyse_variations(
+                                history,
+                                seconds=REVIEW_PASS1_SECONDS,
+                                depth=REVIEW_PASS1_DEPTH,
+                                multipv=2,
+                                threads=threads,
+                                hash_mb=REVIEW_PASS1_HASH_MB,
+                            )
+                            info = GameReviewEvaluator._rank_valid(results, history.final_fen)
+                        with self._condition:
+                            if not self._closed and signature == self._signature:
+                                self._results.append((signature, key, info, None))
+                    except Exception as exc:
+                        self._quit_engine()
+                        with self._condition:
+                            if not self._closed and signature == self._signature:
+                                self._results.append((signature, key, None, str(exc)))
                         break
         finally:
             self._quit_engine()

@@ -9,6 +9,7 @@ from otb_chess.core.game_summary import (
     ReviewedMove,
     aggregate_accuracy,
     assign_game_phases,
+    average_centipawn_loss,
     compute_game_summary,
     detect_game_phase,
     estimate_game_rating,
@@ -384,6 +385,38 @@ class GameSummaryTests(unittest.TestCase):
         self.assertGreater(w_sharp[0], w_triv[0])
         self.assertIsNotNone(sa_sharp)
         self.assertIsNone(sa_triv)
+
+    def test_acpl_is_unweighted_across_all_moves_with_1000cp_clamp(self):
+        # Empty list -> 0.0
+        self.assertEqual(average_centipawn_loss([]), 0.0)
+
+        # Regression test: decided-position endgame moves, book moves, and forced
+        # single-legal moves all participate equally in ACPL, and blunders > 300cp
+        # are preserved up to the standard 1000cp ceiling (not capped at 300cp).
+        moves = [
+            # Book move with 10cp loss
+            ReviewedMove(1, True, EngineScore(centipawns=20), EngineScore(centipawns=10), is_book=True, phase=PHASE_OPENING),
+            # 500cp blunder (must NOT be capped at 300cp)
+            ReviewedMove(3, True, EngineScore(centipawns=100), EngineScore(centipawns=-400), classification=BLUNDER, phase=PHASE_MIDDLEGAME),
+            # Confirmed engine best move with 20cp horizon noise -> 0cp loss
+            ReviewedMove(5, True, EngineScore(centipawns=-400), EngineScore(centipawns=-420), confirmed_best=True, phase=PHASE_MIDDLEGAME),
+            # Forced single legal move in forced-mate endgame -> 0cp loss, still counted in denominator
+            ReviewedMove(7, True, EngineScore(mate=-5), EngineScore(mate=-4), legal_move_count=1, phase=PHASE_ENDGAME),
+            # 6 clean decided-position endgame moves -> 0cp loss each, NOT downweighted to 0.04
+            *[
+                ReviewedMove(9 + 2 * i, True, EngineScore(mate=-4), EngineScore(mate=-3), legal_move_count=2, phase=PHASE_ENDGAME)
+                for i in range(6)
+            ],
+        ]
+        # Total CPL = 10 + 500 + 0 + 0 + 6*0 = 510 across 10 moves -> 51.0 cp
+        self.assertAlmostEqual(average_centipawn_loss(moves), 51.0, places=1)
+        summary = compute_game_summary(moves)
+        self.assertIsNotNone(summary)
+        self.assertAlmostEqual(summary.white.acpl, 51.0, places=1)
+        # Rating/accuracy still exclude book/forced and remain finite & well-formed
+        self.assertEqual(summary.white.book, 1)
+        self.assertEqual(summary.white.evaluated_moves, 8)
+        self.assertGreater(summary.white.estimated_rating, 0)
 
 
 if __name__ == "__main__":

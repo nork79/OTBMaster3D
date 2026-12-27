@@ -1,6 +1,10 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Version = '',
+    [ValidateSet('standard', 'commercial')]
+    [string]$Profile = 'standard',
+    [switch]$Standard,
+    [switch]$Commercial,
     [string]$Python = '.\.venv-test\Scripts\python.exe',
     [string]$Compiler = '.\.build-tools\inno\ISCC.exe',
     [switch]$NoOptimize,
@@ -29,17 +33,68 @@ function Replace-VersionField([string]$Text, [string]$Pattern, [string]$Replacem
 $buildExitCode = 0
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
-    # Interactive PowerShell treats --version differently from powershell -File.
-    # Parse it explicitly and never bind stray arguments to Python or Compiler.
-    if ($ExtraArguments.Count -gt 0) {
-        if ($ExtraArguments.Count -ne 2 -or $ExtraArguments[0] -ne '--version') {
-            throw 'Usage: build_installer.ps1 --version LABEL [-Python PATH] [-Compiler PATH] [-DryRun]'
-        }
-        if ($PSBoundParameters.ContainsKey('Version')) {
-            throw 'Supply either --version or -Version, not both.'
-        }
-        $Version = $ExtraArguments[1]
+    # Interactive PowerShell treats --version/--profile/--standard/--commercial differently from powershell -File.
+    # Parse them explicitly and never bind stray arguments to Python or Compiler.
+    $profileSpecified = $PSBoundParameters.ContainsKey('Profile')
+    $versionSpecified = $PSBoundParameters.ContainsKey('Version')
+    if ($Standard -and $Commercial) {
+        throw 'Supply either -Standard or -Commercial, not both.'
     }
+    if ($Standard) {
+        if ($profileSpecified -and $Profile -ne 'standard') {
+            throw 'Conflicting profile arguments: -Standard cannot be combined with -Profile commercial.'
+        }
+        $Profile = 'standard'
+        $profileSpecified = $true
+    }
+    if ($Commercial) {
+        if ($profileSpecified -and $Profile -ne 'commercial') {
+            throw 'Conflicting profile arguments: -Commercial cannot be combined with -Profile standard.'
+        }
+        $Profile = 'commercial'
+        $profileSpecified = $true
+    }
+    if ($ExtraArguments.Count -gt 0) {
+        $usage = 'Usage: build_installer.ps1 [--version LABEL] [-Profile standard|commercial | -Standard | -Commercial] [-Python PATH] [-Compiler PATH] [-NoOptimize] [-NoObfuscate] [-DryRun]'
+        for ($i = 0; $i -lt $ExtraArguments.Count; $i++) {
+            $arg = $ExtraArguments[$i]
+            if ($arg -eq '--version') {
+                if ($i + 1 -ge $ExtraArguments.Count) { throw $usage }
+                if ($versionSpecified) {
+                    throw 'Supply either --version or -Version, not both.'
+                }
+                $Version = $ExtraArguments[$i + 1]
+                $versionSpecified = $true
+                $i++
+            } elseif ($arg -eq '--profile') {
+                if ($i + 1 -ge $ExtraArguments.Count) { throw $usage }
+                $requestedProfile = $ExtraArguments[$i + 1].ToLowerInvariant()
+                if ($requestedProfile -notin @('standard', 'commercial')) { throw $usage }
+                if ($profileSpecified -and $Profile -ne $requestedProfile) {
+                    throw "Conflicting profile arguments: $Profile vs $requestedProfile."
+                }
+                $Profile = $requestedProfile
+                $profileSpecified = $true
+                $i++
+            } elseif ($arg -eq '--standard') {
+                if ($profileSpecified -and $Profile -ne 'standard') {
+                    throw 'Conflicting profile arguments: --standard cannot be combined with commercial.'
+                }
+                $Profile = 'standard'
+                $profileSpecified = $true
+            } elseif ($arg -eq '--commercial') {
+                if ($profileSpecified -and $Profile -ne 'commercial') {
+                    throw 'Conflicting profile arguments: --commercial cannot be combined with standard.'
+                }
+                $Profile = 'commercial'
+                $profileSpecified = $true
+            } else {
+                throw $usage
+            }
+        }
+    }
+    $Profile = $Profile.ToLowerInvariant()
+    $isCommercial = ($Profile -eq 'commercial')
     $utf8 = [System.Text.UTF8Encoding]::new($false)
     $appPath = Join-Path $PWD 'otb_chess/version.py'
     $installerPath = Join-Path $PWD 'packaging/windows-installer.iss'
@@ -82,12 +137,15 @@ try {
         $metadataText = Replace-VersionField $metadataText "StringStruct\('$field', '[^']+'\)" "StringStruct('$field', '$Version')"
     }
     $outputPath = Join-Path $PWD "installer-output/OTBMaster3D-$Version-Setup.exe"
-    $optimizeEnabled = -not $NoOptimize
-    $obfuscateEnabled = -not $NoObfuscate
+    $optimizeEnabled = if ($isCommercial) { -not $NoOptimize } else { $false }
+    $obfuscateEnabled = if ($isCommercial) { -not $NoObfuscate } else { $false }
     Write-Host "Building OTBMaster3D $Version"
+    Write-Host "Build profile: $Profile $(if ($isCommercial) { '(obfuscated, optimized native Cython release)' } else { '(default: fast recompilation, pure-Python PYZ bundle)' })"
     Write-Host "Windows numeric version: $windowsVersion"
+    Write-Host "Native Cython: $(if ($isCommercial) { 'ON (compile otb_chess/ and otb_chess_core/ to .pyd)' } else { 'OFF (skipped for fast recompilation)' })"
     Write-Host "Optimization: $(if ($optimizeEnabled) { 'ON (/O2 /Ob3 /GL /Zc:inline /LTCG /OPT:ICF=5 + PyInstaller -OO)' } else { 'OFF' })"
     Write-Host "Obfuscation:  $(if ($obfuscateEnabled) { 'ON (AST strip + opaque C IDs + path scrub + CFG + /DEBUG:NONE + export audit)' } else { 'OFF' })"
+    Write-Host "Installer compression: $(if ($isCommercial) { 'lzma2 (solid, max size reduction)' } else { 'zip/1 (non-solid, fast packaging)' })"
     Write-Host "Installer: $outputPath"
     if ($DryRun) {
         Write-Host '[OK] Dry run: version fields validated; no files changed and no build started.' -ForegroundColor Green
@@ -103,28 +161,56 @@ try {
         [IO.File]::WriteAllText($installerPath, $installerText, $utf8)
         [IO.File]::WriteAllText($metadataPath, $metadataText, $utf8)
         Write-Host "[OK] Version files updated to $Version" -ForegroundColor Green
+        $previousProfile = $env:OTB_BUILD_PROFILE
+        $previousUseNative = $env:OTB_USE_NATIVE
         $previousRequireNative = $env:OTB_REQUIRE_NATIVE
         $previousOptimize = $env:OTB_BUILD_OPTIMIZE
         $previousObfuscate = $env:OTB_BUILD_OBFUSCATE
-        $env:OTB_REQUIRE_NATIVE = '1'
+        $env:OTB_BUILD_PROFILE = $Profile
+        $env:OTB_USE_NATIVE = if ($isCommercial) { '1' } else { '0' }
+        $env:OTB_REQUIRE_NATIVE = if ($isCommercial) { '1' } else { '0' }
         $env:OTB_BUILD_OPTIMIZE = if ($optimizeEnabled) { '1' } else { '0' }
         $env:OTB_BUILD_OBFUSCATE = if ($obfuscateEnabled) { '1' } else { '0' }
         try {
             Invoke-BuildStep 'Stockfish setup' $Python @('tools/install_stockfish.py')
             Invoke-BuildStep 'Fairy-Stockfish setup' $Python @('tools/install_fairy_stockfish.py')
             Invoke-BuildStep 'Rodent IV setup' $Python @('tools/install_rodent.py', '--ensure')
-            Invoke-BuildStep 'Native GLFW build' $Python @('tools/build_native_runtime.py')
-            Invoke-BuildStep 'Icon build' $Python @('tools/build_icon.py')
-            $nativeArgs = @(
-                'tools/compile_native_modules.py',
-                '--clean',
-                $(if ($optimizeEnabled) { '--optimize' } else { '--no-optimize' }),
-                $(if ($obfuscateEnabled) { '--obfuscate' } else { '--no-obfuscate' })
-            )
-            Invoke-BuildStep 'Native module compilation' $Python $nativeArgs
-            Invoke-BuildStep 'Application build' $Python @('-m', 'PyInstaller', '--noconfirm', '--clean', 'packaging/windows-folder.spec')
+            $glfwArgs = if ($isCommercial) { @('tools/build_native_runtime.py') } else { @('tools/build_native_runtime.py', '--ensure') }
+            Invoke-BuildStep 'Native GLFW build' $Python $glfwArgs
+            $iconArgs = if ($isCommercial) { @('tools/build_icon.py') } else { @('tools/build_icon.py', '--ensure') }
+            Invoke-BuildStep 'Icon build' $Python $iconArgs
+            if ($isCommercial) {
+                $nativeArgs = @(
+                    'tools/compile_native_modules.py',
+                    '--clean',
+                    $(if ($optimizeEnabled) { '--optimize' } else { '--no-optimize' }),
+                    $(if ($obfuscateEnabled) { '--obfuscate' } else { '--no-obfuscate' })
+                )
+                Invoke-BuildStep 'Native module compilation' $Python $nativeArgs
+            } else {
+                Write-Host '[SKIP] Native module compilation (standard profile: fast pure-Python PYZ bundle)' -ForegroundColor Yellow
+            }
+            $pyiWorkDir = Join-Path $PWD 'build/windows-folder'
+            $pyiMarker = Join-Path $pyiWorkDir '.build-profile'
+            $lastProfile = if (Test-Path -LiteralPath $pyiMarker -PathType Leaf) {
+                ([IO.File]::ReadAllText($pyiMarker, $utf8)).Trim()
+            } else {
+                ''
+            }
+            $useCleanPyInstaller = $isCommercial -or ($lastProfile -ne 'standard')
+            $pyiArgs = @('-m', 'PyInstaller', '--noconfirm')
+            if ($useCleanPyInstaller) {
+                $pyiArgs += '--clean'
+            }
+            $pyiArgs += 'packaging/windows-folder.spec'
+            Invoke-BuildStep 'Application build' $Python $pyiArgs
+            if (Test-Path -LiteralPath $pyiWorkDir -PathType Container) {
+                [IO.File]::WriteAllText($pyiMarker, $Profile, $utf8)
+            }
         } finally {
             foreach ($pair in @(
+                @('OTB_BUILD_PROFILE', $previousProfile),
+                @('OTB_USE_NATIVE', $previousUseNative),
                 @('OTB_REQUIRE_NATIVE', $previousRequireNative),
                 @('OTB_BUILD_OPTIMIZE', $previousOptimize),
                 @('OTB_BUILD_OBFUSCATE', $previousObfuscate)
@@ -136,11 +222,11 @@ try {
                 }
             }
         }
-        Invoke-BuildStep 'Commercial EULA and licence staging' $Python @('tools/prepare_installer_payload.py')
+        Invoke-BuildStep 'Commercial EULA and licence staging' $Python @('tools/prepare_installer_payload.py', '--profile', $Profile)
         Invoke-BuildStep 'External runtime policy check' $Python @('tools/check_external_runtime.py', 'dist/OTBMaster3D')
-        Invoke-BuildStep 'Distribution payload audit' $Python @('tools/audit_dist.py', 'dist/OTBMaster3D')
+        Invoke-BuildStep 'Distribution payload audit' $Python @('tools/audit_dist.py', '--profile', $Profile, 'dist/OTBMaster3D')
         Invoke-BuildStep 'Frozen smoke test' $Python @('tools/run_frozen_smoke.py', 'dist/OTBMaster3D')
-        Invoke-BuildStep 'Installer compilation' $Compiler @('packaging/windows-installer.iss')
+        Invoke-BuildStep 'Installer compilation' $Compiler @("/DBuildProfile=$Profile", 'packaging/windows-installer.iss')
         if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
             throw "Compiler completed but the installer was not found: $outputPath"
         }

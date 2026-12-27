@@ -48,6 +48,7 @@ def main(argv=None) -> int:
     report = run_frozen_smoke(args.folder, timeout=args.timeout)
     print(
         f"PASS: Frozen smoke test passed for v{report.get('version')} "
+        f"[{report.get('build_profile', 'commercial')}] "
         f"(native .pyd: {report.get('native_pyd_count')}, "
         f"3D={report.get('framebuffer_3d')}, 2D={report.get('framebuffer_2d')}, "
         f"puzzles={report.get('puzzles_total')}, "

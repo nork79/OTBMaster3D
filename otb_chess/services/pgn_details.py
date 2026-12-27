@@ -3,16 +3,33 @@ from datetime import date
 import re
 
 FIELDS = ('Event', 'Site', 'Date', 'White', 'Black', 'Round')
+DEFAULT_EVENT_NAMES = frozenset(('Casual game', 'Casual Game', 'Rated game', 'Rated Game'))
+
+
+def _is_rated_game(game, *, has_engine: bool) -> bool:
+    if getattr(game, 'game_started', False) or getattr(game, 'game_over', False):
+        return bool(getattr(game, '_ranked_game_active', False))
+    return bool(
+        getattr(game, '_ranked_game_active', False)
+        or (getattr(game, 'ranked_play', False) and has_engine)
+    )
 
 
 def defaults(game, *, include_ratings=False):
     cfg = getattr(game, 'cfg', {})
     player = cfg.get('player_name', '') or '?'
-    fields = dict(Event='Casual game', Site='?', Date=date.today().strftime('%Y.%m.%d'),
-                  White=player, Black='?', Round='?')
     manager = getattr(game, 'engine_manager', None)
     side = getattr(game, 'engine_side', None)
-    if side is not None and getattr(game, 'engine_enabled', True) and manager and manager.engine is not None:
+    has_engine = bool(
+        side is not None
+        and getattr(game, 'engine_enabled', True)
+        and manager
+        and manager.engine is not None
+    )
+    event = 'Rated Game' if _is_rated_game(game, has_engine=has_engine) else 'Casual Game'
+    fields = dict(Event=event, Site='?', Date=date.today().strftime('%Y.%m.%d'),
+                  White=player, Black='?', Round='?')
+    if has_engine:
         config = getattr(manager, 'loaded_configuration', None)
         config = config if isinstance(config, dict) else {}
         identity = getattr(manager.engine, 'id', {})

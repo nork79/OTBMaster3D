@@ -650,6 +650,50 @@ class EngineAnalysisTests(unittest.TestCase):
         self.assertEqual(rp.stack.currentIndex(), 1)
         self.assertFalse(rp.live_progress_widget.isVisible())
 
+    def test_manual_review_and_resign_keep_movelist_brilliant_synced_with_panel(self):
+        from otb_chess.chess_backend.position import ChessPosition
+
+        w, g = self.window, self.game
+        g.start_game()
+        with patch.object(g, 'play_game_sound'):
+            for uci in ('e2e4', 'e7e5', 'd1h5', 'b8c6', 'h5f7'):
+                mv = chess.Move.from_uci(uci)
+                self.assertTrue(g.try_move(mv.from_square, mv.to_square))
+        self.assertFalse(g.game_over)
+
+        root_fen = g.history_board().root().fen()
+        pos = ChessPosition(root_fen)
+        keys = [(root_fen, pos.moves)]
+        owned_moves = []
+        for mv in g.history_board().move_stack:
+            owned = rules.owned_move(mv)
+            owned_moves.append(owned)
+            pos.apply(owned)
+            keys.append((root_fen, pos.moves))
+
+        w._record_stockfish_score(
+            keys[4], EngineScore(centipawns=250), 16,
+            best_move=owned_moves[4], second_best_score=EngineScore(centipawns=0), has_multipv=True,
+        )
+        w._record_stockfish_score(keys[5], EngineScore(centipawns=250), 16, has_multipv=True)
+
+        # Manual review on an in-progress game must annotate the move list to match the Review panel count
+        with patch.object(g.game_review_evaluator, 'request_game'):
+            w.start_manual_game_review()
+        _, wl, bl = w.review_panel.quality_rows['brilliant']
+        self.assertEqual(wl.text(), '1')
+        self.assertEqual(bl.text(), '0')
+        self.assertEqual(w.moves.item(2, 1).text(), 'Qxf7+ !!')
+
+        # Resigning with pre-cached scores must also immediately show annotations in the move list
+        w._manual_review_signature = None
+        w.refresh_moves()
+        self.assertEqual(w.moves.item(2, 1).text(), 'Qxf7+')
+        with patch.object(g, 'play_game_sound'):
+            g.resign(chess.BLACK)
+        self.assertEqual(w.moves.item(2, 1).text(), 'Qxf7+ !!')
+        self.assertEqual(w.review_panel.quality_rows['brilliant'][1].text(), '1')
+
     def test_game_review_disabled_row_has_no_etched_font_doubling(self):
         from PySide6.QtWidgets import QStyle
         from otb_chess.core.game_summary import GameSummary, PlayerSummary
@@ -1330,3 +1374,233 @@ class EngineAnalysisTests(unittest.TestCase):
                 g.navigate_to_ply(ply)
                 w.tick()
             sac_mock.assert_not_called()
+
+    def test_drawn_endgame_tail_keeps_turning_point_save_and_suppresses_routine_greats(self):
+        from otb_chess.chess_backend.position import ChessPosition
+        from otb_chess.core.documents import read_pgn
+        w, g = self.window, self.game
+        pgn = (
+            '[Event "Drawn Endgame"]\n'
+            '[SetUp "1"]\n'
+            '[FEN "5K2/4RP2/8/5k2/5P2/2r5/8/8 w - - 2 90"]\n'
+            '[Result "1/2-1/2"]\n\n'
+            '90. Ke8 Rc8+ 91. Kd7 Ra8 92. Re8 Ra7+ 93. Kd8 Ra8+ 94. Ke7 Ra7+ '
+            '95. Kf8 Kf6 96. Kg8 Rxf7 97. Rf8 Rxf8+ 98. Kxf8 Ke6 99. Kg7 Kf5 '
+            '100. Kh6 Kf6 101. Kh5 Kf7 102. Kg5 Kg7 103. f5 Kf7 104. f6 Kf8 '
+            '105. Kg6 Kg8 106. Kf5 Kf8 107. Ke6 Ke8 1/2-1/2\n'
+        )
+        doc = read_pgn(pgn)[0]
+        g.load_document(doc.history, doc)
+        g.game_over = True
+
+        root_fen = doc.history.root_fen
+        pos = ChessPosition(root_fen)
+        keys = [(root_fen, pos.moves)]
+        moves_list = []
+        for mv in doc.history.moves:
+            owned = rules.owned_move(mv)
+            moves_list.append(owned)
+            pos.apply(owned)
+            keys.append((root_fen, pos.moves))
+
+        # Ply 1 (90. Ke8): White misses +8.36 win (best Kg8) -> +0.10
+        # Ply 2 (90... Rc8+): Black finds ONLY saving move (+0.10 -> 0.00, 2nd +61.18) -> GREAT (!)
+        # Plies 3..36 (drawn R+2P vs R -> R+P vs R -> K+P vs K): every Black move has 0.00 vs +70.00 -> NO (!)
+        for idx, key in enumerate(keys):
+            if idx == 0:
+                score = EngineScore(centipawns=836)
+                best = rules.owned_move(chess.Move.from_uci("f8g8"))
+                second = EngineScore(centipawns=822)
+            elif idx == 1:
+                score = EngineScore(centipawns=10)
+                best = moves_list[1]  # 90... Rc8+
+                second = EngineScore(centipawns=6118)
+            elif idx < len(moves_list):
+                score = EngineScore(centipawns=0)
+                best = moves_list[idx]
+                second = EngineScore(centipawns=7000) if idx % 2 == 1 else EngineScore(centipawns=0)
+            else:
+                score = EngineScore(centipawns=0)
+                best = None
+                second = None
+            w._record_stockfish_score(
+                key, score, 16, best_move=best, second_best_score=second, has_multipv=True,
+            )
+
+        w.refresh_moves()
+        summary = w._game_summary
+        self.assertIsNotNone(summary)
+        # 90. Ke8 is a Miss (✖), 90... Rc8+ is the sole Great move (!); all drawn-endgame follow-ups are clean
+        self.assertEqual(w.moves.item(0, 1).text(), "Ke8 ✖")
+        self.assertEqual(w.moves.item(0, 2).text(), "Rc8+ !")
+        self.assertEqual(summary.white.great, 0)
+        self.assertEqual(summary.black.great, 1)
+        self.assertEqual(summary.black.plies_by_symbol["!"], (2,))
+        # Verify none of 92... Ra7+, 95... Kf6, 96... Rxf7, 97... Rxf8+, 99... Kf5, 105... Kg8, 107... Ke8 got !
+        for row_idx in range(1, w.moves.rowCount()):
+            b_item = w.moves.item(row_idx, 2)
+            if b_item is not None:
+                self.assertNotIn("!", b_item.text(), f"Unexpected ! on row {row_idx}: {b_item.text()}")
+
+    def test_copying_engine_variation_on_board_highlights_and_reloads_on_deviation(self):
+        from PySide6.QtGui import QColor
+        w, g = self.window, self.game
+        g.start_game()
+        g.clock_paused = True
+
+        source = g.board.fen()
+        evals = (
+            self.line(('e2e4', 'e7e5', 'g1f3', 'b8c6'), score=35),
+            self.line(('e2e4', 'e7e5', 'f1c4', 'g8f6'), score=25),
+        )
+        mock_engine = Mock()
+        def fake_analyse(history, **_kwargs):
+            if not history.moves:
+                return (
+                    EngineEvaluation(
+                        history.final_fen, EngineScore(centipawns=35), 18,
+                        pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('e2e4', 'e7e5', 'g1f3', 'b8c6')),
+                    ),
+                    EngineEvaluation(
+                        history.final_fen, EngineScore(centipawns=25), 18,
+                        pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('e2e4', 'e7e5', 'f1c4', 'g8f6')),
+                    ),
+                )
+            return (
+                EngineEvaluation(
+                    history.final_fen, EngineScore(centipawns=-10), 14,
+                    pv=tuple(rules.owned_move(chess.Move.from_uci(m)) for m in ('e5d4', 'f3d4')),
+                ),
+            )
+        mock_engine.analyse_variations.side_effect = fake_analyse
+        g.analysis_engine = mock_engine
+
+        # Case 1: analysis_enabled = True, Engine panel visible
+        w.toggle_analysis(True, open_window=True)
+        g.analysis_stamp = time.perf_counter() - 5.0
+        w.tick()
+        deadline = time.monotonic() + 2
+        while g.analysis_busy and time.monotonic() < deadline:
+            QTest.qWait(10)
+        w.tick()
+        panel = w.engine_panel
+        self.assertTrue(panel.isVisible())
+        original_metrics = w.engine_metrics.text()
+        original_lines_text = panel.line_view.toPlainText()
+        original_best_text = panel.best_view.toPlainText()
+        self.assertIn('1. e4 e5 2. Nf3 Nc6', original_lines_text)
+        self.assertIn('1. e4 e5 2. Bc4 Nf6', original_lines_text)
+        baseline_calls = mock_engine.analyse_variations.call_count
+
+        # Play 1. e4 and 1... e5 directly on the board
+        with patch.object(g, 'play_game_sound'):
+            self.assertTrue(g.try_move(chess.E2, chess.E4))
+            self.assertTrue(g.try_move(chess.E7, chess.E5))
+        g.analysis_stamp = time.perf_counter() - 5.0
+        w.tick()
+        QTest.qWait(30)
+
+        self.assertTrue(panel.is_following_variation())
+        self.assertEqual(mock_engine.analyse_variations.call_count, baseline_calls)
+        self.assertEqual(panel.line_view.toPlainText(), original_lines_text)
+        self.assertEqual(panel.best_view.toPlainText(), original_best_text)
+        self.assertEqual(w.engine_metrics.text(), original_metrics)
+
+        # Both matching lines have ply 1 (e4, soft amber) and ply 2 (e5, solid #d5944a) highlighted
+        sels = panel.line_view.extraSelections()
+        self.assertEqual(len(sels), 4)
+        self.assertEqual([s.cursor.selectedText() for s in sels], ['e4', 'e5', 'e4', 'e5'])
+        self.assertEqual(sels[0].format.background().color(), QColor(213, 148, 74, 90))
+        self.assertEqual(sels[1].format.background().color(), QColor('#d5944a'))
+        self.assertEqual(sels[1].format.foreground().color(), QColor('#161a20'))
+
+        # Click a move in the Engine panel mid-follow to preview, then Return to follow-along
+        panel.select_line(0)
+        g.step_variation(3)
+        panel.refresh_preview()
+        self.assertIsNotNone(g.variation_preview)
+        self.assertEqual(g.preview_board.peek().uci(), 'g1f3')
+        panel.return_to_current()
+        self.assertIsNone(g.variation_preview)
+        self.assertEqual(g.board.peek().uci(), 'e7e5')
+        self.assertTrue(panel.is_following_variation())
+        self.assertEqual(len(panel.line_view.extraSelections()), 4)
+        self.assertTrue(g.analysis_enabled)
+
+        # Play 2. Bc4 -> narrows highlighting to only line 2 (3 highlighted moves) without re-analysing
+        with patch.object(g, 'play_game_sound'):
+            self.assertTrue(g.try_move(chess.F1, chess.C4))
+        g.analysis_stamp = time.perf_counter() - 5.0
+        w.tick()
+        QTest.qWait(30)
+        self.assertEqual(mock_engine.analyse_variations.call_count, baseline_calls)
+        sels = panel.line_view.extraSelections()
+        self.assertEqual([s.cursor.selectedText() for s in sels], ['e4', 'e5', 'Bc4'])
+        self.assertEqual(sels[-1].format.background().color(), QColor('#d5944a'))
+
+        # Step back via < to ply 2 (e5), then to anchor (ply 0) -> lines preserved, highlights cleared at anchor
+        w.navigate_history('<')
+        w.tick()
+        self.assertEqual([s.cursor.selectedText() for s in panel.line_view.extraSelections()], ['e4', 'e5', 'e4', 'e5'])
+        w.navigate_history('<')
+        w.navigate_history('<')
+        w.tick()
+        self.assertFalse(panel.is_following_variation())
+        self.assertTrue(panel.is_preserving_variations())
+        self.assertEqual(panel.line_view.extraSelections(), [])
+        self.assertEqual(panel.line_view.toPlainText(), original_lines_text)
+
+        # Copy 1. e4 e5 again, then deviate with 2. d4 -> clears old lines & triggers fresh analysis
+        with patch.object(g, 'play_game_sound'):
+            self.assertTrue(g.try_move(chess.E2, chess.E4))
+            self.assertTrue(g.try_move(chess.E7, chess.E5))
+            self.assertTrue(g.try_move(chess.D2, chess.D4))
+        w.tick()
+        deadline = time.monotonic() + 2
+        while g.analysis_busy and time.monotonic() < deadline:
+            QTest.qWait(10)
+        w.tick()
+        self.assertFalse(panel.is_following_variation())
+        self.assertFalse(panel.is_preserving_variations())
+        self.assertGreater(mock_engine.analyse_variations.call_count, baseline_calls)
+        self.assertIn('2... exd4', panel.line_view.toPlainText())
+        self.assertNotIn('2. Bc4', panel.line_view.toPlainText())
+
+        # Case 2: analysis_enabled = False ("Analysis paused") with visible variations
+        w.toggle_analysis(False)
+        g.analysis_engine = mock_engine
+        g.reset_board()
+        g.start_game()
+        g.clock_paused = True
+        w.open_engine_analysis()
+        source2 = g.board.fen()
+        evals2 = (
+            self.line(('e2e4', 'e7e5', 'g1f3', 'b8c6'), score=35),
+            self.line(('e2e4', 'e7e5', 'f1c4', 'g8f6'), score=25),
+        )
+        w.show_engine_info(source2, evals2)
+        w.tick()
+        paused_calls = mock_engine.analyse_variations.call_count
+
+        with patch.object(g, 'play_game_sound'):
+            self.assertTrue(g.try_move(chess.E2, chess.E4))
+            self.assertTrue(g.try_move(chess.E7, chess.E5))
+        w.tick()
+        QTest.qWait(30)
+        self.assertFalse(g.analysis_enabled)
+        self.assertTrue(panel.is_following_variation())
+        self.assertEqual(mock_engine.analyse_variations.call_count, paused_calls)
+        self.assertEqual([s.cursor.selectedText() for s in panel.line_view.extraSelections()], ['e4', 'e5', 'e4', 'e5'])
+
+        # Deviating with 2. d4 while paused runs a one-shot reload and keeps analysis_enabled = False
+        with patch.object(g, 'play_game_sound'):
+            self.assertTrue(g.try_move(chess.D2, chess.D4))
+        w.tick()
+        deadline = time.monotonic() + 2
+        while g.analysis_busy and time.monotonic() < deadline:
+            QTest.qWait(10)
+        w.tick()
+        self.assertFalse(g.analysis_enabled)
+        self.assertEqual(mock_engine.analyse_variations.call_count, paused_calls + 1)
+        self.assertIn('2... exd4', panel.line_view.toPlainText())
+        self.assertNotIn('2. Bc4', panel.line_view.toPlainText())

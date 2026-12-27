@@ -29,19 +29,32 @@ Native build prerequisites:
 - **Inno Setup 6.4.3+** (`ISCC.exe`).
 - **MinGW-w64 `g++`** (needed only when building Rodent IV on a fresh checkout; already-verified `engines/rodent-iv` installations are reused after `tools/verify_bundled_engines.py` passes).
 
-Run the complete native commercial build from the repository root:
+Run a **standard** (default, fast recompilation) build from the repository root:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.5
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.5.4
+```
+
+Run a **commercial** (obfuscated, optimized, hardened native Cython release) build by passing `-Commercial` (or `-Profile commercial`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.5.4 -Commercial
 ```
 
 Or specify explicit Python / Inno Setup paths:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.4.5 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build_installer.ps1 -Version 2.5.4 -Python .\.venv-test\Scripts\python.exe -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-Optimization and obfuscation are **enabled by default** on every build (pass `-NoOptimize` or `-NoObfuscate` only for local diagnostics). Add `-DryRun` to validate version parsing and display output paths without modifying files or compiling binaries. When `-Version` is omitted, `tools/build_installer.ps1` reads the version from `otb_chess/version.py` and keeps `packaging/version-info.txt` and `packaging/windows-installer.iss` synchronized.
+### Build Profiles
+
+| Profile | Flag | Purpose | Pipeline Differences |
+|---|---|---|---|
+| **Standard** *(default)* | *(none)*, `-Standard`, or `-Profile standard` | Fast local recompilation & iteration | Reuses verified GLFW 3.4 & icon (`--ensure`), skips Cython native compilation (pure-Python `PYZ`, `optimize=0`), caches PyInstaller work dir across consecutive standard builds, Inno Setup `Compression=zip/1` (`SolidCompression=no`). |
+| **Commercial** | `-Commercial` or `-Profile commercial` | Obfuscated, optimized, hardened release | Rebuilds GLFW 3.4 & icon, runs full Cython AST-strip + opaque `mNNN.c` + path-scrub + MSVC `/O2 /Ob3 /GL /LTCG /guard:cf`, PyInstaller `--clean` (`optimize=2` / `-OO`), fail-closed `.pyd` & `PYZ` leak audit, Inno Setup `Compression=lzma2` (`SolidCompression=yes`). |
+
+In the `commercial` profile, optimization and obfuscation are enabled by default (pass `-NoOptimize` or `-NoObfuscate` only for local diagnostics). Add `-DryRun` to validate version parsing and display output paths without modifying files or compiling binaries. When `-Version` is omitted, `tools/build_installer.ps1` reads the version from `otb_chess/version.py` and keeps `packaging/version-info.txt` and `packaging/windows-installer.iss` synchronized.
 
 ### Pipeline Stages
 

@@ -400,6 +400,9 @@ class GameReviewPanel(QWidget):
         self.acpl_label = QLabel("Avg centipawn loss: — vs —")
         self.acpl_label.setObjectName("hint")
         self.acpl_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.acpl_label.setToolTip(
+            "Unweighted average centipawn loss across all moves (evaluations clamped to ±10.00)."
+        )
         body_layout.addWidget(self.acpl_label)
         body_layout.addStretch(1)
 

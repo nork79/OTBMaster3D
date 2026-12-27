@@ -311,10 +311,21 @@ def load_obj(path):
     return mesh
 
 
+_DEFAULT_PIECE_HEIGHTS = {
+    chess.PAWN: 0.88,
+    chess.KNIGHT: 1.18,
+    chess.BISHOP: 1.32,
+    chess.ROOK: 1.05,
+    chess.QUEEN: 1.40,
+    chess.KING: 1.56,
+}
+
+
 class PieceRenderer:
     def __init__(self):
         self.cache = {}
         self._has_accent = {}
+        self._heights = {}
 
     def prepare(self, spec):
         cache_key = self.cache_key(spec)
@@ -349,9 +360,11 @@ class PieceRenderer:
             geometry = [build_piece(spec.style,pt) for pt in chess.PIECE_TYPES]
         lists = []
         accent_flags = []
+        heights = []
         try:
             for body,accent in geometry:
                 accent_flags.append(bool(accent))
+                heights.append(max((p[1] for _, p in body), default=1.0))
                 for mesh in (body,accent):
                     display_list = gl.glGenLists(1)
                     if not display_list:
@@ -366,6 +379,7 @@ class PieceRenderer:
                     gl.glEndList()
             self.cache[cache_key] = tuple(lists)
             self._has_accent[cache_key] = tuple(accent_flags)
+            self._heights[cache_key] = tuple(heights)
         except Exception:
             for display_list in lists:
                 gl.glDeleteLists(display_list,1)
@@ -395,6 +409,12 @@ class PieceRenderer:
             gl.glCallList(accent)
         gl.glPopMatrix()
 
+    def piece_height(self, spec, piece_type) -> float:
+        heights = self._heights.get(self.cache_key(spec))
+        if heights is not None and 1 <= piece_type <= len(heights):
+            return heights[piece_type - 1]
+        return _DEFAULT_PIECE_HEIGHTS.get(piece_type, 1.0)
+
     @staticmethod
     def cache_key(spec):
         return (spec.style, str(spec.directory) if spec.directory else spec.key)
@@ -405,3 +425,4 @@ class PieceRenderer:
                 gl.glDeleteLists(display_list,1)
         self.cache.clear()
         self._has_accent.clear()
+        self._heights.clear()

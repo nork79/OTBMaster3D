@@ -29,7 +29,8 @@ class FrozenSmokeTests(unittest.TestCase):
         self.assertTrue(report["frozen"])
         self.assertTrue(report["window_closed"])
         self.assertEqual(report["event_loop_exit"], 0)
-        self.assertGreaterEqual(report["native_pyd_count"], 20)
+        if report.get("build_profile", "commercial") == "commercial":
+            self.assertGreaterEqual(report["native_pyd_count"], 20)
         self.assertEqual(
             sorted(report["engines"].keys()),
             ["fairy-stockfish-14", "rodent-iv", "stockfish-19"],

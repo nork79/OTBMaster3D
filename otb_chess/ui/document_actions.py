@@ -101,6 +101,8 @@ class DocumentActions:
                 if not self.confirm("Open game/position","Replace the current game? Save it first if you want to keep it."):
                     return False
             self.game.load_document(board,document)
+            if hasattr(self, "disable_ranked_play"):
+                self.disable_ranked_play()
             if document is not None:
                 hist_board = self.game.history_board()
                 self._loaded_history_sig = (
