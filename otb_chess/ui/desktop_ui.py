@@ -440,13 +440,6 @@ class MainWindow(
         game = self.menuBar().addMenu("Game")
         self.new_game_action = self.action(game, "New game…", self.open_new_game_dialog, "Ctrl+N")
         self.setup_position_action = self.action(game, "Setup Position…", self.setup_position)
-        self.ranked_play_action = self.action(
-            game,
-            "Rated Play",
-            self.toggle_ranked_play,
-            checkable=True,
-            checked=g.ranked_play,
-        )
         self.hustler_mode_action = self.action(
             game,
             "Hustler Mode (Experimental)",
@@ -728,11 +721,7 @@ class MainWindow(
         self.refresh_header_controls()
 
     def is_ranked_lock_active(self) -> bool:
-        g = self.game
-        online = g.online_session
-        if online is not None and online.active:
-            return False
-        return bool(getattr(g, "ranked_play", False) and not g.game_over)
+        return bool(self.game.is_rated_game_active())
 
     def is_fair_play_locked(self) -> bool:
         online = self.game.online_session
@@ -746,14 +735,11 @@ class MainWindow(
 
     def disable_ranked_play(self) -> bool:
         g = self.game
-        action_checked = bool(
-            hasattr(self, "ranked_play_action") and self.ranked_play_action.isChecked()
-        )
         was_ranked = bool(
             getattr(g, "ranked_play", False)
             or getattr(g, "_ranked_game_active", False)
             or getattr(self, "_ranked_lock_applied", False)
-            or action_checked
+            or (isinstance(getattr(g, "cfg", None), dict) and g.cfg.get("ranked_play", False))
         )
         if not was_ranked:
             return False
@@ -761,10 +747,13 @@ class MainWindow(
         g._ranked_game_active = False
         if isinstance(getattr(g, "cfg", None), dict):
             g.cfg["ranked_play"] = False
-        if hasattr(self, "ranked_play_action"):
-            self.ranked_play_action.blockSignals(True)
-            self.ranked_play_action.setChecked(False)
-            self.ranked_play_action.blockSignals(False)
+        if (
+            getattr(g, "_pgn_document", None) is not None
+            and not getattr(g, "_pgn_user_edited", False)
+            and not getattr(g, "_pgn_imported", False)
+            and g.game_details().get("Event") == "Rated Game"
+        ):
+            g.set_game_details({**g.game_details(), "Event": "Casual Game"})
         if hasattr(g, "sync_hustler_mode"):
             g.sync_hustler_mode()
         if hasattr(g, "persist"):
@@ -789,70 +778,23 @@ class MainWindow(
             clock_summary_text = f"{g.time_control_var.get()}  ·  {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}"
         if g.effective_hustler_mode():
             clock_summary_text += "  ·  Hustler Mode"
-        elif getattr(g, "ranked_play", False) and not online_active:
+        elif getattr(g, "_ranked_game_active", False) and not online_active:
             clock_summary_text += "  ·  Rated Play"
         if clock_summary_text != getattr(self, "_last_clock_summary", None):
             self._last_clock_summary = clock_summary_text
             self.clock_summary.setText(clock_summary_text)
-
-    def toggle_ranked_play(self, checked):
-        g = self.game
-        online_active = g.online_session is not None and g.online_session.active
-        if online_active:
-            self.ranked_play_action.blockSignals(True)
-            self.ranked_play_action.setChecked(bool(g.ranked_play))
-            self.ranked_play_action.blockSignals(False)
-            self.statusBar().showMessage("Rated Play cannot be changed during a live Lichess game.")
-            return
-        enabled = bool(checked)
-        g.ranked_play = enabled
-        g.cfg["ranked_play"] = enabled
-        if enabled:
-            if not g.engine_enabled:
-                g.engine_enabled = True
-                g.cfg["engine_enabled"] = True
-            if g.engine_side_var.get() == "None" and g.engine_manager.engine is not None:
-                g.engine_side_var.set("Black")
-                g.engine_side = chess.BLACK
-            if g.game_started and not g.game_over and g.history_board().move_stack:
-                g._ranked_game_active = False
-                g.result_text = "Rated Play enabled — applies to your next new game vs an engine."
-                self.statusBar().showMessage(g.result_text)
-        else:
-            g._ranked_game_active = False
-            if (
-                g._pgn_document is not None
-                and not getattr(g, "_pgn_user_edited", False)
-                and not getattr(g, "_pgn_imported", False)
-                and g.game_details().get("Event") == "Rated Game"
-            ):
-                g.set_game_details({**g.game_details(), "Event": "Casual Game"})
-        g.sync_hustler_mode()
-        g.persist()
-        self._sync_ranked_fair_play_lock()
-        self.refresh_game_actions()
-        self.refresh_navigation()
-        self.refresh_clock_summary()
-        self.refresh_moves()
-        self.refresh_position_evaluation()
-        self.board_widget.update()
 
     def _sync_ranked_fair_play_lock(self):
         g = self.game
         online_active = g.online_session is not None and g.online_session.active
         if online_active:
             return
-        ranked_on = bool(getattr(g, "ranked_play", False))
-        if hasattr(self, "ranked_play_action") and self.ranked_play_action.isChecked() != ranked_on:
-            self.ranked_play_action.blockSignals(True)
-            self.ranked_play_action.setChecked(ranked_on)
-            self.ranked_play_action.blockSignals(False)
-        if hasattr(self, "hustler_mode_action"):
-            self.hustler_mode_action.setEnabled(not ranked_on)
-            self.hustler_mode_action.blockSignals(True)
-            self.hustler_mode_action.setChecked(False if ranked_on else g.hustler_mode)
-            self.hustler_mode_action.blockSignals(False)
         should_lock = self.is_ranked_lock_active()
+        if hasattr(self, "hustler_mode_action"):
+            self.hustler_mode_action.setEnabled(not should_lock)
+            self.hustler_mode_action.blockSignals(True)
+            self.hustler_mode_action.setChecked(False if should_lock else g.hustler_mode)
+            self.hustler_mode_action.blockSignals(False)
         if should_lock == getattr(self, "_ranked_lock_applied", False):
             return
         if should_lock:
@@ -940,12 +882,14 @@ class MainWindow(
             self.hustler_mode_action.blockSignals(False)
             self.statusBar().showMessage("Hustler Mode is disabled during live Lichess games.")
             return
-        if getattr(g, "ranked_play", False):
+        if self.is_ranked_lock_active():
             self.hustler_mode_action.blockSignals(True)
             self.hustler_mode_action.setChecked(False)
             self.hustler_mode_action.blockSignals(False)
             self.statusBar().showMessage("Hustler Mode is disabled during Rated Play.")
             return
+        if bool(checked):
+            self.disable_ranked_play()
         g.set_hustler_mode(bool(checked))
         self.last_fen = None
         self.refresh_game_actions()
@@ -1230,6 +1174,7 @@ class MainWindow(
             g.engine_var.set(path if ok else "")
             if not path or not ok:
                 g.engine_side = None
+                self.disable_ranked_play()
             g.persist()
             if ok and path and self.pending_difficulty is None and not self.new_game_pending and not online_active:
                 g.maybe_request_engine_move()
@@ -1252,7 +1197,7 @@ class MainWindow(
         self.refresh_game_actions()
         if online_active:
             play_text, play_enabled = "Online game active", False
-        elif getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over:
+        elif g.is_rated_game_active():
             play_text, play_enabled = "Rated game active", False
         else:
             has_moves = bool(g.history_board().move_stack)

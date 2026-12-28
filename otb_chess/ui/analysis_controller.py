@@ -224,7 +224,7 @@ class AnalysisController:
         has_vars = g.has_analysis_variations()
         var_tree = g.analysis_variations() if has_vars else None
         online_active = bool(g.online_session is not None and g.online_session.active)
-        ranked_live = bool(getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over)
+        ranked_live = bool(g.is_rated_game_active())
         if cur_ver is not None and hist_ver is not None:
             var_key = (
                 (var_tree.structure_version, var_tree.current.id, tuple(sorted(var_tree._forward.items())))
@@ -236,7 +236,7 @@ class AnalysisController:
                 g.engine_loading, self.new_game_pending,
                 g.game_started, g.game_over, g.clock_paused,
                 g._review_live is not None,
-                bool(getattr(g, "ranked_play", False)),
+                bool(getattr(g, "_ranked_game_active", False)),
                 online_active,
                 ranked_live,
                 var_key,

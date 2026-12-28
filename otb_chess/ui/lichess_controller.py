@@ -198,11 +198,11 @@ class LichessController:
                 "engine_panel_open": self.engine_toggle.isChecked(),
             }
         g.engine_enabled = False
+        g._ranked_game_active = False
+        g.ranked_play = False
         g.sync_hustler_mode()
         if hasattr(self, "hustler_mode_action"):
             self.hustler_mode_action.setEnabled(False)
-        if hasattr(self, "ranked_play_action"):
-            self.ranked_play_action.setEnabled(False)
         g.engine_manager.search_generation += 1
         if g.engine_manager.thinking:
             g.engine_manager.stop_search()
@@ -343,11 +343,6 @@ class LichessController:
             self.hustler_mode_action.blockSignals(True)
             self.hustler_mode_action.setChecked(self.game.hustler_mode)
             self.hustler_mode_action.blockSignals(False)
-        if hasattr(self, "ranked_play_action"):
-            self.ranked_play_action.setEnabled(True)
-            self.ranked_play_action.blockSignals(True)
-            self.ranked_play_action.setChecked(bool(getattr(self.game, "ranked_play", False)))
-            self.ranked_play_action.blockSignals(False)
         self.analysis_action.setEnabled(True)
         self.analysis_button.setEnabled(True)
         self.analysis_button.setText("Stop analysis" if self.game.analysis_enabled else "Start analysis")

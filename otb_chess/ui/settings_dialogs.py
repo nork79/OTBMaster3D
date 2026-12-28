@@ -341,7 +341,8 @@ class SettingsActions:
         book.setCurrentText(g.book_var.get())
         side = QComboBox()
         side.addItems(["None", "White", "Black"])
-        side.setCurrentText(g.engine_side_var.get())
+        initial_side = g.engine_side_var.get()
+        side.setCurrentText(initial_side)
 
         def browse(widget, folder, file_filter):
             path, _ = QFileDialog.getOpenFileName(dialog, "Choose file", str(folder), file_filter)
@@ -523,7 +524,13 @@ class SettingsActions:
             previous_difficulty = g.cfg.get("engine_difficulty", "custom")
             min_thinking.interpretText()
             g.cfg["engine_min_thinking_seconds"] = float(min_thinking.value())
-            g.engine_side_var.set(side.currentText())
+            chosen_side = side.currentText()
+            g.engine_side_var.set(chosen_side)
+            if chosen_side != initial_side:
+                g.cfg["engine_new_game_side"] = chosen_side
+                g.cfg["engine_side"] = chosen_side
+            if chosen_side == "None" or (presets.currentData() == "custom" and not engine.currentText().strip()):
+                self.disable_ranked_play()
             g.persist()
             if presets.currentData() == "personality":
                 rating.interpretText()

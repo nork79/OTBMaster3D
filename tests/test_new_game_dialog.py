@@ -501,6 +501,107 @@ class NewGameDialogTests(unittest.TestCase):
             if prev_style:
                 app.setStyle(prev_style)
 
+    def test_engine_side_persists_across_new_games_switch_sides_and_restarts(self):
+        self.win.game.engine_manager.engine = object()
+        for choice in ("White", "Black", "Random", "None"):
+            dlg = NewGameDialog(self.win)
+            try:
+                idx = dlg.side_combo.findData(choice)
+                self.assertGreaterEqual(idx, 0)
+                dlg.side_combo.setCurrentIndex(idx)
+                dlg._accept_engine_game()
+                self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+                cfg = dlg.engine_launch_config
+                self.assertEqual(cfg["engine_side_choice"], choice)
+            finally:
+                dlg.deleteLater()
+
+            with patch.object(self.win.game, "load_engine_path"):
+                self.win.apply_new_game_config(cfg)
+
+            self.assertEqual(self.win.game.cfg["engine_new_game_side"], choice)
+            self.assertEqual(settings.load_config()["engine_new_game_side"], choice)
+
+            # Switching sides in-game must not overwrite the New Game Engine Side preference
+            if choice in ("White", "Black"):
+                self.win.game.engine_manager.engine = object()
+                self.win.game.switch_sides()
+                self.assertEqual(self.win.game.cfg["engine_new_game_side"], choice)
+
+            dlg_reopen = NewGameDialog(self.win)
+            try:
+                self.assertEqual(dlg_reopen.side_combo.currentData(), choice)
+            finally:
+                dlg_reopen.deleteLater()
+
+        # Verify persistence across a fresh MainWindow instance
+        with patch.object(self.win.game, "load_engine_path"):
+            dlg = NewGameDialog(self.win)
+            try:
+                dlg.side_combo.setCurrentIndex(dlg.side_combo.findData("Random"))
+                dlg._accept_engine_game()
+                cfg = dlg.engine_launch_config
+            finally:
+                dlg.deleteLater()
+            self.win.apply_new_game_config(cfg)
+
+        fresh = MainWindow()
+        try:
+            fresh.timer.stop()
+            dlg_fresh = NewGameDialog(fresh)
+            try:
+                self.assertEqual(dlg_fresh.side_combo.currentData(), "Random")
+            finally:
+                dlg_fresh.deleteLater()
+        finally:
+            fresh.close()
+
+    def test_rated_checkbox_disabled_without_engine_and_pass_and_play_cannot_be_rated(self):
+        with patch("otb_chess.ui.new_game_dialog.discover_available_engines", return_value=[]):
+            self.win.game.engine_var.set("")
+            self.win.game.engine_manager.path = ""
+            self.win.game.cfg["ranked_play"] = True
+            dlg = NewGameDialog(self.win)
+            try:
+                self.assertFalse(dlg.ranked_checkbox.isEnabled())
+                self.assertFalse(dlg.ranked_checkbox.isChecked())
+                dlg.ranked_checkbox.setChecked(True)
+                self.assertFalse(dlg.ranked_checkbox.isChecked())
+            finally:
+                dlg.deleteLater()
+
+        # Passing ranked=True for Pass & Play must never start a rated game
+        self.win.apply_new_game_config({
+            "engine_path": "",
+            "engine_family": "",
+            "engine_side": "None",
+            "engine_side_choice": "None",
+            "strength_mode": "full",
+            "elo": None,
+            "rating": 3190,
+            "personality": "tal",
+            "book_mode": "personality",
+            "custom_book": "",
+            "time_control": "Blitz 3+2",
+            "custom_initial": 180.0,
+            "custom_increment": 2.0,
+            "clock_mode": "Online",
+            "ranked": True,
+        })
+        self.assertFalse(self.win.game.ranked_play)
+        self.assertFalse(self.win.game._ranked_game_active)
+        self.assertFalse(self.win.is_ranked_lock_active())
+
+        # Lichess tab rated checkbox remains independent and unaffected
+        self.win.lichess.token = "lip_test_token"
+        dlg2 = NewGameDialog(self.win, initial_tab="lichess")
+        try:
+            self.assertTrue(dlg2.lichess_rated_checkbox.isEnabled())
+            dlg2.lichess_rated_checkbox.setChecked(True)
+            self.assertTrue(dlg2.lichess_rated_checkbox.isChecked())
+        finally:
+            dlg2.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

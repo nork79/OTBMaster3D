@@ -188,6 +188,7 @@ def default_config():
         "engine_personality": "tal",
         "engine_book_mode": "personality",
         "engine_new_game_ratings": {},
+        "engine_new_game_side": "",
         "engine_defaults_applied": False,
         "clock_mode": "Online",
         "clock_binding": "Spacebar",
@@ -248,6 +249,10 @@ def load_config():
     config["local_elo_last_opponent"] = str(config.get("local_elo_last_opponent") or "")
     config["show_local_elo"] = bool(config.get("show_local_elo", True))
     config["ranked_play"] = bool(config.get("ranked_play", False))
+    raw_new_game_side = config.get("engine_new_game_side", "")
+    config["engine_new_game_side"] = (
+        raw_new_game_side if raw_new_game_side in ("Black", "White", "Random", "None") else ""
+    )
     if config.get("engine_path"):
         from otb_chess.services.engine import _is_unc_or_device_path, is_trusted_engine_path
         raw_ep = str(config["engine_path"]).strip()

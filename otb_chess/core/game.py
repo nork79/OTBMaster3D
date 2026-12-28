@@ -58,7 +58,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             glfw.make_context_current(self.window)
             glfw.swap_interval(1)
             setup_gl(WIDTH, HEIGHT)
-        self.ranked_play = bool(self.cfg.get("ranked_play", False))
+        self.ranked_play = False
         self._ranked_game_active = False
         self.hustler_mode = bool(self.cfg.get("hustler_mode", False))
         self.board = ChessPosition(hustler_mode=self.effective_hustler_mode()).legacy_board
@@ -226,8 +226,25 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             return self.premove_targets(self.selected)
         return self.position.legal_targets(self.selected)
 
+    def is_rated_game_active(self) -> bool:
+        if self.online_session is not None and self.online_session.active:
+            return False
+        if getattr(self, "_lichess_loaded_game", False):
+            return False
+        owner = getattr(self, "owner", None)
+        if owner is not None and getattr(owner, "puzzle_session", None) is not None:
+            return False
+        return bool(
+            getattr(self, "_ranked_game_active", False)
+            and self.game_started
+            and not self.game_over
+            and self.engine_enabled
+            and self.engine_side is not None
+            and self.engine_manager.engine is not None
+        )
+
     def effective_hustler_mode(self):
-        if getattr(self, "ranked_play", False):
+        if getattr(self, "_ranked_game_active", False):
             return False
         online_session = getattr(self, "online_session", None)
         if online_session is not None and online_session.active:
@@ -516,7 +533,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             return
         if self.game_over:
             return
-        if getattr(self, "_ranked_game_active", False) and self.game_started and not self.game_over:
+        if self.is_rated_game_active():
             self.result_text = "Switching sides is disabled during Rated Play."
             return
         self.return_to_live()
@@ -548,7 +565,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.result_text = "Sides switched - clocks paused"
 
     def takeback(self):
-        if getattr(self, "ranked_play", False) or getattr(self, "_ranked_game_active", False):
+        if getattr(self, "_ranked_game_active", False):
             self.result_text = "Takebacks are disabled in Rated Play."
             return
         self.return_to_live()
@@ -600,6 +617,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.game_started = False
         self.game_over = False
         self._local_elo_recorded = False
+        self.ranked_play = False
         self._ranked_game_active = False
         self.clock_paused = False
         self.awaiting_clock_press = False
@@ -616,27 +634,6 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         setup_details = (self.game_details() if self._pgn_document is not None
                          and not self.game_started and not self.game_over and not self.board.move_stack else None)
         was_user_edited = bool(setup_details is not None and getattr(self, "_pgn_user_edited", False))
-        starting_position = (
-            ChessPosition(starting_fen, hustler_mode=self.effective_hustler_mode())
-            if starting_fen is not None
-            else ChessPosition(hustler_mode=self.effective_hustler_mode())
-        )
-        if not starting_position.is_valid():
-            raise ValueError("The starting position is not valid")
-        is_custom_fen = (
-            starting_fen is not None
-            and starting_position.fen().split()[:4] != chess.STARTING_FEN.split()[:4]
-        )
-        if is_custom_fen and getattr(self, "ranked_play", False):
-            self.ranked_play = False
-            self.cfg["ranked_play"] = False
-            self.sync_hustler_mode()
-        self._review_live = self._pgn_document = None
-        self.clear_analysis_variations()
-        time_control = self.selected_time_control()
-        if time_control is None:
-            return
-
         requested_engine_side = {
             "None": None,
             "White": chess.WHITE,
@@ -645,6 +642,33 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         engine_unavailable = (
             requested_engine_side is not None and self.engine_manager.engine is None
         )
+        effective_engine_side = None if engine_unavailable else requested_engine_side
+        has_engine_opponent = bool(
+            self.engine_enabled
+            and effective_engine_side is not None
+            and self.engine_manager.engine is not None
+        )
+        can_be_rated = bool(
+            getattr(self, "ranked_play", False)
+            and starting_fen is None
+            and has_engine_opponent
+        )
+        starting_position = (
+            ChessPosition(starting_fen, hustler_mode=(False if can_be_rated else self.effective_hustler_mode()))
+            if starting_fen is not None
+            else ChessPosition(hustler_mode=(False if can_be_rated else self.effective_hustler_mode()))
+        )
+        if not starting_position.is_valid():
+            raise ValueError("The starting position is not valid")
+        self._review_live = self._pgn_document = None
+        self.clear_analysis_variations()
+        time_control = self.selected_time_control()
+        if time_control is None:
+            return
+
+        if not can_be_rated and getattr(self, "ranked_play", False):
+            self.ranked_play = False
+            self.cfg["ranked_play"] = False
         if engine_unavailable:
             requested_engine_side = None
             self.engine_side_var.set("None")
@@ -665,12 +689,8 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.game_started = True
         self.game_over = False
         self._local_elo_recorded = False
-        self._ranked_game_active = bool(
-            getattr(self, "ranked_play", False)
-            and starting_fen is None
-            and self.engine_enabled
-            and requested_engine_side is not None
-        )
+        self._ranked_game_active = can_be_rated
+        self.sync_hustler_mode()
         if engine_unavailable:
             self.result_text = (
                 f"Game started - {time_control.name}; no engine loaded, "
@@ -751,9 +771,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
     def set_engine_enabled(self, enabled):
         if self.online_session is not None and self.online_session.active and enabled:
             return
-        if not enabled and getattr(self, "ranked_play", False) and not (
-            self.online_session is not None and self.online_session.active
-        ):
+        if not enabled and self.is_rated_game_active():
             self.result_text = "Engine cannot be disabled in Rated Play."
             return
         enabled = bool(enabled)
@@ -762,6 +780,10 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.engine_enabled = enabled
         self._engine_resume_pending = enabled and self.engine_manager.thinking
         self.cfg["engine_enabled"] = enabled
+        if not enabled:
+            self.ranked_play = False
+            self._ranked_game_active = False
+            self.cfg["ranked_play"] = False
         self.engine_manager.search_generation += 1
         self.pending_engine_move = self.pending_engine_position = self.pending_engine_error = None
         if not enabled:

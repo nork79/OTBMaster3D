@@ -184,6 +184,9 @@ class SessionStore:
                 game.awaiting_clock_press = False
                 game.awaiting_clock_color = None
                 game.result_text = reason
+            if not game.game_over:
+                game._ranked_game_active = False
+                game.ranked_play = False
             game.clock_paused = True
             game._local_elo_recorded = bool(game.game_over)
             game.last_clock_tick = time.perf_counter()

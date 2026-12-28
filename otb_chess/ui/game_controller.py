@@ -25,7 +25,7 @@ class GameActions:
         if g.online_session is not None and g.online_session.active:
             g.result_text = "Setup Position is disabled during a live Lichess game."
             return
-        if getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over:
+        if g.is_rated_game_active():
             g.result_text = "Setup Position is disabled during an active Rated Play game."
             return
         if g.engine_loading or self.new_game_pending:
@@ -50,6 +50,10 @@ class GameActions:
                 g.load_document(dialog.board)
                 if hasattr(self, "disable_ranked_play"):
                     self.disable_ranked_play()
+                self.refresh_game_actions()
+                self.refresh_navigation()
+                if hasattr(self, "refresh_clock_summary"):
+                    self.refresh_clock_summary()
                 from otb_chess.bookmarks import capture_position
                 self.last_selected_bookmark = {
                     "type": "bookmark", "name": "Setup position",
@@ -92,16 +96,19 @@ class GameActions:
         g.clock_mode_var.set(cfg_data["clock_mode"])
         g.clock_mode = cfg_data["clock_mode"]
 
-        ranked = bool(cfg_data["ranked"])
+        side_str = cfg_data["engine_side"]
+        engine_path = str(cfg_data.get("engine_path") or "").strip()
+        ranked = bool(cfg_data.get("ranked", False)) and side_str != "None" and bool(engine_path)
         g.ranked_play = ranked
         g.cfg["ranked_play"] = ranked
-        if hasattr(self, "ranked_play_action"):
-            self.ranked_play_action.blockSignals(True)
-            self.ranked_play_action.setChecked(ranked)
-            self.ranked_play_action.blockSignals(False)
         g.sync_hustler_mode()
 
-        side_str = cfg_data["engine_side"]
+        side_choice = cfg_data.get("engine_side_choice")
+        if side_choice not in ("Black", "White", "Random", "None"):
+            side_choice = side_str
+        if side_choice in ("Black", "White", "Random", "None"):
+            g.cfg["engine_new_game_side"] = side_choice
+        g.cfg["engine_side"] = side_str
         g.engine_side_var.set(side_str)
         g.engine_side = (
             None if side_str == "None"
@@ -249,11 +256,11 @@ class GameActions:
         if board_stack is None:
             board_stack = getattr(g.board, "move_stack", ())
         in_check = (g.position.is_check() and not g.effective_hustler_mode()) if not g.game_over else False
-        ranked_play = bool(getattr(g, "ranked_play", False))
-        ranked_live = bool(getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over)
+        ranked_game = bool(getattr(g, "_ranked_game_active", False))
+        ranked_live = bool(g.is_rated_game_active())
         action_state = (
             online_active,
-            ranked_play,
+            ranked_game,
             ranked_live,
             human_color,
             bool(online and online.opponent_offered_draw),
@@ -284,7 +291,7 @@ class GameActions:
         takeback_label = (
             "Accept takeback request" if online_active and online.opponent_proposed_takeback
             else "Request takeback on Lichess" if online_active
-            else "Takebacks are disabled in Rated Play" if ranked_play
+            else "Takebacks are disabled in Rated Play" if ranked_game
             else "Take back one move"
         )
         history_len = len(g.history_board().move_stack)
@@ -294,7 +301,7 @@ class GameActions:
             else f"Resign {side}"
         )
         switch_label = "Switch sides and pause" if has_engine_player else "Flip board"
-        takeback_enabled = (not ranked_play) and bool(history_len) and (not online_active or not g.game_over)
+        takeback_enabled = (not ranked_game) and bool(history_len) and (not online_active or not g.game_over)
         for key, label in (("resign", resign_label), ("draw", draw_label),
                            ("takeback", takeback_label), ("switch_sides", switch_label)):
             button = self.clock_actions[key]
@@ -315,7 +322,7 @@ class GameActions:
         if hasattr(self, "reset_clock_action"):
             self.reset_clock_action.setEnabled(not online_active and not ranked_live)
         if hasattr(self, "engine_enabled_button"):
-            self.engine_enabled_button.setEnabled(not online_active and not ranked_play)
+            self.engine_enabled_button.setEnabled(not online_active and not ranked_live)
         reason = g.result_text
         if g.game_over:
             if reason.startswith('Draw -') or reason == 'Stalemate' or g._declared_result == '1/2-1/2':
@@ -348,7 +355,7 @@ class GameActions:
         g = self.game
         if g.online_session is not None and g.online_session.active:
             return False
-        if getattr(g, "_ranked_game_active", False) and g.game_started and not g.game_over:
+        if g.is_rated_game_active():
             return False
         if (g.engine_loading or getattr(self, "new_game_pending", False)
                 or getattr(self, "bookmark_pending", None) is not None):
@@ -405,7 +412,7 @@ class GameActions:
         if self.game.online_session is not None and self.game.online_session.active:
             self.game.result_text = "Cannot reset the board during an active Lichess game."
             return
-        if getattr(self.game, "_ranked_game_active", False) and self.game.game_started and not self.game.game_over:
+        if self.game.is_rated_game_active():
             self.game.result_text = "Cannot reset the board during an active Rated Play game."
             return
         if self.game.engine_manager.thinking or self.game.engine_loading:
@@ -417,9 +424,14 @@ class GameActions:
             self.game.last_engine_search = None
             self.game.engine_output = None
             self.game.reset_board()
+            if hasattr(self, "_sync_ranked_fair_play_lock"):
+                self._sync_ranked_fair_play_lock()
+            self.refresh_game_actions()
+            if hasattr(self, "refresh_clock_summary"):
+                self.refresh_clock_summary()
 
     def reset_clock(self):
-        if getattr(self.game, "_ranked_game_active", False) and self.game.game_started and not self.game.game_over:
+        if self.game.is_rated_game_active():
             self.game.result_text = "Cannot reset clocks during an active Rated Play game."
             return
         if self.confirm("Reset clock", "Reset both clocks to the selected time control?"):
@@ -589,14 +601,13 @@ class GameActions:
                 node = self.bookmark_panel.actions.collection.get(node["id"])
             except KeyError:
                 node = None
-        is_initial_reset = node is None
         if node is None:
             from otb_chess.bookmarks import capture_position
             node = {"type": "bookmark", "name": "Initial position",
                     "position": capture_position(chess.Board()), "facing": self.game.board_facing}
         self.open_bookmark(node, reset_clocks=True,
                            facing_override=self.game.board_facing,
-                           preserve_ranked=is_initial_reset)
+                           preserve_ranked=False)
 
     def open_bookmark(self, node, *, reset_clocks=False, facing_override=None, preserve_ranked=False):
         from otb_chess.services.bookmark_actions import validate_restore

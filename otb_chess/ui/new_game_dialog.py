@@ -440,7 +440,8 @@ class NewGameDialog(QDialog):
         self.side_combo.addItem("White", "White")
         self.side_combo.addItem("Random", "Random")
         self.side_combo.addItem("None (Pass & Play)", "None")
-        current_side = self.game.engine_side_var.get()
+        saved_side = self.game.cfg.get("engine_new_game_side")
+        current_side = saved_side if saved_side in ("Black", "White", "Random", "None") else self.game.engine_side_var.get()
         side_idx = self.side_combo.findData(current_side)
         if side_idx >= 0:
             self.side_combo.setCurrentIndex(side_idx)
@@ -572,7 +573,12 @@ class NewGameDialog(QDialog):
             "Rated Game (counts toward Local Elo)", palette=self._theme_palette()
         )
         self.ranked_checkbox.setObjectName("ngRankedCheckbox")
-        self.ranked_checkbox.setChecked(bool(getattr(self.game, "ranked_play", False)))
+        has_initial_engine = bool(str(self.engine_combo.currentData() or "").strip())
+        self.ranked_checkbox.setChecked(
+            bool(self.game.cfg.get("ranked_play", False))
+            and has_initial_engine
+            and self.side_combo.currentData() != "None"
+        )
 
         self.ranked_hint = QLabel(
             "Unchecked = Unrated (casual). Rated Play enforces fair play: disables engine analysis, "
@@ -616,6 +622,12 @@ class NewGameDialog(QDialog):
         self._sync_engine_ui()
 
     def _on_ranked_toggled(self, checked: bool):
+        if checked and not str(self.engine_combo.currentData() or "").strip():
+            self.ranked_checkbox.blockSignals(True)
+            self.ranked_checkbox.setChecked(False)
+            self.ranked_checkbox.blockSignals(False)
+            self._update_summary()
+            return
         if checked and self.side_combo.currentData() == "None":
             idx = self.side_combo.findData("Black")
             if idx >= 0:
@@ -710,9 +722,13 @@ class NewGameDialog(QDialog):
         self.rating_slider.blockSignals(False)
         self.rating_spin.blockSignals(False)
 
+        has_available_engine = bool(path)
         self.engine_combo.setEnabled(self.side_combo.currentData() != "None")
         self.rating_slider.setEnabled(has_engine)
         self.rating_spin.setEnabled(has_engine)
+        self.ranked_checkbox.setEnabled(has_available_engine)
+        if not has_available_engine and self.ranked_checkbox.isChecked():
+            self.ranked_checkbox.setChecked(False)
 
         self._update_strength_hint()
         self._sync_clock_visibility()
@@ -1159,6 +1175,7 @@ class NewGameDialog(QDialog):
             "engine_path": engine_path,
             "engine_family": _engine_family_from_path(engine_path),
             "engine_side": resolved_side,
+            "engine_side_choice": side_choice,
             "strength_mode": "full" if is_full else "elo",
             "elo": None if is_full else self.rating_spin.value(),
             "rating": self._current_elo_range[1] if is_full else self.rating_spin.value(),
@@ -1170,7 +1187,7 @@ class NewGameDialog(QDialog):
             "custom_initial": float(self.custom_initial_spin.value()),
             "custom_increment": float(self.custom_increment_spin.value()),
             "clock_mode": self.clock_mode_combo.currentData(),
-            "ranked": bool(self.ranked_checkbox.isChecked()) and resolved_side != "None",
+            "ranked": bool(self.ranked_checkbox.isChecked()) and resolved_side != "None" and bool(engine_path),
         }
         self.accept()
 

@@ -476,7 +476,8 @@ class LocalEloDesktopTests(unittest.TestCase):
     def test_per_category_updates_and_anti_double_count(self):
         w, g = self.window, self.game
         self._attach_engine(side="Black", elo=1500)
-        w.ranked_play_action.trigger()
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
         self.assertTrue(g.ranked_play)
 
         # 1. Bullet 1+0: Human (White) wins by Scholar's mate -> Bullet 1525 (+25), others still 1500
@@ -513,6 +514,7 @@ class LocalEloDesktopTests(unittest.TestCase):
 
         # 2. Blitz 3+2: Human (Black) wins by Fool's mate vs 1500 -> Blitz 1525 (+25)
         self._attach_engine(side="White", elo=1500)
+        g.ranked_play = True
         g.time_control_var.set("Blitz 3+2")
         g.start_game()
         self._play_uci(["f2f3", "e7e5", "g2g4", "d8h4"])
@@ -635,17 +637,23 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertTrue(w.local_elo_hud.isVisible())
         self.assertTrue(settings.load_config()["show_local_elo"])
 
-    def test_ranked_play_menu_position_locks_elo_gating_and_post_game_unlock(self):
+    def test_ranked_play_menu_removed_locks_elo_gating_and_post_game_unlock(self):
         w, g = self.window, self.game
         game_menu = next(a.menu() for a in w.menuBar().actions() if a.text() == "Game")
-        actions = game_menu.actions()
-        ranked_idx = actions.index(w.ranked_play_action)
-        hustler_idx = actions.index(w.hustler_mode_action)
-        self.assertEqual(ranked_idx + 1, hustler_idx)
-        self.assertEqual(w.ranked_play_action.text(), "Rated Play")
-        self.assertFalse(w.ranked_play_action.isChecked())
+        action_texts = [a.text() for a in game_menu.actions()]
+        self.assertFalse(hasattr(w, "ranked_play_action"))
+        self.assertFalse(hasattr(w, "toggle_ranked_play"))
+        self.assertNotIn("Rated Play", action_texts)
 
-        # Casual game vs engine (Ranked Play OFF) does NOT update Elo
+        # Idle board is never locked even if saved config remembers rated checkbox
+        g.cfg["ranked_play"] = True
+        w._sync_ranked_fair_play_lock()
+        self.assertFalse(w.is_ranked_lock_active())
+        self.assertTrue(w.hustler_mode_action.isEnabled())
+        self.assertTrue(w.eval_bar_action.isEnabled())
+        g.cfg["ranked_play"] = False
+
+        # Casual game vs engine (Rated Play OFF) does NOT update Elo
         self._attach_engine(side="Black", elo=1500)
         g.time_control_var.set("Blitz 3+2")
         g.start_game()
@@ -656,24 +664,29 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertEqual(g.local_elo_for("blitz"), 1500)
         self.assertEqual(g.cfg["local_elo_games"], 0)
 
-        # Turning Ranked Play ON mid-game does NOT rate the ongoing casual game
+        # Flipping ranked_play mid-game does NOT rate the ongoing casual game
         g.start_game()
         self._play_uci(["f2f3", "e7e5"])
-        w.ranked_play_action.trigger()
-        self.assertTrue(g.ranked_play)
-        self.assertTrue(settings.load_config()["ranked_play"])
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
+        g.persist()
+        w._sync_ranked_fair_play_lock()
         self.assertFalse(g._ranked_game_active)
+        self.assertFalse(w.is_ranked_lock_active())
         self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Casual Game")
         self._play_uci(["g2g4", "d8h4"])
         self.assertTrue(g.game_over)
         self.assertEqual(g.local_elo_for("blitz"), 1500)
         self.assertEqual(g.cfg["local_elo_games"], 0)
 
-        # Starting a new game with Ranked Play ON enforces all fair-play locks
+        # Starting a new game with Rated Play ON vs engine enforces all fair-play locks
         self._attach_engine(side="Black", elo=1500)
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
         g.start_game()
         w.tick()
         self.assertTrue(g._ranked_game_active)
+        self.assertTrue(g.is_rated_game_active())
         self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Rated Game")
         self.assertTrue(w.is_ranked_lock_active())
         self.assertTrue(w.is_fair_play_locked())
@@ -731,7 +744,7 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertTrue(w.analysis_button.isEnabled())
         for idx in range(1, w.sidebar_tabs.count()):
             self.assertTrue(w.sidebar_tabs.isTabEnabled(idx))
-        # Takeback stays disabled while Ranked Play is checked
+        # Takeback stays disabled for the finished rated game
         self.assertFalse(w.takeback_action.isEnabled())
 
         # Starting another game re-engages the fair-play lock immediately
@@ -741,9 +754,9 @@ class LocalEloDesktopTests(unittest.TestCase):
         self.assertFalse(w.eval_bar.isVisible())
         self.assertFalse(w.sidebar_tabs.isTabEnabled(1))
 
-        # Turning Ranked Play OFF mid-game forfeits ranked status & unlocks UI
+        # Disabling Rated Play mid-game forfeits rated status & unlocks UI
         self._play_uci(["f2f3", "e7e5"])
-        w.ranked_play_action.trigger()
+        w.disable_ranked_play()
         self.assertFalse(g.ranked_play)
         self.assertFalse(g._ranked_game_active)
         self.assertEqual(read_pgn(g.export_pgn())[0].headers["Event"], "Casual Game")
@@ -755,6 +768,80 @@ class LocalEloDesktopTests(unittest.TestCase):
         w.tick()
         self.assertEqual(g.local_elo_for("blitz"), 1525)
         self.assertEqual(g.cfg["local_elo_games"], 1)
+
+    def test_rated_play_blocked_for_non_engine_and_restored_games(self):
+        w, g = self.window, self.game
+
+        # 1. Pass & Play cannot start rated
+        g.engine_side_var.set("None")
+        g.engine_side = None
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
+        g.start_game()
+        self.assertFalse(g.ranked_play)
+        self.assertFalse(g._ranked_game_active)
+        self.assertFalse(g.cfg["ranked_play"])
+        self.assertFalse(w.is_ranked_lock_active())
+
+        # 2. No engine loaded cannot start rated
+        g.engine_enabled = True
+        g.engine_side_var.set("Black")
+        g.engine_manager.engine = None
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
+        g.start_game()
+        self.assertFalse(g.ranked_play)
+        self.assertFalse(g._ranked_game_active)
+        self.assertFalse(w.is_ranked_lock_active())
+
+        # 3. Engine disabled cannot start rated
+        self._attach_engine(side="Black", elo=1500)
+        g.engine_enabled = False
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
+        g.start_game()
+        self.assertFalse(g.ranked_play)
+        self.assertFalse(g._ranked_game_active)
+        self.assertFalse(w.is_ranked_lock_active())
+
+        # 4. Custom FEN start cannot be rated
+        g.engine_enabled = True
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
+        g.start_game(starting_fen="4k3/8/8/8/8/8/4P3/4K3 w - - 0 1")
+        self.assertFalse(g.ranked_play)
+        self.assertFalse(g._ranked_game_active)
+        self.assertFalse(w.is_ranked_lock_active())
+
+        # 5. Restoring an unfinished rated session clears rated state & allows pause/takeback
+        self._enable_rated_play(start_live=True)
+        self._play_uci(["e2e4", "e7e5"])
+        w.session.save(g, force=True)
+        self.assertTrue(w.session.restore(g))
+        self.assertFalse(g.game_over)
+        self.assertFalse(g._ranked_game_active)
+        self.assertFalse(g.ranked_play)
+        self.assertFalse(g.is_rated_game_active())
+        w._sync_ranked_fair_play_lock()
+        self.assertFalse(w.is_ranked_lock_active())
+        self.assertTrue(w.eval_bar_action.isEnabled())
+
+        # 6. Enabling Hustler Mode outside a live rated game clears rated flag
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
+        w.toggle_hustler_mode(True)
+        self.assertFalse(g.ranked_play)
+        self.assertFalse(g.cfg["ranked_play"])
+        w.toggle_hustler_mode(False)
+
+        # 7. Entering and leaving a live Lichess game never re-engages a stale rated lock
+        self._enable_rated_play(start_live=True)
+        w._enforce_lichess_fair_play_lock()
+        self.assertFalse(g._ranked_game_active)
+        self.assertFalse(g.ranked_play)
+        w.leave_lichess_game()
+        self.assertFalse(w.is_ranked_lock_active())
+        self.assertTrue(w.eval_bar_action.isEnabled())
 
     def test_ranked_move_1_resign_aborts_without_elo_change(self):
         w = self.window
@@ -957,24 +1044,25 @@ class LocalEloDesktopTests(unittest.TestCase):
     def _enable_rated_play(self, *, start_live=False):
         w, g = self.window, self.game
         self._attach_engine(side="Black", elo=1500)
-        if not g.ranked_play:
-            w.ranked_play_action.trigger()
-        w.tick()
+        g.ranked_play = True
+        g.cfg["ranked_play"] = True
+        g.persist()
+        w._sync_ranked_fair_play_lock()
         if start_live:
             g.start_game()
             w.tick()
             self.assertTrue(g._ranked_game_active)
+            self.assertTrue(w.is_ranked_lock_active())
+            self.assertIn("Rated Play", w.clock_summary.text())
+        else:
+            self.assertFalse(w.is_ranked_lock_active())
         self.assertTrue(g.ranked_play)
-        self.assertTrue(w.ranked_play_action.isChecked())
-        self.assertTrue(w.is_ranked_lock_active())
-        self.assertIn("Rated Play", w.clock_summary.text())
 
     def _assert_rated_disabled_and_unlocked(self):
         w, g = self.window, self.game
         self.assertFalse(g.ranked_play)
         self.assertFalse(g._ranked_game_active)
         self.assertFalse(settings.load_config()["ranked_play"])
-        self.assertFalse(w.ranked_play_action.isChecked())
         self.assertFalse(w.is_ranked_lock_active())
         self.assertTrue(w.eval_bar_action.isEnabled())
         self.assertTrue(w.analysis_action.isEnabled())
@@ -999,8 +1087,7 @@ class LocalEloDesktopTests(unittest.TestCase):
             self.assertFalse(w.import_notation("not a valid fen", "fen"))
             warn.assert_called_once()
         self.assertTrue(g.ranked_play)
-        self.assertTrue(w.ranked_play_action.isChecked())
-        self.assertTrue(w.is_ranked_lock_active())
+        self.assertFalse(w.is_ranked_lock_active())
 
         # Mid-live game: declining confirmation leaves Rated Play intact
         self._enable_rated_play(start_live=True)
@@ -1059,17 +1146,16 @@ class LocalEloDesktopTests(unittest.TestCase):
         w, g = self.window, self.game
         custom_fen = "4k3/8/8/8/8/8/4P3/4K3 w - - 0 1"
 
-        # Pre-game with Rated Play ON: Setup Position is enabled
+        # Pre-game with Rated Play ON: Setup Position is enabled and board is unlocked
         self._enable_rated_play(start_live=False)
         w.refresh_navigation()
         self.assertTrue(w.setup_position_action.isEnabled())
 
-        # Cancelling Setup Position keeps Rated Play ON
+        # Cancelling Setup Position keeps Rated Play preference ON
         with patch.object(PositionSetup, "exec", return_value=QDialog.DialogCode.Rejected):
             w.setup_position()
         self.assertTrue(g.ranked_play)
-        self.assertTrue(w.ranked_play_action.isChecked())
-        self.assertTrue(w.is_ranked_lock_active())
+        self.assertFalse(w.is_ranked_lock_active())
 
         # Accepting Setup Position immediately disables Rated Play and unlocks fair-play locks
         def accept_with_custom_fen(dlg):
@@ -1104,7 +1190,7 @@ class LocalEloDesktopTests(unittest.TestCase):
             w.setup_position()
         self._assert_rated_disabled_and_unlocked()
 
-    def test_open_bookmark_disables_rated_play_while_initial_reset_preserves_it(self):
+    def test_open_bookmark_and_reset_board_disable_rated_play(self):
         from otb_chess.bookmarks import capture_position
 
         w, g = self.window, self.game
@@ -1121,11 +1207,8 @@ class LocalEloDesktopTests(unittest.TestCase):
         w.open_bookmark(node)
         self._assert_rated_disabled_and_unlocked()
 
-        # Resetting to initial position when no bookmark is selected preserves Rated Play
+        # Resetting to initial position via reset_board_and_clocks also disables Rated Play
         w.last_selected_bookmark = None
         self._enable_rated_play(start_live=False)
         w.reset_board_and_clocks()
-        self.assertTrue(g.ranked_play)
-        self.assertTrue(w.ranked_play_action.isChecked())
-        self.assertTrue(w.is_ranked_lock_active())
-        self.assertIn("Rated Play", w.clock_summary.text())
+        self._assert_rated_disabled_and_unlocked()
