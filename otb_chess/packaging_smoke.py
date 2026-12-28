@@ -142,11 +142,20 @@ def run(report_path):
                         eng.quit()
 
                 # Opening books.
+                expected_books = {
+                    "lichess-all.bin",
+                    "lichess-d4.bin",
+                    "lichess-e4.bin",
+                    "lichess-gambits.bin",
+                    "lichess-unorthodox.bin",
+                }
                 book_counts = {}
                 for path in settings.BOOK_DIR.glob("lichess-*.bin"):
                     with books.open_reader(path) as book:
                         book_counts[path.name] = len(list(book.find_all(game.board)))
-                assert len(book_counts) == 3 and all(book_counts.values()), "Opening books missing"
+                assert set(book_counts) == expected_books and all(book_counts.values()), (
+                    f"Opening books mismatch: {sorted(book_counts)}"
+                )
 
                 # PGN save/load roundtrip.
                 from otb_chess.core.documents import read_pgn

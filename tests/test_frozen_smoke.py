@@ -40,7 +40,16 @@ class FrozenSmokeTests(unittest.TestCase):
         self.assertTrue(report["lichess_dpapi_verified"])
         self.assertTrue(all(dim > 0 for dim in report["framebuffer_3d"]))
         self.assertTrue(all(dim > 0 for dim in report["framebuffer_2d"]))
-        self.assertEqual(len(report["books"]), 3)
+        self.assertEqual(
+            sorted(report["books"].keys()),
+            [
+                "lichess-all.bin",
+                "lichess-d4.bin",
+                "lichess-e4.bin",
+                "lichess-gambits.bin",
+                "lichess-unorthodox.bin",
+            ],
+        )
 
 
 if __name__ == "__main__":

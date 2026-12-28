@@ -30,6 +30,45 @@ function Replace-VersionField([string]$Text, [string]$Pattern, [string]$Replacem
     return $expression.Replace($Text, $Replacement)
 }
 
+function Get-SanitizedPyInstallerPath([string]$PathValue) {
+    $systemRoot = if ($env:SystemRoot) { $env:SystemRoot } else { 'C:\Windows' }
+    $protected = @(
+        $systemRoot,
+        (Join-Path $systemRoot 'System32'),
+        (Join-Path $systemRoot 'SysWOW64')
+    ) | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\').ToLowerInvariant() }
+    $kept = New-Object System.Collections.Generic.List[string]
+    $removed = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in ($PathValue -split ';')) {
+        if (-not $entry) { continue }
+        $normalized = $entry.TrimEnd('\').ToLowerInvariant()
+        try {
+            $normalized = [IO.Path]::GetFullPath($entry).TrimEnd('\').ToLowerInvariant()
+        } catch { }
+        if ($protected -contains $normalized) {
+            $kept.Add($entry)
+            continue
+        }
+        $isWpt = $normalized -like '*windows performance toolkit*'
+        $hasStub = $false
+        if (-not $isWpt -and (Test-Path -LiteralPath $entry -PathType Container)) {
+            $stubs = @(Get-ChildItem -LiteralPath $entry -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^api-ms-win-(?:crt|core)-.+\.dll$' } |
+                Select-Object -First 1)
+            $hasStub = ($stubs.Count -gt 0)
+        }
+        if ($isWpt -or $hasStub) {
+            $removed.Add($entry)
+        } else {
+            $kept.Add($entry)
+        }
+    }
+    return [PSCustomObject]@{
+        Path = ($kept -join ';')
+        Removed = @($removed)
+    }
+}
+
 $buildExitCode = 0
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
@@ -203,7 +242,17 @@ try {
                 $pyiArgs += '--clean'
             }
             $pyiArgs += 'packaging/windows-folder.spec'
-            Invoke-BuildStep 'Application build' $Python $pyiArgs
+            $previousPath = $env:PATH
+            $sanitized = Get-SanitizedPyInstallerPath $previousPath
+            if ($sanitized.Removed.Count -gt 0) {
+                Write-Host "[INFO] Filtered UCRT stub PATH entries for PyInstaller: $($sanitized.Removed -join '; ')" -ForegroundColor Yellow
+            }
+            $env:PATH = $sanitized.Path
+            try {
+                Invoke-BuildStep 'Application build' $Python $pyiArgs
+            } finally {
+                $env:PATH = $previousPath
+            }
             if (Test-Path -LiteralPath $pyiWorkDir -PathType Container) {
                 [IO.File]::WriteAllText($pyiMarker, $Profile, $utf8)
             }

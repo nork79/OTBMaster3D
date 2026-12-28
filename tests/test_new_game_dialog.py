@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QDialog
 from otb_chess.chess_backend import rules as chess
 from otb_chess.services import settings
 from otb_chess.ui.desktop_ui import MainWindow
-from otb_chess.ui.new_game_dialog import NewGameDialog, discover_available_engines
+from otb_chess.ui.new_game_dialog import NewGameDialog, discover_available_books, discover_available_engines
 
 
 def _app():
@@ -601,6 +601,100 @@ class NewGameDialogTests(unittest.TestCase):
             self.assertTrue(dlg2.lichess_rated_checkbox.isChecked())
         finally:
             dlg2.deleteLater()
+
+    def test_discover_available_books_returns_friendly_labels(self):
+        books = discover_available_books(settings.BOOK_DIR)
+        by_name = {Path(p).name: label for label, p in books}
+        self.assertIn("lichess-all.bin", by_name)
+        self.assertIn("lichess-unorthodox.bin", by_name)
+        self.assertIn("lichess-gambits.bin", by_name)
+        self.assertEqual(by_name["lichess-unorthodox.bin"], "Lichess — Unorthodox & Weird")
+        self.assertEqual(by_name["lichess-gambits.bin"], "Lichess — Wild Gambits")
+
+    def test_opening_book_selection_for_stockfish_persists_and_clears(self):
+        unorthodox_path = str(settings.BOOK_DIR / "lichess-unorthodox.bin")
+        dlg = NewGameDialog(self.win)
+        try:
+            dlg.show()
+            sf_idx = next(
+                i for i in range(dlg.engine_combo.count())
+                if "stockfish" in Path(str(dlg.engine_combo.itemData(i))).name.lower()
+                and "fairy" not in Path(str(dlg.engine_combo.itemData(i))).name.lower()
+            )
+            dlg.engine_combo.setCurrentIndex(sf_idx)
+            self.assertTrue(dlg.opening_book_row.isVisible())
+            self.assertFalse(dlg.personality_card.isVisible())
+
+            book_idx = dlg.opening_book_combo.findData(unorthodox_path)
+            self.assertGreaterEqual(book_idx, 0)
+            dlg.opening_book_combo.setCurrentIndex(book_idx)
+            self.assertIn("Unorthodox", dlg.summary_label.text())
+
+            dlg._accept_engine_game()
+            self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+            cfg = dlg.engine_launch_config
+            self.assertEqual(cfg["opening_book"], unorthodox_path)
+        finally:
+            dlg.deleteLater()
+
+        self.win.game.engine_manager.engine = object()
+        with patch.object(self.win.game, "load_engine_path"):
+            self.win.apply_new_game_config(cfg)
+
+        g = self.win.game
+        self.assertEqual(g.cfg["book_path"], unorthodox_path)
+        self.assertEqual(g.book_var.get(), unorthodox_path)
+        self.assertEqual(g.book_path, unorthodox_path)
+
+        # Reopen dialog: selected book is restored; choosing "No opening book" clears it
+        dlg2 = NewGameDialog(self.win)
+        try:
+            self.assertEqual(dlg2.opening_book_combo.currentData(), unorthodox_path)
+            none_idx = dlg2.opening_book_combo.findData("")
+            self.assertGreaterEqual(none_idx, 0)
+            dlg2.opening_book_combo.setCurrentIndex(none_idx)
+            dlg2._accept_engine_game()
+            cfg2 = dlg2.engine_launch_config
+            self.assertEqual(cfg2["opening_book"], "")
+        finally:
+            dlg2.deleteLater()
+
+        with patch.object(self.win.game, "load_engine_path"):
+            self.win.apply_new_game_config(cfg2)
+        self.assertEqual(g.cfg["book_path"], "")
+        self.assertEqual(g.book_var.get(), "")
+        self.assertEqual(g.book_path, "")
+
+    def test_rodent_hides_main_book_row_and_supports_custom_book_combo(self):
+        gambits_path = str(settings.BOOK_DIR / "lichess-gambits.bin")
+        dlg = NewGameDialog(self.win)
+        try:
+            dlg.show()
+            rodent_idx = next(
+                i for i in range(dlg.engine_combo.count())
+                if "rodent" in Path(str(dlg.engine_combo.itemData(i))).name.lower()
+            )
+            dlg.engine_combo.setCurrentIndex(rodent_idx)
+            self.assertFalse(dlg.opening_book_row.isVisible())
+            self.assertTrue(dlg.personality_card.isVisible())
+
+            custom_mode_idx = dlg.book_mode_combo.findData("custom")
+            self.assertGreaterEqual(custom_mode_idx, 0)
+            dlg.book_mode_combo.setCurrentIndex(custom_mode_idx)
+            self.assertTrue(dlg.custom_book_row.isVisible())
+
+            book_idx = dlg.rodent_book_combo.findData(gambits_path)
+            self.assertGreaterEqual(book_idx, 0)
+            dlg.rodent_book_combo.setCurrentIndex(book_idx)
+            self.assertEqual(dlg.custom_book_edit.text(), gambits_path)
+            self.assertIn("Wild Gambits", dlg.summary_label.text())
+
+            dlg._accept_engine_game()
+            self.assertEqual(dlg.result(), QDialog.DialogCode.Accepted)
+            self.assertEqual(dlg.engine_launch_config["custom_book"], gambits_path)
+            self.assertEqual(dlg.engine_launch_config["opening_book"], gambits_path)
+        finally:
+            dlg.deleteLater()
 
 
 if __name__ == "__main__":

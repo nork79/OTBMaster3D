@@ -180,6 +180,44 @@ def _friendly_engine_name(path: Path) -> str:
     return path.stem
 
 
+_FRIENDLY_BOOK_NAMES = {
+    "lichess-all": "Lichess — All Openings",
+    "lichess-e4": "Lichess — 1.e4 Repertoire",
+    "lichess-d4": "Lichess — 1.d4 Repertoire",
+    "lichess-unorthodox": "Lichess — Unorthodox & Weird",
+    "lichess-gambits": "Lichess — Wild Gambits",
+    "daring": "Daring — Sharp & Speculative",
+    "variety": "Variety — High-Branching",
+    "picochess-fun": "PicoChess — Fun & Offbeat",
+    "picochess-flank": "PicoChess — Flank Openings",
+    "picochess-varied": "PicoChess — Varied",
+    "picochess-larsen": "PicoChess — Larsen (Offbeat)",
+    "gambiteer": "Gambiteer — Wild Gambits",
+}
+
+
+def _friendly_book_name(path: Path) -> str:
+    return _FRIENDLY_BOOK_NAMES.get(
+        path.stem.lower(),
+        path.stem.replace("-", " ").replace("_", " ").title(),
+    )
+
+
+def discover_available_books(book_dir: Path | None = None) -> list[tuple[str, str]]:
+    """Return [(display_label, path_str), ...] for non-empty Polyglot .bin opening books."""
+    root = Path(book_dir) if book_dir is not None else settings.BOOK_DIR
+    if not root.is_dir():
+        return []
+    found: list[tuple[str, str]] = []
+    for book_path in sorted(root.glob("*.bin"), key=lambda p: p.name.lower()):
+        try:
+            if book_path.is_file() and book_path.stat().st_size > 0:
+                found.append((_friendly_book_name(book_path), str(book_path)))
+        except OSError:
+            continue
+    return found
+
+
 def discover_available_engines(engine_dir: Path | None = None) -> list[tuple[str, str]]:
     """Return [(display_label, resolved_path_str), ...] for bundled/installed UCI engines."""
     root = Path(engine_dir) if engine_dir is not None else settings.ENGINE_DIR
@@ -472,9 +510,25 @@ class NewGameDialog(QDialog):
         self.strength_hint.setObjectName("hint")
         self.strength_hint.setWordWrap(True)
 
+        self.opening_book_row = QWidget()
+        ob_layout = QHBoxLayout(self.opening_book_row)
+        ob_layout.setContentsMargins(0, 0, 0, 0)
+        ob_layout.setSpacing(6)
+        self.opening_book_combo = QComboBox()
+        self.opening_book_combo.setObjectName("ngOpeningBookCombo")
+        current_book = str(self.game.book_var.get() or self.game.cfg.get("book_path", "") or "").strip()
+        self._populate_book_combo(self.opening_book_combo, current_book, include_none=True)
+        self.opening_book_browse = QPushButton("Browse…")
+        self.opening_book_browse.setObjectName("ngOpeningBookBrowse")
+        self.opening_book_browse.clicked.connect(self._browse_opening_book)
+        ob_layout.addWidget(self.opening_book_combo, 1)
+        ob_layout.addWidget(self.opening_book_browse)
+
         opp_form.addRow("Engine", self.engine_combo)
         opp_form.addRow("Engine Side", self.side_combo)
         opp_form.addRow("Target Rating", rating_row)
+        opp_form.addRow("Opening Book", self.opening_book_row)
+        self.opp_form = opp_form
         opp_layout.addLayout(opp_form)
         opp_layout.addWidget(self.strength_hint)
         layout.addWidget(opp_card)
@@ -508,12 +562,16 @@ class NewGameDialog(QDialog):
         cb_layout = QHBoxLayout(self.custom_book_row)
         cb_layout.setContentsMargins(0, 0, 0, 0)
         cb_layout.setSpacing(6)
-        self.custom_book_edit = QLineEdit(self.game.book_var.get())
+        self.rodent_book_combo = QComboBox()
+        self.rodent_book_combo.setObjectName("ngRodentBookCombo")
+        self._populate_book_combo(self.rodent_book_combo, current_book, include_none=False)
+        self.custom_book_edit = QLineEdit(str(self.rodent_book_combo.currentData() or current_book))
         self.custom_book_edit.setObjectName("ngCustomBookEdit")
         self.custom_book_edit.setPlaceholderText("Select .bin opening book…")
+        self.custom_book_edit.setVisible(False)
         self.custom_book_browse = QPushButton("Browse…")
         self.custom_book_browse.clicked.connect(self._browse_custom_book)
-        cb_layout.addWidget(self.custom_book_edit, 1)
+        cb_layout.addWidget(self.rodent_book_combo, 1)
         cb_layout.addWidget(self.custom_book_browse)
 
         p_form.addRow("Personality", self.personality_combo)
@@ -600,11 +658,72 @@ class NewGameDialog(QDialog):
         self.rating_spin.valueChanged.connect(self._on_rating_changed)
         self.personality_combo.currentIndexChanged.connect(self._sync_engine_ui)
         self.book_mode_combo.currentIndexChanged.connect(self._sync_engine_ui)
+        self.opening_book_combo.currentIndexChanged.connect(self._update_summary)
+        self.rodent_book_combo.currentIndexChanged.connect(self._on_rodent_book_changed)
         self.time_control_combo.currentTextChanged.connect(self._sync_clock_visibility)
         self.ranked_checkbox.toggled.connect(self._on_ranked_toggled)
 
         scroll.setWidget(container)
         return scroll
+
+    def _populate_book_combo(self, combo: QComboBox, current_path: str, *, include_none: bool):
+        combo.blockSignals(True)
+        combo.clear()
+        if include_none:
+            combo.addItem("No opening book", "")
+        books = discover_available_books(self.owner._book_dir())
+        for label, path in books:
+            combo.addItem(label, path)
+        target = (current_path or "").strip()
+        if target:
+            self._select_or_add_book(combo, target)
+        elif combo.count() > 0:
+            combo.setCurrentIndex(0)
+        combo.blockSignals(False)
+
+    @staticmethod
+    def _select_or_add_book(combo: QComboBox, path: str):
+        cleaned = (path or "").strip()
+        if not cleaned:
+            idx = combo.findData("")
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
+            return
+        try:
+            target_resolved = Path(cleaned).resolve()
+        except OSError:
+            target_resolved = None
+        for idx in range(combo.count()):
+            data = str(combo.itemData(idx) or "").strip()
+            if not data:
+                continue
+            if data == cleaned:
+                combo.setCurrentIndex(idx)
+                return
+            if target_resolved is not None:
+                try:
+                    if Path(data).resolve() == target_resolved:
+                        combo.setCurrentIndex(idx)
+                        return
+                except OSError:
+                    continue
+        combo.addItem(f"Custom: {Path(cleaned).name}", cleaned)
+        combo.setCurrentIndex(combo.count() - 1)
+
+    def _browse_opening_book(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Choose Opening Book",
+            str(self.owner._book_dir()),
+            "Polyglot books (*.bin);;All files (*)",
+        )
+        if path:
+            self._select_or_add_book(self.opening_book_combo, path)
+            self._update_summary()
+
+    def _on_rodent_book_changed(self):
+        self.custom_book_edit.setText(str(self.rodent_book_combo.currentData() or "").strip())
+        self._update_summary()
 
     def _browse_custom_book(self):
         path, _ = QFileDialog.getOpenFileName(
@@ -614,7 +733,9 @@ class NewGameDialog(QDialog):
             "Polyglot books (*.bin);;All files (*)",
         )
         if path:
+            self._select_or_add_book(self.rodent_book_combo, path)
             self.custom_book_edit.setText(path)
+            self._update_summary()
 
     def _on_side_changed(self):
         if self.side_combo.currentData() == "None" and self.ranked_checkbox.isChecked():
@@ -685,7 +806,10 @@ class NewGameDialog(QDialog):
                 None if self._is_full_strength() else int(self.rating_spin.value())
             )
 
-        # Personality card only for Rodent IV
+        # Personality card only for Rodent IV; general opening book row only for non-Rodent
+        self.opp_form.setRowVisible(self.opening_book_row, not is_rodent)
+        self.opening_book_combo.setEnabled(has_engine and not is_rodent)
+        self.opening_book_browse.setEnabled(has_engine and not is_rodent)
         self.personality_card.setVisible(is_rodent and has_engine)
         if is_rodent:
             pkey = self.personality_combo.currentData()
@@ -1113,12 +1237,19 @@ class NewGameDialog(QDialog):
                 opp_part = "Pass & Play"
             else:
                 eng_name = self.engine_combo.currentText() or "Engine"
-                if _engine_family_from_path(str(self.engine_combo.currentData() or "")) == "rodent":
+                is_rodent = _engine_family_from_path(str(self.engine_combo.currentData() or "")) == "rodent"
+                book_part = ""
+                if is_rodent:
                     pkey = self.personality_combo.currentData()
                     pname = personalities.PERSONALITIES.get(pkey, ("Rodent", ""))[0].split("—")[0].strip()
                     eng_name = f"Rodent IV ({pname})"
+                    if self.book_mode_combo.currentData() == "custom" and str(self.rodent_book_combo.currentData() or "").strip():
+                        book_part = f" · Book: {self.rodent_book_combo.currentText()}"
+                else:
+                    if str(self.opening_book_combo.currentData() or "").strip():
+                        book_part = f" · Book: {self.opening_book_combo.currentText()}"
                 strength = "Full" if self._is_full_strength() else f"{self.rating_spin.value()} Elo"
-                opp_part = f"{eng_name} · {strength} · Engine: {side}"
+                opp_part = f"{eng_name} · {strength} · Engine: {side}{book_part}"
             tc_part = self.time_control_combo.currentText()
             ranked_part = "Rated" if self.ranked_checkbox.isChecked() else "Unrated"
             self.summary_label.setText(f"{opp_part}  ·  {tc_part}  ·  {ranked_part}")
@@ -1146,6 +1277,9 @@ class NewGameDialog(QDialog):
 
         side_choice = self.side_combo.currentData()
         engine_path = str(self.engine_combo.currentData() or "").strip()
+        is_rodent = _engine_family_from_path(engine_path) == "rodent"
+        selected_opening_book = ""
+        rodent_custom_book = str(self.rodent_book_combo.currentData() or self.custom_book_edit.text()).strip()
         if side_choice != "None":
             if not engine_path:
                 QMessageBox.warning(self, "Engine required", "Select an available engine or choose Pass & Play.")
@@ -1154,15 +1288,26 @@ class NewGameDialog(QDialog):
             if not trusted:
                 QMessageBox.warning(self, "Engine unavailable", reason)
                 return
-            if _engine_family_from_path(engine_path) == "rodent":
+            if is_rodent:
                 try:
                     personalities.profile_settings(
                         self.personality_combo.currentData(),
                         self.book_mode_combo.currentData(),
-                        self.custom_book_edit.text().strip(),
+                        rodent_custom_book,
                     )
                 except ValueError as exc:
                     QMessageBox.warning(self, "Rodent IV unavailable", str(exc))
+                    return
+                if self.book_mode_combo.currentData() == "custom":
+                    selected_opening_book = rodent_custom_book
+            else:
+                selected_opening_book = str(self.opening_book_combo.currentData() or "").strip()
+                if selected_opening_book and not Path(selected_opening_book).is_file():
+                    QMessageBox.warning(
+                        self,
+                        "Opening book unavailable",
+                        f"File not found: {selected_opening_book}",
+                    )
                     return
 
         resolved_side = (
@@ -1182,7 +1327,8 @@ class NewGameDialog(QDialog):
             "per_engine_ratings": dict(self._per_engine_ratings),
             "personality": self.personality_combo.currentData(),
             "book_mode": self.book_mode_combo.currentData(),
-            "custom_book": self.custom_book_edit.text().strip(),
+            "custom_book": rodent_custom_book,
+            "opening_book": selected_opening_book,
             "time_control": self.time_control_combo.currentText(),
             "custom_initial": float(self.custom_initial_spin.value()),
             "custom_increment": float(self.custom_increment_spin.value()),

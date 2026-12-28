@@ -7,6 +7,7 @@ import os
 import sys
 sys.path.insert(0, str(root / 'tools'))
 from verify_bundled_engines import verify_all as verify_bundled_engines
+from native_runtime_policy import apply_policy, sanitize_pyinstaller_path
 verify_bundled_engines(root)
 
 build_profile = os.environ.get('OTB_BUILD_PROFILE', 'commercial').strip().lower()
@@ -28,28 +29,39 @@ py_runtime_options = [('O', None, 'OPTION')] * py_optimize_level
 
 
 qt_modules = {'QtCore','QtGui','QtWidgets','QtOpenGL','QtOpenGLWidgets'}
-a = Analysis(
-    [str(root/'main.py')], pathex=[str(root)],
-    datas=[(str(root/'assets'),'assets'), (str(root/'licenses'),'licenses'),
-           *[(str(root/name),'.') for name in ('EULA.txt', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md')],
-           (str(root/'THIRD_PARTY_NOTICES.md'),'.'), (str(root/'third_party_bom.json'),'.'),
-           (str(root/'engines'/'stockfish-19'),'engines/stockfish-19'),
-           (str(root/'engines'/'fairy-stockfish-14'),'engines/fairy-stockfish-14'),
-           (str(root/'engines'/'rodent-iv'),'engines/rodent-iv'),
-           (str(root/'engines'/'README.md'),'engines'),
-           (str(root/'engines'/'GPL_ENGINES_NOTICE.md'),'engines'),
-           (str(root/'books'/'sources'),'books/sources'),
-           (str(root/'books'/'README.md'),'books'),
-           *[(str(p),'books') for p in sorted((root/'books').glob('lichess-*.bin'))]],
-    binaries=collect_dynamic_libs('glfw'), hiddenimports=['cozy_chess'],
-    excludes=[
-        'PySide6.QtTest', 'PySide6.QtNetwork', 'OpenGL.GLUT', 'OpenGL.GLE',
-        'tests', 'tools', 'Cython', 'cython', 'pytest', 'chess',
-    ],
-    module_collection_mode={'PySide6':'py','shiboken6':'py'},
-    optimize=py_optimize_level,
-    noarchive=False,
-)
+_orig_path = os.environ.get('PATH')
+_sanitized_path, _removed_path_dirs = sanitize_pyinstaller_path(_orig_path)
+if _removed_path_dirs:
+    print(f'[INFO] Excluded UCRT API-set stub directories from PyInstaller PATH: {_removed_path_dirs}')
+os.environ['PATH'] = _sanitized_path
+try:
+    a = Analysis(
+        [str(root/'main.py')], pathex=[str(root)],
+        datas=[(str(root/'assets'),'assets'), (str(root/'licenses'),'licenses'),
+               *[(str(root/name),'.') for name in ('EULA.txt', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md')],
+               (str(root/'THIRD_PARTY_NOTICES.md'),'.'), (str(root/'third_party_bom.json'),'.'),
+               (str(root/'engines'/'stockfish-19'),'engines/stockfish-19'),
+               (str(root/'engines'/'fairy-stockfish-14'),'engines/fairy-stockfish-14'),
+               (str(root/'engines'/'rodent-iv'),'engines/rodent-iv'),
+               (str(root/'engines'/'README.md'),'engines'),
+               (str(root/'engines'/'GPL_ENGINES_NOTICE.md'),'engines'),
+               (str(root/'books'/'sources'),'books/sources'),
+               (str(root/'books'/'README.md'),'books'),
+               *[(str(p),'books') for p in sorted((root/'books').glob('lichess-*.bin'))]],
+        binaries=collect_dynamic_libs('glfw'), hiddenimports=['cozy_chess'],
+        excludes=[
+            'PySide6.QtTest', 'PySide6.QtNetwork', 'OpenGL.GLUT', 'OpenGL.GLE',
+            'tests', 'tools', 'Cython', 'cython', 'pytest', 'chess',
+        ],
+        module_collection_mode={'PySide6':'py','shiboken6':'py'},
+        optimize=py_optimize_level,
+        noarchive=False,
+    )
+finally:
+    if _orig_path is None:
+        os.environ.pop('PATH', None)
+    else:
+        os.environ['PATH'] = _orig_path
 
 # The stock hooks collect optional GL DLLs and Qt plugins not used by this app.
 # Keep the Windows platform and ICO decoder; PNG support is in QtGui itself.
@@ -66,10 +78,6 @@ a.binaries = [entry for entry in a.binaries
                    or Path(entry[0]).name.lower() in ('qwindows.dll', 'qico.dll'))]
 
 # Fail closed on unexpected Qt payload. Do not copy the whole Addons wheel.
-import os
-import sys
-sys.path.insert(0, str(root / 'tools'))
-from native_runtime_policy import apply_policy
 from check_external_runtime import forbidden_name
 
 # Replace otb_chess / otb_chess_core Python modules in PYZ with compiled native x64 .pyd extensions.

@@ -295,6 +295,11 @@ class VariationPreview:
         self.end_variation(resume=False)
         return super().start_game(*args, **kwargs)
 
+    def continue_from_position(self, *args, **kwargs):
+        self._analysis_context_epoch = getattr(self, '_analysis_context_epoch', 0) + 1
+        self.end_variation(resume=False)
+        return super().continue_from_position(*args, **kwargs)
+
     def reset_board(self):
         self._analysis_context_epoch = getattr(self, '_analysis_context_epoch', 0) + 1
         self.end_variation(resume=False)

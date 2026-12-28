@@ -1,5 +1,5 @@
 #define AppName "OTBMaster3D"
-#define AppVersion "2.5.6"
+#define AppVersion "2.6"
 #ifndef BuildProfile
   #define BuildProfile "commercial"
 #endif
@@ -33,7 +33,7 @@ WizardStyle=modern
 DisableProgramGroupPage=yes
 CloseApplications=yes
 RestartApplications=no
-VersionInfoVersion=2.5.6.0
+VersionInfoVersion=2.6.0.0
 
 [Types]
 Name: "full"; Description: "Full installation (OTBMaster3D + standalone GPLv3 chess engines)"

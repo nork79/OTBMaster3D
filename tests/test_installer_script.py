@@ -134,3 +134,38 @@ exit 0
         result = self.run_build('-Version', '2.5.4', '-Standard', '-Commercial')
         self.assertEqual(result.returncode, 1)
         self.assertIn('either -Standard or -Commercial', result.stderr)
+
+    def test_pyinstaller_step_excludes_ucrt_stub_dirs_from_path_only(self):
+        stub_dir = self.root / 'ucrt_stub_dir'
+        stub_dir.mkdir()
+        (stub_dir / 'api-ms-win-crt-filesystem-l1-1-0.dll').write_bytes(b'stub')
+        (self.root / 'python.ps1').write_text('''
+$line = ($args -join ' ')
+Add-Content calls.txt $line
+if ($args -contains 'tools/install_stockfish.py') {
+    Set-Content stockfish_path.txt $env:PATH
+}
+if ($args -contains 'PyInstaller') {
+    Set-Content pyinstaller_path.txt $env:PATH
+}
+if ($args -contains 'tools/prepare_installer_payload.py') {
+    Set-Content payload_path.txt $env:PATH
+}
+exit 0
+''')
+        env = dict(os.environ)
+        env['PATH'] = str(stub_dir) + os.pathsep + env.get('PATH', '')
+        result = subprocess.run(
+            ['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+             str(self.root / 'tools/build_installer.ps1'),
+             '-Python', './python.ps1', '-Compiler', './compiler.ps1',
+             '-Version', '2.5.6'],
+            cwd=self.root, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Filtered UCRT stub PATH entries for PyInstaller', result.stdout)
+        pyi_entries = (self.root / 'pyinstaller_path.txt').read_text(encoding='utf-8').strip().split(';')
+        sf_entries = (self.root / 'stockfish_path.txt').read_text(encoding='utf-8').strip().split(';')
+        pl_entries = (self.root / 'payload_path.txt').read_text(encoding='utf-8').strip().split(';')
+        self.assertNotIn(str(stub_dir), pyi_entries)
+        self.assertIn(str(stub_dir), sf_entries)
+        self.assertIn(str(stub_dir), pl_entries)

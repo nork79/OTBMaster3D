@@ -158,6 +158,8 @@ class MainWindow(
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(callback)
         self.new_game_pending = False
+        self.pending_continue_position = False
+        self._last_play_button_state = None
         self.refresh_moves()
         self.statusBar().setSizeGripEnabled(True)
         self.board_status = QLabel("")
@@ -1125,6 +1127,36 @@ class MainWindow(
             self._last_saved_external_id = record.external_id
             self._last_auto_save_checked_key = fast_key
 
+    def refresh_play_button(self):
+        if not hasattr(self, "play_button"):
+            return
+        g = self.game
+        online_active = g.online_session is not None and g.online_session.active
+        if online_active:
+            play_text, play_enabled = "Online game active", False
+        elif g.is_rated_game_active():
+            play_text, play_enabled = "Rated game active", False
+        else:
+            has_moves = bool(g.history_board().move_stack)
+            if self.new_game_pending:
+                play_text = "Continuing…" if getattr(self, "pending_continue_position", False) else "Starting game…"
+            elif g.can_continue_from_position():
+                play_text = "Continue From Position"
+            elif not g.game_started or g.game_over:
+                play_text = "Start game"
+            elif g.clocks_disabled:
+                play_text = ("Resume game" if has_moves else "Start game") if g.clock_paused else "Pause game"
+            else:
+                play_text = ("Resume clock" if has_moves else "Start clock") if g.clock_paused else "Pause clock"
+            play_enabled = (not self.new_game_pending and
+                            (not g.game_started or g.game_over or
+                             not (g.engine_loading or g.engine_manager.thinking)))
+        play_state = (play_text, play_enabled)
+        if play_state != self._last_play_button_state:
+            self._last_play_button_state = play_state
+            self.play_button.setText(play_text)
+            self.play_button.setEnabled(play_enabled)
+
     def tick(self):
         if self.closing:
             return
@@ -1195,25 +1227,7 @@ class MainWindow(
         self.refresh_material()
         self.refresh_opening()
         self.refresh_game_actions()
-        if online_active:
-            play_text, play_enabled = "Online game active", False
-        elif g.is_rated_game_active():
-            play_text, play_enabled = "Rated game active", False
-        else:
-            has_moves = bool(g.history_board().move_stack)
-            play_text = ("Starting game…" if self.new_game_pending
-                         else "Start game" if not g.game_started or g.game_over
-                         else ("Resume clock" if has_moves else "Start clock") if g.clock_paused else "Pause clock")
-            if g.clocks_disabled and g.game_started and not g.game_over and not self.new_game_pending:
-                play_text = ("Resume game" if has_moves else "Start game") if g.clock_paused else "Pause game"
-            play_enabled = (not self.new_game_pending and
-                            (not g.game_started or g.game_over or
-                             not (g.engine_loading or g.engine_manager.thinking)))
-        play_state = (play_text, play_enabled)
-        if play_state != self._last_play_button_state:
-            self._last_play_button_state = play_state
-            self.play_button.setText(play_text)
-            self.play_button.setEnabled(play_enabled)
+        self.refresh_play_button()
         self.refresh_navigation()
         self.refresh_clock_summary()
         status_msg = g.preview_description or self.session.error or g.result_text

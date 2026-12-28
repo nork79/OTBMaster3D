@@ -116,10 +116,19 @@ class GameDocuments:
         self.selected = self.drag_piece = self.drag_world = None
         self.move_animation = None
         if not self.game_over:
+            can_continue = hasattr(self, "can_continue_from_position") and self.can_continue_from_position()
             if not node.is_mainline:
-                self.result_text = "Analyzing moves — resume clock to return to the game"
+                self.result_text = (
+                    "Analyzing moves — continue from here or return to latest move"
+                    if can_continue
+                    else "Analyzing moves — resume clock to return to the game"
+                )
             elif node.ply < len(live.move_stack):
-                self.result_text = "Reviewing moves — return to latest move to continue play"
+                self.result_text = (
+                    "Reviewing moves — continue from here or return to latest move"
+                    if can_continue
+                    else "Reviewing moves — return to latest move to continue play"
+                )
         self.refresh_move_list()
         return True
 
@@ -168,7 +177,12 @@ class GameDocuments:
             if self.has_analysis_variations():
                 self.analysis_variations().select_mainline_ply(ply)
             if not self.game_over:
-                self.result_text = "Reviewing moves — return to latest move to continue play"
+                can_continue = hasattr(self, "can_continue_from_position") and self.can_continue_from_position()
+                self.result_text = (
+                    "Reviewing moves — continue from here or return to latest move"
+                    if can_continue
+                    else "Reviewing moves — return to latest move to continue play"
+                )
             self.refresh_move_list()
         return True
 

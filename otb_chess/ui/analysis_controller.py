@@ -266,6 +266,8 @@ class AnalysisController:
             next_enabled = allowed and (current < end or diverged)
             last_enabled = next_enabled
         nav_state = (setup_enabled, first_enabled, prev_enabled, next_enabled, last_enabled)
+        if hasattr(self, "refresh_play_button"):
+            self.refresh_play_button()
         if getattr(self, "_last_navigation_state", None) == nav_state:
             return
         self._last_navigation_state = nav_state

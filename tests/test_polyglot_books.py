@@ -244,6 +244,48 @@ class PolyglotBooksTests(unittest.TestCase):
                     self.assertTrue(all(ruy.is_legal(e.move) for e in ruy_entries))
                     self.assertIn("e1g1", {e.move.uci() for e in ruy_entries})
 
+    def test_lichess_unorthodox_and_gambits_books(self):
+        unorthodox_path = settings.BOOK_DIR / "lichess-unorthodox.bin"
+        self.assertTrue(unorthodox_path.is_file())
+        standard_white = {"e2e4", "d2d4", "c2c4", "g1f3"}
+        with books.open_reader(unorthodox_path) as book:
+            start = OwnedBoard()
+            first = list(book.find_all(start))
+            self.assertTrue(first)
+            self.assertTrue(all(start.is_legal(e.move) for e in first))
+            self.assertTrue(
+                all(e.move.uci() not in standard_white for e in first),
+                f"Unexpected standard first moves in unorthodox book: {[e.move.uci() for e in first]}",
+            )
+            for first_uci in ("e2e4", "d2d4"):
+                after = OwnedBoard()
+                after.push(_uci_to_owned_move(first_uci))
+                replies = list(book.find_all(after))
+                self.assertTrue(replies, f"Expected unorthodox Black replies after {first_uci}")
+                self.assertTrue(all(after.is_legal(e.move) for e in replies))
+
+        gambits_path = settings.BOOK_DIR / "lichess-gambits.bin"
+        self.assertTrue(gambits_path.is_file())
+        with books.open_reader(gambits_path) as book:
+            start = OwnedBoard()
+            first = list(book.find_all(start))
+            self.assertTrue(first)
+            self.assertTrue(all(start.is_legal(e.move) for e in first))
+
+    def test_all_books_in_book_dir_open_with_legal_start_moves(self):
+        bin_files = sorted(settings.BOOK_DIR.glob("*.bin"))
+        self.assertTrue(bin_files)
+        start = OwnedBoard()
+        for path in bin_files:
+            with self.subTest(book=path.name):
+                size = path.stat().st_size
+                self.assertGreater(size, 0)
+                self.assertEqual(size % 16, 0)
+                with books.open_reader(path) as book:
+                    entries = list(book.find_all(start))
+                    self.assertTrue(entries, f"{path.name} has no starting-position moves")
+                    self.assertTrue(all(start.is_legal(e.move) for e in entries))
+
     def test_parity_with_python_chess_when_installed(self):
         try:
             import chess

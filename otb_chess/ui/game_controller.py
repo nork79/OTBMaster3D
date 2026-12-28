@@ -158,6 +158,11 @@ class GameActions:
                     engine_elo=cfg_data["elo"],
                     engine_style="Balanced",
                 )
+                if "opening_book" in cfg_data:
+                    selected_book = str(cfg_data.get("opening_book") or "").strip()
+                    g.cfg["book_path"] = selected_book
+                    g.book_var.set(selected_book)
+                    g.book_path = selected_book
 
             g.engine_var.set(path)
             g.persist()
@@ -184,6 +189,7 @@ class GameActions:
             g.persist()
 
         self.new_game_pending = True
+        self.pending_continue_position = False
         self.pending_start_fen = None
         self.start_pending_game()
 
@@ -198,18 +204,106 @@ class GameActions:
         elif g.board.move_stack and not self.confirm("New game", "Start a new game? The current moves will be cleared."):
             return
         self.new_game_pending = True
+        self.pending_continue_position = False
         self.pending_start_fen = starting_fen
+        self.start_pending_game()
+
+    def continue_from_position(self):
+        g = self.game
+        if self.new_game_pending or not g.can_continue_from_position():
+            return
+        g.engine_manager.search_generation += 1
+        if g.engine_manager.thinking:
+            g.engine_manager.stop_search()
+        if g.analysis_engine is not None and g.analysis_busy:
+            g.analysis_revision += 1
+            g.analysis_engine.stop_search()
+        self.pending_continue_position = True
+        self.pending_start_fen = None
+        self.new_game_pending = True
         self.start_pending_game()
 
     def start_pending_game(self):
         if not self.new_game_pending:
             return
         g = self.game
+        continuing = bool(getattr(self, "pending_continue_position", False))
         if (g.engine_loading or g.engine_manager.thinking or g.analysis_busy
                 or g.engine_load_result is not None):
-            g.result_text = "Starting a new game when the engine is ready…"
+            g.result_text = (
+                "Continuing from position when the engine is ready…"
+                if continuing
+                else "Starting a new game when the engine is ready…"
+            )
             return
         self.new_game_pending = False
+        self.pending_continue_position = False
+        if continuing:
+            if not g.can_continue_from_position():
+                return
+            # Persist the full completed previous game before clearing review/online/rated state.
+            if hasattr(self, "maybe_record_local_elo"):
+                self.maybe_record_local_elo()
+            if hasattr(self, "maybe_auto_save_completed_game"):
+                self.maybe_auto_save_completed_game()
+            self._loaded_history_sig = None
+            self._last_auto_saved_sig = None
+            self._last_auto_save_checked_key = None
+            self._last_saved_external_id = None
+            self._manual_review_signature = None
+            self._game_summary = None
+            self._game_review_signature = None
+            self._game_review_signature_multipv = False
+            self._game_review_expected_keys = set()
+            self._game_review_completed_keys = set()
+            self._game_review_waiting_for_scores = False
+            self._game_review_error = None
+            if hasattr(g, "game_review_evaluator") and g.game_review_evaluator is not None:
+                g.game_review_evaluator.clear()
+            if hasattr(g, "analysis_move_evaluator") and g.analysis_move_evaluator is not None:
+                g.analysis_move_evaluator.clear()
+            if getattr(self, "move_variations_dialog", None) is not None:
+                self.move_variations_dialog.close()
+            self.leave_lichess_game()
+            g.engine_manager.search_generation += 1
+            g.pending_engine_move = None
+            g.pending_engine_position = None
+            g.pending_engine_error = None
+            g.engine_output = None
+            g.last_engine_search = None
+            g.move_animation = None
+            g.analysis_revision += 1
+            g._analysis_completed_key = None
+            g.cancel_selection()
+            if hasattr(self, "engine_line"):
+                self.engine_line.clear()
+            self.last_fen = self.last_output = self.last_search = None
+            if g.continue_from_position():
+                if g.engine_enabled and g.engine_side is not None:
+                    g.set_board_facing("black" if g.engine_side == chess.WHITE else "white")
+                if hasattr(self, "_sync_ranked_fair_play_lock"):
+                    self._sync_ranked_fair_play_lock()
+                if hasattr(self, "refresh_clock_summary"):
+                    self.refresh_clock_summary()
+                self.refresh_game_actions()
+                self.refresh_navigation()
+                self.refresh_moves()
+                if hasattr(self, "refresh_game_review"):
+                    self.refresh_game_review()
+                if hasattr(self, "evaluation_graph") and self.evaluation_graph is not None:
+                    self.evaluation_graph.refresh()
+                if hasattr(self, "white_clock"):
+                    self.white_clock.refresh(g)
+                if hasattr(self, "black_clock"):
+                    self.black_clock.refresh(g)
+                if hasattr(self, "local_elo_hud"):
+                    self.local_elo_hud.refresh(g)
+                self._last_play_button_state = None
+                if hasattr(self, "refresh_play_button"):
+                    self.refresh_play_button()
+                self.session.save(g, force=True)
+                self.board_widget.update()
+            return
         self.leave_lichess_game()
         g.pending_engine_move = None
         g.pending_engine_position = None
@@ -230,7 +324,9 @@ class GameActions:
         self.board_widget.update()
 
     def play_pause(self):
-        if not self.game.game_started or self.game.game_over:
+        if self.game.can_continue_from_position():
+            self.continue_from_position()
+        elif not self.game.game_started or self.game.game_over:
             g = self.game
             starting_fen = (g.board.fen(en_passant='fen')
                             if not g.game_over and not g.history_board().move_stack else None)
@@ -622,6 +718,7 @@ class GameActions:
         g.update_clock()
         g.clock_paused = True
         self.new_game_pending = False
+        self.pending_continue_position = False
         self.pending_difficulty = None
         self.bookmark_pending = {"node": deepcopy(node), "analysis": g.analysis_enabled,
                                  "stage": "waiting", "reset_clocks": reset_clocks,

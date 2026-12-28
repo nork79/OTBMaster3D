@@ -462,7 +462,11 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             if node.is_mainline and self._review_live is not None and node.ply == len(self._review_live.move_stack):
                 self._review_live = None
             if not self.game_over:
-                self.result_text = "Analyzing moves — resume clock to return to the game"
+                self.result_text = (
+                    "Analyzing moves — continue from here or return to latest move"
+                    if self.can_continue_from_position()
+                    else "Analyzing moves — resume clock to return to the game"
+                )
             self.refresh_move_list()
             if self.position.termination() is not None:
                 self.play_game_sound(self.sound_game_end)
@@ -715,6 +719,124 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self.persist()
         self.update_game_end()
         self.maybe_request_engine_move()
+
+    def can_continue_from_position(self) -> bool:
+        paused_unrated_active = (
+            self.game_started
+            and self.clock_paused
+            and not getattr(self, "_ranked_game_active", False)
+            and not self.is_rated_game_active()
+        )
+        if not (self.game_over or paused_unrated_active):
+            return False
+        if self.online_session is not None and self.online_session.active:
+            return False
+        owner = getattr(self, "owner", None)
+        if owner is not None and getattr(owner, "puzzle_session", None) is not None:
+            return False
+        if self._review_live is None:
+            return False
+        if self.position.termination() is not None:
+            return False
+        return True
+
+    def continue_from_position(self) -> bool:
+        if not self.can_continue_from_position():
+            return False
+        time_control = self.selected_time_control()
+        if time_control is None:
+            return False
+        hist_moves = self.history_position().moves
+        cur_moves = self.position.moves
+        common = 0
+        while common < len(cur_moves) and common < len(hist_moves) and cur_moves[common] == hist_moves[common]:
+            common += 1
+        was_imported = bool(getattr(self, "_pgn_imported", False))
+        self.online_session = None
+        self._lichess_loaded_game = False
+        self.ranked_play = False
+        self._ranked_game_active = False
+        if isinstance(getattr(self, "cfg", None), dict):
+            self.cfg["ranked_play"] = False
+        self._local_elo_recorded = False
+        self.premove = None
+        self.selected = self.drag_piece = self.drag_world = None
+        self.hint_squares = ()
+        self.best_move_arrow = None
+        self.clear_arrows()
+        self.move_annotation = None
+        requested_engine_side = {
+            "None": None,
+            "White": chess.WHITE,
+            "Black": chess.BLACK,
+        }[self.engine_side_var.get()]
+        engine_unavailable = (
+            requested_engine_side is not None and self.engine_manager.engine is None
+        )
+        if engine_unavailable:
+            requested_engine_side = None
+            self.engine_side_var.set("None")
+        continued = ChessPosition.from_board(self.board, copy=True).legacy_board
+        if hasattr(continued, "hustler_mode"):
+            continued.hustler_mode = self.effective_hustler_mode()
+        self._review_live = None
+        self._pgn_document = None
+        self.clear_analysis_variations()
+        self.board = continued
+        self._declared_result = None
+        ply_clocks = getattr(self, "ply_clocks", None)
+        restored_clocks = False
+        if (
+            not self.clocks_disabled
+            and isinstance(ply_clocks, (list, tuple))
+            and 0 <= common < len(ply_clocks)
+        ):
+            w_time, b_time = float(ply_clocks[common][0]), float(ply_clocks[common][1])
+            if w_time > 0 and b_time > 0:
+                self.white_time = w_time
+                self.black_time = b_time
+                if was_imported:
+                    self.increment = time_control.increment_seconds
+                truncated = [(float(w), float(b)) for w, b in ply_clocks[:common + 1]]
+                target_len = len(self.board.move_stack) + 1
+                while len(truncated) < target_len:
+                    truncated.append((self.white_time, self.black_time))
+                self.ply_clocks = truncated
+                self.clock_history = list(self.clock_history[:common])
+                restored_clocks = True
+        if not restored_clocks:
+            self.white_time = self.black_time = float(time_control.initial_seconds)
+            self.clocks_disabled = time_control.name == 'Infinite (clocks disabled)'
+            self.increment = time_control.increment_seconds
+            self.ply_clocks = [(self.white_time, self.black_time)] * (len(self.board.move_stack) + 1)
+            self.clock_history.clear()
+        self.active_clock_color = self.board.turn
+        self.last_clock_tick = time.perf_counter()
+        self.clock_paused = False
+        self.awaiting_clock_press = False
+        self.awaiting_clock_color = None
+        self.game_started = True
+        self.game_over = False
+        self.sync_hustler_mode()
+        if engine_unavailable:
+            self.result_text = (
+                "Continued from position (unrated); no engine loaded, both sides are human"
+            )
+        else:
+            self.result_text = "Continued from position (unrated)"
+        self.clock_mode = self.clock_mode_var.get()
+        self.clock_binding = self.clock_binding_var.get()
+        self.engine_side = requested_engine_side
+        self.initialize_game_details()
+        self._pgn_user_edited = False
+        self._pgn_imported = False
+        self.book_path = self.book_var.get()
+        self.play_game_sound(self.sound_game_start)
+        self.refresh_move_list()
+        self.persist()
+        self.update_game_end()
+        self.maybe_request_engine_move()
+        return True
 
     def resign(self, color=None):
         if self.game_started and not self.game_over:
