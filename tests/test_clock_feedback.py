@@ -1,4 +1,5 @@
 """Native clock actions, promotion symbols, and check feedback."""
+import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -20,6 +21,67 @@ class ClockFeedbackTests(unittest.TestCase):
         fixture.DesktopTests.setUp(self)
         self.game.sound_enabled = False
     tearDown = fixture.DesktopTests.tearDown
+
+    def test_force_engine_button_stops_search_and_plays_one_reply(self):
+        g, w = self.game, self.window
+        engine = Mock()
+        started, stopped = threading.Event(), threading.Event()
+
+        def search(*args, **kwargs):
+            started.set()
+            stopped.wait(3)
+            return Mock(move=chess.Move.from_uci("e7e5"))
+
+        engine.play.side_effect = search
+        engine.stop_search.side_effect = stopped.set
+        g.engine_manager.engine = engine
+        g.engine_side_var.set("Black")
+        g.engine_enabled = True
+        g.cfg["engine_min_thinking_seconds"] = 60
+        g.time_control_var.set("Untimed")
+        g.start_game()
+        button = w.force_engine_move_button
+        actions = w.game_actions_row.layout()
+        self.assertEqual(actions.indexOf(button), actions.indexOf(w.engine_enabled_button) + 1)
+        self.assertFalse(button.icon().isNull())
+        self.assertFalse(button.isEnabled())
+        self.assertTrue(g.try_move(chess.E2, chess.E4))
+        self.assertTrue(started.wait(2))
+        w.refresh_game_actions()
+        self.assertTrue(button.isEnabled())
+        button.click()
+        engine.stop_search.assert_called_once()
+        deadline = time.monotonic() + 2
+        while g.engine_manager.thinking and time.monotonic() < deadline:
+            time.sleep(.01)
+        w.tick()
+        self.assertEqual([m.uci() for m in g.board.move_stack], ["e2e4", "e7e5"])
+        self.assertFalse(button.isEnabled())
+        self.assertEqual(g.cfg["engine_min_thinking_seconds"], 60)
+
+    def test_force_engine_menu_releases_delayed_book_move_only_in_live_casual_play(self):
+        g, w = self.game, self.window
+        g.engine_manager.engine = Mock()
+        g.engine_side_var.set("White")
+        g.engine_enabled = True
+        g.cfg["engine_min_thinking_seconds"] = 60
+        with patch.object(g, "pick_book_move", return_value=chess.Move.from_uci("e2e4")):
+            g.start_game()
+        g.apply_pending_engine_move()
+        action = w.force_engine_move_action
+        for key, value in (("clock_paused", True), ("_ranked_game_active", True),
+                           ("online_session", Mock(active=True)), ("awaiting_clock_press", True),
+                           ("engine_enabled", False), ("game_over", True)):
+            with self.subTest(key=key), patch.object(g, key, value):
+                w.refresh_game_actions()
+                self.assertFalse(action.isEnabled())
+                g.force_engine_move()
+                self.assertFalse(g.board.move_stack)
+        w.refresh_game_actions()
+        self.assertTrue(action.isEnabled())
+        action.trigger()
+        self.assertEqual([m.uci() for m in g.board.move_stack], ["e2e4"])
+        self.assertFalse(action.isEnabled())
 
     def test_engine_labels_use_loaded_engine_profile_and_selected_side(self):
         g = self.game

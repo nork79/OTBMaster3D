@@ -19,7 +19,7 @@ from otb_chess.graphics.board_types import BOARD_TYPES
 from otb_chess.services.position_evaluation import PositionEvaluator
 from otb_chess.services.settings import APP_DIR, BOOK_DIR, ENGINE_DIR
 from otb_chess.ui.analysis_controller import AnalysisController
-from otb_chess.ui.chess_symbols import chat_icon, engine_icon, lock_icon, reset_icon
+from otb_chess.ui.chess_symbols import chat_icon, engine_icon, force_move_icon, lock_icon, reset_icon
 from otb_chess.ui.desktop_widgets import (
     BoardWidget, ClockCard, DesktopGame, FullWidthTabWidget, LocalEloHud,
     STYLE, Value, configure_graphics, install_no_etch_style,
@@ -270,6 +270,16 @@ class MainWindow(
         self.engine_enabled_button.setCheckable(True)
         self.engine_enabled_button.setChecked(self.game.engine_enabled)
         self.engine_enabled_button.toggled.connect(self.game.set_engine_enabled)
+        self.force_engine_move_action = QAction("Force Engine To Move", self)
+        self.force_engine_move_action.triggered.connect(lambda: self.invoke(self.force_engine_move))
+        self.force_engine_move_button = QPushButton()
+        self.force_engine_move_button.setObjectName("humanGameAction")
+        self.force_engine_move_button.setFixedHeight(30)
+        self.force_engine_move_button.setIconSize(QSize(20, 20))
+        self.force_engine_move_button.setAccessibleName(self.force_engine_move_action.text())
+        self.force_engine_move_button.setToolTip(
+            "Force Engine To Move\nPlay the engine's current choice immediately in an unrated local game.")
+        self.force_engine_move_button.clicked.connect(self.force_engine_move_action.trigger)
         self.refresh_engine_toggle()
         self.engine_enabled_button.toggled.connect(lambda *_: self.refresh_engine_toggle())
         self.game_actions_row = QWidget()
@@ -297,6 +307,7 @@ class MainWindow(
         self.reset_board_button.clicked.connect(lambda: self.invoke(self.reset_board_and_clocks))
         actions.addWidget(self.reset_board_button, 1)
         actions.addWidget(self.engine_enabled_button, 1)
+        actions.addWidget(self.force_engine_move_button, 1)
         layout.addWidget(self.game_actions_row)
         self.refresh_game_actions()
         self.clock_summary = QLabel("")
@@ -556,6 +567,7 @@ class MainWindow(
         difficulty_group.addAction(self.personality_difficulty_action)
         difficulty.aboutToShow.connect(self.refresh_difficulty_actions)
         self.action(engine, "Engine and opening book…", self.engine_settings)
+        engine.addAction(self.force_engine_move_action)
         self.analysis_action = self.action(engine, "Engine Analysis", self.trigger_engine_analysis, "Ctrl+A", True,
                                            checked=g.analysis_enabled)
         self.action(engine, "Open Evaluation Graph", self.open_evaluation_graph)
@@ -775,7 +787,7 @@ class MainWindow(
         if g.online_session is not None:
             clock_summary_text = f"Lichess  ·  {g.online_session.white_name} vs {g.online_session.black_name}"
         elif g.clocks_disabled:
-            clock_summary_text = 'Infinite time · Clocks disabled'
+            clock_summary_text = 'Untimed · Clocks disabled'
         else:
             clock_summary_text = f"{g.time_control_var.get()}  ·  {'Manual clock' if g.clock_mode == 'OTB' else 'Automatic clock'}"
         if g.effective_hustler_mode():
@@ -1026,6 +1038,7 @@ class MainWindow(
         if getattr(self, "_engine_icon_state", None) != state:
             self._engine_icon_state = state
             self.engine_enabled_button.setIcon(engine_icon(enabled, color))
+            self.force_engine_move_button.setIcon(force_move_icon(color))
             description = "Engine on: click to turn off" if enabled else "Engine off: click to turn on"
             self.engine_enabled_button.setToolTip(description)
             self.engine_enabled_button.setAccessibleName(description)

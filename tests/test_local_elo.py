@@ -110,6 +110,7 @@ class LocalEloAlgorithmTests(unittest.TestCase):
         self.assertEqual(classify_time_control("Rapid 15+10"), "rapid")
         self.assertEqual(classify_time_control("Classical 30+0"), "classical")
         self.assertEqual(classify_time_control("Infinite (clocks disabled)"), "classical")
+        self.assertEqual(classify_time_control("Untimed"), "classical")
         self.assertEqual(classify_time_control("Anything", clocks_disabled=True), "classical")
         self.assertEqual(classify_time_control("Custom", initial_seconds=60, increment_seconds=0), "bullet")
         self.assertEqual(classify_time_control("Custom", initial_seconds=180, increment_seconds=2), "blitz")

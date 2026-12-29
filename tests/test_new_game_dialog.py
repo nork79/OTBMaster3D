@@ -45,6 +45,29 @@ class NewGameDialogTests(unittest.TestCase):
         finally:
             dlg.deleteLater()
 
+    def test_untimed_preset_starts_without_clock_controls_or_timeouts(self):
+        dlg = NewGameDialog(self.win)
+        self.addCleanup(dlg.deleteLater)
+        dlg.side_combo.setCurrentIndex(dlg.side_combo.findData("None"))
+        dlg.time_control_combo.setCurrentText("Custom")
+        self.assertTrue(dlg.clock_form.isRowVisible(dlg.custom_initial_spin))
+        dlg.time_control_combo.setCurrentText("Untimed")
+        self.assertIn("Untimed", dlg.summary_label.text())
+        for widget in (dlg.custom_initial_spin, dlg.custom_increment_spin, dlg.clock_mode_combo):
+            self.assertFalse(dlg.clock_form.isRowVisible(widget))
+        self.assertEqual(dlg.lichess_preset_combo.findText("Untimed"), -1)
+        dlg._accept_engine_game()
+        self.win.apply_new_game_config(dlg.engine_launch_config)
+        g = self.win.game
+        self.assertTrue(g.clocks_disabled)
+        self.assertIn("Untimed", self.win.clock_summary.text())
+        self.assertTrue(g.try_move(chess.E2, chess.E4))
+        g.last_clock_tick -= 3600
+        g.update_clock()
+        self.assertFalse(g.game_over)
+        self.assertEqual((g.white_time, g.black_time), (0, 0))
+        self.assertEqual(settings.load_config()["time_control"], "Untimed")
+
     def test_rodent_shows_personality_options(self):
         engines = discover_available_engines(settings.ENGINE_DIR)
         rodent_idx = next((i for i, (_, p) in enumerate(engines) if "rodent" in Path(p).name.lower()), None)

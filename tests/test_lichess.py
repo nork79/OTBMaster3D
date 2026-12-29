@@ -1489,7 +1489,7 @@ class LichessUITests(unittest.TestCase):
             def configure_strength(self, elo=None):
                 pass
 
-            def play(self, position, seconds=0.12, style="Balanced"):
+            def play(self, position, seconds=0.12, style="Balanced", *, move_now=None):
                 recorded_seconds.append(seconds)
                 return EngineResult(Move(chess.E7, chess.E5), None, None)
 

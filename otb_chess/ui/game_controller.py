@@ -341,6 +341,16 @@ class GameActions:
         engine_side = g.engine_side if g.engine_enabled and g.engine_manager.engine is not None else None
         return not engine_side if engine_side is not None else g.board.turn
 
+    def can_force_engine_move(self):
+        return (self.game.can_force_engine_move() and not self.game.engine_loading
+                and not self.new_game_pending and self.pending_difficulty is None
+                and self.bookmark_pending is None and self.puzzle_session is None)
+
+    def force_engine_move(self):
+        if self.can_force_engine_move():
+            self.game.force_engine_move()
+        self.refresh_game_actions()
+
     def refresh_game_actions(self):
         g = self.game
         online = g.online_session
@@ -354,7 +364,9 @@ class GameActions:
         in_check = (g.position.is_check() and not g.effective_hustler_mode()) if not g.game_over else False
         ranked_game = bool(getattr(g, "_ranked_game_active", False))
         ranked_live = bool(g.is_rated_game_active())
+        can_force_move = self.can_force_engine_move()
         action_state = (
+            can_force_move,
             online_active,
             ranked_game,
             ranked_live,
@@ -419,6 +431,8 @@ class GameActions:
             self.reset_clock_action.setEnabled(not online_active and not ranked_live)
         if hasattr(self, "engine_enabled_button"):
             self.engine_enabled_button.setEnabled(not online_active and not ranked_live)
+        self.force_engine_move_button.setEnabled(can_force_move)
+        self.force_engine_move_action.setEnabled(can_force_move)
         reason = g.result_text
         if g.game_over:
             if reason.startswith('Draw -') or reason == 'Stalemate' or g._declared_result == '1/2-1/2':

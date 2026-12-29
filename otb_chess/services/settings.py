@@ -82,9 +82,18 @@ class TimeControl:
     initial_seconds: float
     increment_seconds: float
 
+    @property
+    def clocks_disabled(self):
+        return self.name == "Untimed"
+
+
+def time_control_name(name):
+    """Accept the old untimed preset name from saved games and settings."""
+    return "Untimed" if name == "Infinite (clocks disabled)" else name
+
 
 TIME_CONTROLS = {
-    "Infinite (clocks disabled)": TimeControl("Infinite (clocks disabled)", 0, 0),
+    "Untimed": TimeControl("Untimed", 0, 0),
     "Hyperbullet 15+0": TimeControl("Hyperbullet 15+0", 15, 0),
     "Hyperbullet 20+0": TimeControl("Hyperbullet 20+0", 20, 0),
     "Hyperbullet 30+0": TimeControl("Hyperbullet 30+0", 30, 0),
@@ -233,6 +242,7 @@ def load_config():
             return 0
         return max(0, num)
 
+    config["time_control"] = time_control_name(config["time_control"])
     config["local_elo"] = clamp_elo(config.get("local_elo"))
     config["local_elo_ratings"] = sanitize_local_elo_ratings(config.get("local_elo_ratings"))
     config["local_elo_deltas"] = sanitize_local_elo_deltas(config.get("local_elo_deltas"))

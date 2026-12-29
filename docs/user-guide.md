@@ -29,11 +29,18 @@ for example `2026.??.??`. Empty text fields become PGN's unknown value `?`.
 
 ## Untimed play
 
-In the time-control settings, select **Infinite (clocks disabled)**. Both clocks
+In **New game → Time Control**, select **Untimed**. Both clocks
 show ∞, there is no countdown or timeout, and manual clock presses are unnecessary.
 Engines still make moves normally. The Start/Pause/Resume button sits directly
 below the Black clock; in untimed games it pauses or resumes play. Session recovery
 preserves untimed mode and restores the game paused.
+
+## Ask the engine to move now
+
+During the engine's turn in an unrated local game, click the fast-forward button
+beside **Engine On** or choose **Engine → Force Engine To Move**. The engine
+plays its current choice and skips any remaining minimum thinking time for that
+turn. This works in both timed and untimed games.
 
 ## Experimental Hustler Mode
 

@@ -48,6 +48,7 @@ class EngineManager:
         self.path = ""
         self.lock = threading.Lock()
         self.thinking = False
+        self._move_now = threading.Event()
         self.loaded_configuration = None
         self.search_generation = 0
 
@@ -109,7 +110,13 @@ class EngineManager:
             self.loaded_configuration = None
             self.thinking = False
 
+    @property
+    def can_interrupt_move(self):
+        return self.thinking and not self._move_now.is_set()
+
     def stop_search(self):
+        if self.thinking:
+            self._move_now.set()
         if self.engine is not None:
             try:
                 self.engine.stop_search()
@@ -200,12 +207,14 @@ class EngineManager:
     def request_move(self):
         if not getattr(self.app, "engine_enabled", True) or not self.engine or self.thinking:
             return
+        self._move_now.clear()
         self.thinking = True
         generation = self.search_generation
         position = ChessPosition.from_board(self.app.board).history()
-        started_at = time.perf_counter()
         min_think = max(0.0, float(self.app.cfg.get("engine_min_thinking_seconds", 0.0) or 0.0))
-        search_seconds = max(0.12, min_think) if min_think > 0 else 0.12
+        # Set the deadline before starting the worker so a force request can clear it.
+        self.app.pending_engine_ready_at = time.perf_counter() + min_think
+        search_seconds = max(0.12, min_think)
 
         def worker():
             try:
@@ -218,11 +227,11 @@ class EngineManager:
                         position,
                         seconds=search_seconds,
                         style="Balanced" if rodent else self.app.cfg.get("engine_style", "Balanced"),
+                        move_now=self._move_now,
                     )
                 if generation != self.search_generation:
                     return
                 self.app.pending_engine_generation = generation
-                self.app.pending_engine_ready_at = started_at + min_think
                 self.app.last_engine_search = (position.final_fen, result.info)
                 self.app.pending_engine_position = position.final_fen
                 self.app.pending_engine_move = result.move

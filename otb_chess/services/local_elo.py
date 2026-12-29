@@ -147,7 +147,7 @@ def classify_time_control(
         return "blitz"
     if "rapid" in low:
         return "rapid"
-    if "classical" in low or "infinite" in low:
+    if "classical" in low or "infinite" in low or low == "untimed":
         return "classical"
     init_s = float(initial_seconds) if _is_finite_number(initial_seconds) else 0.0
     inc_s = float(increment_seconds) if _is_finite_number(increment_seconds) else 0.0

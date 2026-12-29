@@ -1,10 +1,12 @@
 """Unit and fake-subprocess tests for the standalone python-chess-free UCI client."""
 
 import ast
+from io import StringIO
 from pathlib import Path
 import sys
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 
 from otb_chess.chess_backend import rules, uci
@@ -216,6 +218,18 @@ class StandaloneUciTests(unittest.TestCase):
         # Unexpected subprocess exit during search raises RuntimeError cleanly
         with self.assertRaises(RuntimeError):
             engine._transport.play(start_history, uci.SearchLimit(time=0.5))
+
+    def test_move_now_during_setup_stops_after_go_and_skips_style_search(self):
+        process = SimpleNamespace(stdin=StringIO(), stdout=StringIO("readyok\nbestmove d2d4\n"))
+        multipv = uci._parse_option_line("option name MultiPV type spin default 1 min 1 max 10")
+        transport = uci.UciTransport(process, {}, {"MultiPV": multipv})
+        engine = uci.Engine(transport)
+        history = rules.snapshot_history(rules.Board())
+        requested = threading.Event()
+        requested.set()
+        result = engine.play(history, seconds=3, style="Active", move_now=requested)
+        self.assertEqual(result.move, Move(rules.square(3, 1), rules.square(3, 3)))
+        self.assertEqual(process.stdin.getvalue().splitlines()[-2:], ["go movetime 3000", "stop"])
 
     def test_multipv_bound_and_cross_depth_duplicate_protection(self):
         transport = uci.UciTransport.popen([sys.executable, "-u", "-c", _FAKE_UCI_ENGINE])

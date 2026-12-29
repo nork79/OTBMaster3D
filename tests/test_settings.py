@@ -9,6 +9,11 @@ from otb_chess.services import settings
 
 
 class SettingsTests(unittest.TestCase):
+    def test_existing_infinite_preset_is_untimed(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(settings, "CONFIG_PATH", Path(folder) / "config.json"):
+            self.assertTrue(settings.save_config({"time_control": "Infinite (clocks disabled)"}))
+            self.assertEqual(settings.load_config()["time_control"], "Untimed")
+
     def test_atomic_save_failure_preserves_preferences(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(settings, "CONFIG_PATH", Path(folder) / "config.json"):
             self.assertTrue(settings.save_config({"sound_enabled": False}))

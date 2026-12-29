@@ -220,19 +220,26 @@ class SettingsActions:
         form.addRow("Increment", increment)
         form.addRow("Clock mode", mode)
         form.addRow("Clock input", binding)
-
-        def custom_visibility():
-            form.setRowVisible(initial, preset.currentText() == "Custom")
-            form.setRowVisible(increment, preset.currentText() == "Custom")
-            form.setRowVisible(mode, preset.currentText() != 'Infinite (clocks disabled)')
-            form.setRowVisible(binding, preset.currentText() != 'Infinite (clocks disabled)')
-
-        preset.currentTextChanged.connect(custom_visibility)
-        custom_visibility()
-        note = QLabel("Saving resets both clocks to the selected time control and pauses them.\nResume the clock when ready to continue.\nOnline = automatic clock switching; OTB = press after moving.")
+        note = QLabel()
         note.setObjectName("hint")
         note.setWordWrap(True)
         form.addRow(note)
+
+        def custom_visibility():
+            untimed = preset.currentText() == "Untimed"
+            form.setRowVisible(initial, preset.currentText() == "Custom")
+            form.setRowVisible(increment, preset.currentText() == "Custom")
+            form.setRowVisible(mode, not untimed)
+            form.setRowVisible(binding, not untimed)
+            note.setText(
+                "Saving disables both clocks and pauses play. Resume when ready to continue."
+                if untimed else
+                "Saving resets and pauses both clocks. Resume when ready to continue.\n"
+                "Online switches clocks automatically. In OTB mode, press the clock after moving."
+            )
+
+        preset.currentTextChanged.connect(custom_visibility)
+        custom_visibility()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
@@ -247,7 +254,7 @@ class SettingsActions:
             tc = g.selected_time_control()
             g.white_time = g.black_time = tc.initial_seconds
             g.ply_clocks = [(float(g.white_time), float(g.black_time))]
-            g.clocks_disabled = tc.name == 'Infinite (clocks disabled)'
+            g.clocks_disabled = tc.clocks_disabled
             g.increment = tc.increment_seconds
             g.clock_mode = g.clock_mode_var.get()
             g.clock_binding = g.clock_binding_var.get()
@@ -257,7 +264,7 @@ class SettingsActions:
             g.awaiting_clock_color = None
             g.last_clock_tick = time.perf_counter()
             if not g.game_over:
-                g.result_text = f"Clock settings changed - {tc.name}; clocks paused"
+                g.result_text = "Untimed game paused" if tc.clocks_disabled else f"Clock settings changed - {tc.name}; clocks paused"
             g.persist()
             self.tick()
 

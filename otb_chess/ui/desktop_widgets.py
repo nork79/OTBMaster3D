@@ -17,7 +17,7 @@ from otb_chess.chess_backend import rules as chess
 from otb_chess.core.game import Chess3D
 from otb_chess.graphics.gl_primitives import setup_gl
 from otb_chess.services.position_evaluation import AnalysisMoveEvaluator, GameReviewEvaluator, PositionEvaluator
-from otb_chess.services.settings import ENGINE_DIR, TIME_CONTROLS, TimeControl
+from otb_chess.services.settings import ENGINE_DIR, TIME_CONTROLS, TimeControl, time_control_name
 from otb_chess.ui.chess_symbols import clock_engine_display, clock_engine_label, flag_icon, promotion_icon
 from otb_chess.ui.variation_preview import VariationPreview
 
@@ -278,7 +278,7 @@ class DesktopGame(VariationPreview, Chess3D):
             self.owner.refresh_moves()
 
     def selected_time_control(self):
-        name = self.time_control_var.get()
+        name = time_control_name(self.time_control_var.get())
         if name != "Custom":
             return TIME_CONTROLS.get(name, TIME_CONTROLS["Bullet 2+1"])
         initial, increment = float(self.custom_initial_var.get()), float(self.custom_increment_var.get())

@@ -5,7 +5,7 @@ from otb_chess.chess_backend.position import ChessPosition
 
 from tkinter import messagebox
 import time
-from otb_chess.services.settings import TIME_CONTROLS, TimeControl
+from otb_chess.services.settings import TIME_CONTROLS, TimeControl, time_control_name
 
 
 class ClockControls:
@@ -141,7 +141,7 @@ class ClockControls:
 
     def selected_time_control(self):
         """Return the selected preset or a validated custom time control."""
-        selected = self.time_control_var.get()
+        selected = time_control_name(self.time_control_var.get())
         if selected != "Custom":
             return TIME_CONTROLS[selected]
 
@@ -166,7 +166,7 @@ class ClockControls:
             return
 
         self.white_time = time_control.initial_seconds
-        self.clocks_disabled = time_control.name == 'Infinite (clocks disabled)'
+        self.clocks_disabled = time_control.clocks_disabled
         self.black_time = time_control.initial_seconds
         self.increment = time_control.increment_seconds
         self.active_clock_color = chess.WHITE

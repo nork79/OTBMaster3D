@@ -224,6 +224,7 @@ class SearchLimit:
 
     time: float | None = None
     depth: int | None = None
+    move_now: threading.Event | None = None
 
 
 @dataclass(frozen=True)
@@ -623,6 +624,9 @@ class UciTransport:
                 go_parts.append("searchmoves")
                 go_parts.extend(searchmoves)
         self._send_line(" ".join(go_parts))
+        # A stop sent during engine setup, before "go", may have been ignored.
+        if limit.move_now is not None and limit.move_now.is_set():
+            self.stop_search()
 
         white_to_move = _white_to_move_from_fen(history.final_fen)
         by_pv: dict[int, dict] = {}
@@ -838,17 +842,23 @@ class Engine:
         activity = 2 * gives_check + is_capture
         return activity if style == "Active" else -activity
 
-    def play(self, history, seconds=0.12, style="Balanced"):
+    def play(self, history, seconds=0.12, style="Balanced", *, move_now=None):
         handled, syn_evals, best_cap = synthetic_hustler_evaluation(history)
         if handled:
             info = syn_evals[0] if syn_evals else EngineEvaluation(history.final_fen, None, 0, pv=())
             return EngineResult(best_cap, None, info)
         board, search_history = _resolve_uci_history(history)
-        result = self._transport.play(search_history, SearchLimit(time=seconds))
+        limit = SearchLimit(time=seconds, move_now=move_now)
+        result = self._transport.play(search_history, limit)
         best_move = _to_owned_move(result.move)
         ponder_move = _to_owned_move(result.ponder)
+        best = EngineResult(best_move, ponder_move, _evaluation(history.final_fen, result.info))
+        if move_now is not None and move_now.is_set():
+            return best
         if style != "Balanced" and best_move is not None and "MultiPV" in self._transport.options:
-            candidates = self._transport.analyse(search_history, SearchLimit(time=seconds), multipv=3)
+            candidates = self._transport.analyse(search_history, limit, multipv=3)
+            if move_now is not None and move_now.is_set():
+                return best
             baseline = None
             for item in candidates or ():
                 pv = item.get("pv")
@@ -860,7 +870,9 @@ class Engine:
                 if info_pv and _to_owned_move(info_pv[0]) == best_move:
                     baseline = result.info
             if baseline is None:
-                baseline = self._transport.analyse(search_history, SearchLimit(time=seconds), root_moves=[best_move])
+                baseline = self._transport.analyse(search_history, limit, root_moves=[best_move])
+                if move_now is not None and move_now.is_set():
+                    return best
             white_to_move = board.turn
             base_score = _extract_score(baseline.get("score")) if isinstance(baseline, dict) else None
             value = _pov_cp(base_score, white_to_move)
@@ -882,7 +894,7 @@ class Engine:
                     None,
                     _evaluation(history.final_fen, chosen),
                 )
-        return EngineResult(best_move, ponder_move, _evaluation(history.final_fen, result.info))
+        return best
 
     def analyse(self, history, seconds=0.25):
         handled, syn_evals, _ = synthetic_hustler_evaluation(history)

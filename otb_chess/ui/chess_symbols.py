@@ -69,6 +69,19 @@ def engine_icon(enabled, color):
     return QIcon(pixmap)
 
 
+def force_move_icon(color):
+    pixmap = QPixmap(48, 48)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    for x in (6, 25):
+        painter.drawPolygon(QPolygonF([QPointF(x, 10), QPointF(x + 18, 24), QPointF(x, 38)]))
+    painter.end()
+    return QIcon(pixmap)
+
+
 def lock_icon(locked, color):
     """Crisp monochrome padlock icon for Fix Orientation."""
     pixmap = QPixmap(32, 32)

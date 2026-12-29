@@ -758,10 +758,9 @@ class NewGameDialog(QDialog):
     def _sync_clock_visibility(self):
         preset = self.time_control_combo.currentText()
         is_custom = preset == "Custom"
-        is_infinite = preset == "Infinite (clocks disabled)"
         self.clock_form.setRowVisible(self.custom_initial_spin, is_custom)
         self.clock_form.setRowVisible(self.custom_increment_spin, is_custom)
-        self.clock_form.setRowVisible(self.clock_mode_combo, not is_infinite)
+        self.clock_form.setRowVisible(self.clock_mode_combo, preset != "Untimed")
         self._update_summary()
 
     def _is_full_strength(self) -> bool:

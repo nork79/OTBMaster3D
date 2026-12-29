@@ -159,7 +159,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             setattr(self, "sound_" + event, path)
         tc = TIME_CONTROLS.get(self.cfg["time_control"], TIME_CONTROLS["Bullet 1+0"])
         self.white_time = tc.initial_seconds
-        self.clocks_disabled = tc.name == 'Infinite (clocks disabled)'
+        self.clocks_disabled = tc.clocks_disabled
         self.black_time = tc.initial_seconds
         self.increment = tc.increment_seconds
         self.active_clock_color = chess.WHITE
@@ -681,7 +681,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         self._declared_result = None
         self.clock_history.clear()
         self.white_time = time_control.initial_seconds
-        self.clocks_disabled = time_control.name == 'Infinite (clocks disabled)'
+        self.clocks_disabled = time_control.clocks_disabled
         self.black_time = time_control.initial_seconds
         self.ply_clocks = [(float(self.white_time), float(self.black_time))]
         self.increment = time_control.increment_seconds
@@ -806,7 +806,7 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
                 restored_clocks = True
         if not restored_clocks:
             self.white_time = self.black_time = float(time_control.initial_seconds)
-            self.clocks_disabled = time_control.name == 'Infinite (clocks disabled)'
+            self.clocks_disabled = time_control.clocks_disabled
             self.increment = time_control.increment_seconds
             self.ply_clocks = [(self.white_time, self.black_time)] * (len(self.board.move_stack) + 1)
             self.clock_history.clear()
@@ -922,6 +922,29 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
         if enabled:
             self.maybe_request_engine_move()
 
+    def can_force_engine_move(self):
+        return (
+            self.engine_enabled and self.game_started and not self.game_over
+            and self.board.turn == self.engine_side
+            and not self.clock_paused and not self.awaiting_clock_press
+            and self._review_live is None and getattr(self, "variation_preview", None) is None
+            and not (self.online_session is not None and self.online_session.active)
+            and not self.is_rated_game_active()
+            and (self.pending_engine_move is not None or self.engine_manager.can_interrupt_move)
+        )
+
+    def force_engine_move(self):
+        """Finish this turn early while preserving normal move validation and premoves."""
+        if not self.can_force_engine_move():
+            return
+        self.update_clock()
+        if self.game_over:
+            return
+        self.pending_engine_ready_at = 0.0
+        if self.engine_manager.thinking:
+            self.engine_manager.stop_search()
+        self.apply_pending_engine_move()
+
     def maybe_request_engine_move(self):
         if not self.engine_enabled or (self.online_session is not None and self.online_session.active):
             return
@@ -934,18 +957,17 @@ class Chess3D(GameDocuments, LegacyUI, BoardRendering, BoardInput, AppearanceSet
             and self.board.turn == self.engine_side
         ):
             return
-        min_think = max(0.0, float(self.cfg.get("engine_min_thinking_seconds", 0.0) or 0.0))
         if self.effective_hustler_mode() and self.position.king_capture_moves():
             bm = None
         else:
             bm = self.pick_book_move()
         if bm:
+            min_think = max(0.0, float(self.cfg.get("engine_min_thinking_seconds", 0.0) or 0.0))
             self.pending_engine_generation = self.engine_manager.search_generation
             self.pending_engine_position = self.board.fen()
             self.pending_engine_ready_at = time.perf_counter() + min_think
             self.pending_engine_move = bm
         elif self.engine_manager.engine:
-            self.pending_engine_ready_at = time.perf_counter() + min_think
             self.engine_manager.request_move()
 
     def apply_pending_engine_move(self):
